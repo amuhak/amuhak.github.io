@@ -12,17 +12,23 @@
   "license": "MIT",
   "devDependencies": {
     "copy-webpack-plugin": "^14.0.0",
-    "css-loader": "^7.1.4",
+    "css-loader": "^7.1.5",
     "css-minimizer-webpack-plugin": "^8.0.0",
-    "cssnano": "^8.0.6",
+    "cssnano": "^10.1.1",
     "html-inline-css-webpack-plugin": "^1.11.2",
     "html-minimizer-webpack-plugin": "^6.0.0",
     "html-webpack-plugin": "^5.6.8",
     "mini-css-extract-plugin": "^2.10.2",
-    "postcss": "^8.5.26",
-    "purgecss-webpack-plugin": "^8.0.0",
+    "postcss": "^8.5.35",
+    "purgecss-webpack-plugin": "^9.1.0",
     "terser-webpack-plugin": "^5.6.1",
-    "webpack": "^5.109.2",
-    "webpack-cli": "^7.2.2"
+    "webpack": "^5.113.0",
+    "webpack-cli": "^7.3.3"
+  },
+  "overrides": {
+    "css-minimizer-webpack-plugin": {
+      "cssnano": "^9.9.0"
+    },
+    "css-what": "^8.1.0"
   }
 }
