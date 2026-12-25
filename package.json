@@ -1,34 +1,15 @@
 {
   "name": "amuhak.github.io",
-  "version": "1.0.0",
-  "description": "",
-  "main": "index.js",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
   "scripts": {
-    "build": "webpack --mode production",
-    "publish": "webpack"
+    "dev": "vite",
+    "build": "vite build",
+    "publish": "vite build",
+    "preview": "vite preview"
   },
-  "keywords": [],
-  "author": "",
-  "license": "MIT",
   "devDependencies": {
-    "copy-webpack-plugin": "^14.0.0",
-    "css-loader": "^7.1.5",
-    "css-minimizer-webpack-plugin": "^8.0.0",
-    "cssnano": "^10.1.1",
-    "html-inline-css-webpack-plugin": "^1.11.2",
-    "html-minimizer-webpack-plugin": "^6.0.0",
-    "html-webpack-plugin": "^5.6.8",
-    "mini-css-extract-plugin": "^2.10.2",
-    "postcss": "^8.5.35",
-    "purgecss-webpack-plugin": "^9.1.0",
-    "terser-webpack-plugin": "^5.6.1",
-    "webpack": "^5.113.0",
-    "webpack-cli": "^7.3.3"
-  },
-  "overrides": {
-    "css-minimizer-webpack-plugin": {
-      "cssnano": "^9.9.0"
-    },
-    "css-what": "^8.1.0"
+    "vite": "^6.3.0"
   }
 }

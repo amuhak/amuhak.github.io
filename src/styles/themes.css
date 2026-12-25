@@ -1,0 +1,352 @@
+/* ==========================================================================
+   01 // NIGHT_CITY (voltage) — High-Voltage Cyberpunk 2077 HUD
+   ========================================================================== */
+:root[data-theme="voltage"] {
+  --font-display: "Chakra Petch", system-ui, -apple-system, sans-serif;
+  --display-scale: 1;
+  --display-tracking: 0.015em;
+
+  --bg-base: #07070c;
+  --bg-surface: rgba(11, 11, 18, 0.78);
+  --bg-surface-hover: rgba(18, 18, 28, 0.88);
+  --bg-header: rgba(7, 7, 12, 0.78);
+  --text-primary: #f6f6fb;
+  --text-secondary: #d0d0e0;
+  --text-muted: #9393ad;
+  --accent-primary: #fcee09;
+  --accent-secondary: #ff003c;
+  --accent-contrast: #08080c;
+  --border-subtle: rgba(252, 238, 9, 0.28);
+  --border-accent: #fcee09;
+  --glow-primary: rgba(252, 238, 9, 0.24);
+  --glow-secondary: rgba(255, 0, 60, 0.26);
+
+  --radius: 0px;
+  --radius-sm: 0px;
+  --surface-blur: 4px;
+  --card-clip: polygon(
+    0 0,
+    calc(100% - 16px) 0,
+    100% 16px,
+    100% 100%,
+    16px 100%,
+    0 calc(100% - 16px)
+  );
+  --btn-clip: polygon(
+    0 0,
+    calc(100% - 10px) 0,
+    100% 10px,
+    100% 100%,
+    10px 100%,
+    0 calc(100% - 10px)
+  );
+}
+
+:root[data-theme="voltage"] .surface-card {
+  box-shadow: inset 2px 0 0 var(--accent-secondary);
+}
+
+:root[data-theme="voltage"] .surface-card:hover {
+  box-shadow: inset 3px 0 0 var(--accent-primary), 0 0 28px rgba(252, 238, 9, 0.12);
+}
+
+:root[data-theme="voltage"] .section-header::after {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 3px;
+  margin-top: 0.75rem;
+  background: repeating-linear-gradient(
+    -45deg,
+    var(--accent-primary) 0 6px,
+    transparent 6px 10px
+  );
+}
+
+:root[data-theme="voltage"] .hero-title {
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.65), 0 0 26px rgba(252, 238, 9, 0.16);
+}
+
+:root[data-theme="voltage"] .ambient-overlay {
+  background: linear-gradient(
+    90deg,
+    rgba(6, 6, 11, 0.64) 0%,
+    rgba(6, 6, 11, 0.28) 52%,
+    rgba(6, 6, 11, 0.18) 100%
+  );
+}
+
+/* ==========================================================================
+   02 // NEO_TOKYO (nocturne) — Blade Runner / Akira Wet Neon
+   ========================================================================== */
+:root[data-theme="nocturne"] {
+  --font-display: "Chakra Petch", system-ui, -apple-system, sans-serif;
+  --display-scale: 1;
+  --display-tracking: 0.02em;
+
+  --bg-base: #040712;
+  --bg-surface: rgba(8, 13, 28, 0.74);
+  --bg-surface-hover: rgba(12, 20, 42, 0.84);
+  --bg-header: rgba(4, 7, 18, 0.74);
+  --text-primary: #eef6ff;
+  --text-secondary: #bfd1ec;
+  --text-muted: #849bc0;
+  --accent-primary: #00f0ff;
+  --accent-secondary: #ff2a85;
+  --accent-contrast: #050812;
+  --border-subtle: rgba(0, 240, 255, 0.26);
+  --border-accent: #00f0ff;
+  --glow-primary: rgba(0, 240, 255, 0.26);
+  --glow-secondary: rgba(255, 42, 133, 0.26);
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --surface-blur: 5px;
+  --card-clip: none;
+  --btn-clip: none;
+}
+
+:root[data-theme="nocturne"] .surface-card {
+  box-shadow:
+    0 12px 32px rgba(2, 5, 14, 0.48),
+    inset 0 1px 0 rgba(0, 240, 255, 0.22),
+    inset 0 -1px 0 rgba(255, 42, 133, 0.16);
+}
+
+:root[data-theme="nocturne"] .surface-card:hover {
+  box-shadow:
+    0 14px 36px rgba(0, 240, 255, 0.14),
+    inset 0 1px 0 rgba(0, 240, 255, 0.45),
+    inset 0 -1px 0 rgba(255, 42, 133, 0.3);
+}
+
+:root[data-theme="nocturne"] .section-header::after {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 3px;
+  margin-top: 0.75rem;
+  border-radius: 99px;
+  background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
+}
+
+:root[data-theme="nocturne"] .hero-title {
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.65), 0 0 30px rgba(0, 240, 255, 0.28);
+}
+
+:root[data-theme="nocturne"] .ambient-overlay {
+  background: linear-gradient(
+    90deg,
+    rgba(3, 6, 16, 0.58) 0%,
+    rgba(3, 6, 16, 0.22) 55%,
+    rgba(3, 6, 16, 0.14) 100%
+  );
+}
+
+/* ==========================================================================
+   03 // GHOST_TERM (phosphor) — Ghost in the Shell / 3D Cyberspace Dive
+   ========================================================================== */
+:root[data-theme="phosphor"] {
+  --font-display: var(--font-mono);
+  --display-scale: 0.9;
+  --display-tracking: -0.025em;
+
+  --bg-base: #020805;
+  --bg-surface: rgba(4, 14, 10, 0.8);
+  --bg-surface-hover: rgba(8, 22, 16, 0.88);
+  --bg-header: rgba(2, 8, 5, 0.8);
+  --text-primary: #dcffef;
+  --text-secondary: #a2ddc2;
+  --text-muted: #65a287;
+  --accent-primary: #00ff9c;
+  --accent-secondary: #ffb800;
+  --accent-contrast: #030a06;
+  --border-subtle: rgba(0, 255, 156, 0.3);
+  --border-accent: #00ff9c;
+  --glow-primary: rgba(0, 255, 156, 0.28);
+  --glow-secondary: rgba(255, 184, 0, 0.22);
+
+  --radius: 0px;
+  --radius-sm: 0px;
+  --surface-blur: 3px;
+  --card-clip: none;
+  --btn-clip: none;
+}
+
+:root[data-theme="phosphor"] .surface-card {
+  box-shadow: 0 0 0 1px rgba(0, 255, 156, 0.1), inset 0 0 28px rgba(0, 255, 156, 0.04);
+}
+
+:root[data-theme="phosphor"] .surface-card:hover {
+  box-shadow: 0 0 26px rgba(0, 255, 156, 0.16), inset 0 0 28px rgba(0, 255, 156, 0.06);
+}
+
+:root[data-theme="phosphor"] .section-header::after {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 3px;
+  margin-top: 0.75rem;
+  background: linear-gradient(90deg, var(--accent-primary) 0 60%, transparent 60%);
+}
+
+:root[data-theme="phosphor"] .hero-title {
+  text-shadow: 0 2px 20px rgba(0, 0, 0, 0.72), 0 0 24px rgba(0, 255, 156, 0.35);
+}
+
+:root[data-theme="phosphor"] .hero-title::after {
+  content: "";
+  display: inline-block;
+  width: 0.48em;
+  height: 0.85em;
+  margin-left: 0.18em;
+  vertical-align: -0.06em;
+  background-color: var(--accent-primary);
+  box-shadow: 0 0 14px var(--glow-primary);
+  animation: phosphorBlink 1.05s steps(1, end) infinite;
+}
+
+@keyframes phosphorBlink {
+  0%,
+  49% {
+    opacity: 1;
+  }
+  50%,
+  100% {
+    opacity: 0;
+  }
+}
+
+:root[data-theme="phosphor"] .ambient-overlay {
+  background:
+    linear-gradient(
+      90deg,
+      rgba(2, 8, 5, 0.56) 0%,
+      rgba(2, 8, 5, 0.2) 55%,
+      rgba(2, 8, 5, 0.18) 100%
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.42) 100%);
+}
+
+/* ==========================================================================
+   00 // OG_2024 (legacy) — Iridescent Liquid Plasma Silk (2024 Tribute)
+   ========================================================================== */
+:root[data-theme="legacy"] {
+  --font-display: var(--font-mono);
+  --display-scale: 0.9;
+  --display-tracking: -0.025em;
+
+  --bg-base: #101016;
+  --bg-surface: rgba(8, 8, 16, 0.62);
+  --bg-surface-hover: rgba(12, 12, 24, 0.74);
+  --bg-header: rgba(10, 10, 16, 0.68);
+  --text-primary: #ffffff;
+  --text-secondary: rgba(255, 255, 255, 0.92);
+  --text-muted: rgba(255, 255, 255, 0.76);
+  --accent-primary: #38bdf8;
+  --accent-secondary: #f0e130;
+  --accent-contrast: #0b1120;
+  --border-subtle: rgba(255, 255, 255, 0.26);
+  --border-accent: #38bdf8;
+  --glow-primary: rgba(56, 189, 248, 0.3);
+  --glow-secondary: rgba(240, 225, 48, 0.26);
+
+  --radius: 10px;
+  --radius-sm: 6px;
+  --surface-blur: 5px;
+  --card-clip: none;
+  --btn-clip: none;
+}
+
+:root[data-theme="legacy"] .surface-card {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+}
+
+:root[data-theme="legacy"] .surface-card:hover {
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.4);
+}
+
+:root[data-theme="legacy"] .section-header::after {
+  content: "";
+  display: block;
+  width: 96px;
+  height: 3px;
+  margin-top: 0.75rem;
+  border-radius: 99px;
+  background: linear-gradient(90deg, #ff7300, #f0e130, #30e1cf, #cf13e1);
+}
+
+:root[data-theme="legacy"] .hero-title {
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.55);
+}
+
+:root[data-theme="legacy"] .ambient-overlay {
+  background: radial-gradient(ellipse at 30% 40%, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.44) 100%);
+}
+
+/* Fallback CSS GPU gradient layer — active ONLY when WebGL2 is unavailable */
+.legacy-gradient-layer {
+  position: fixed;
+  inset: 0;
+  z-index: var(--z-legacy);
+  pointer-events: none;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 0.22s ease;
+}
+
+:root[data-backend="webgl2"] .legacy-gradient-layer {
+  display: none;
+}
+
+.legacy-gradient-layer::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 300%;
+  height: 300%;
+  background: linear-gradient(
+    45deg,
+    #ff7300,
+    #f0e130,
+    #30e130,
+    #30e1cf,
+    #3013e1,
+    #cf13e1,
+    #e13030,
+    #e1cf30,
+    #e130cf,
+    #cf30e1,
+    #30e1cf,
+    #30e130
+  );
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+  animation: legacyGradientDrift 15s ease-in-out infinite;
+  animation-play-state: paused;
+}
+
+:root[data-backend="canvas2d"][data-theme="legacy"] .legacy-gradient-layer {
+  opacity: 1;
+}
+
+:root[data-backend="canvas2d"][data-theme="legacy"] .legacy-gradient-layer::before {
+  animation-play-state: running;
+}
+
+@keyframes legacyGradientDrift {
+  0%,
+  100% {
+    transform: translate3d(0%, -33.33%, 0);
+  }
+  50% {
+    transform: translate3d(-66.66%, -33.33%, 0);
+  }
+}
+
+/* In Zen Mode, strip heavy dark text veil so the shader world shines completely unobstructed */
+:root[data-zen="true"] .ambient-overlay {
+  opacity: 0.12;
+  transition: opacity 0.35s ease;
+}
