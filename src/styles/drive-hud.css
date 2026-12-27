@@ -157,7 +157,8 @@
 }
 
 .drive-hud__hints kbd,
-.drive-hud__btn kbd {
+.drive-hud__btn kbd,
+.drive-hud__landmark-prompt kbd {
   display: inline-block;
   padding: 0.05rem 0.3rem;
   font-family: var(--font-mono);
@@ -168,6 +169,75 @@
   border: 1px solid rgba(255, 255, 255, 0.16);
   border-radius: 2px;
   line-height: 1.25;
+}
+
+/* ==========================================================================
+   Top-Center: Proximity Interactive Billboard Prompt
+   ========================================================================== */
+.drive-hud__landmark-prompt {
+  appearance: none;
+  position: fixed;
+  top: clamp(0.85rem, 2.2vh, 1.4rem);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 3;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  height: 36px;
+  max-width: min(460px, 44vw);
+  padding: 0 0.85rem 0 0.72rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-primary, #f6f6fb);
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  border-left: 3px solid var(--landmark-color, var(--accent-primary, #fcee09));
+  border-radius: var(--radius-sm, 0px);
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  clip-path: var(--btn-clip, none);
+  box-shadow: var(--drive-shadow), -2px 0 18px color-mix(in srgb, var(--landmark-color, #fcee09) 34%, transparent);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+  pointer-events: auto;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: background-color 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+.drive-hud__landmark-prompt[hidden] {
+  display: none;
+}
+
+.drive-hud__landmark-prompt:hover {
+  background: var(--bg-surface-hover, rgba(18, 18, 28, 0.92));
+  border-color: var(--landmark-color, var(--accent-primary, #fcee09));
+  box-shadow: var(--drive-shadow), 0 0 22px color-mix(in srgb, var(--landmark-color, #fcee09) 42%, transparent);
+}
+
+.drive-hud__landmark-prompt:active {
+  transform: translateX(-50%) scale(0.97);
+}
+
+.drive-hud__landmark-prompt:focus-visible {
+  outline: 2px solid var(--landmark-color, var(--accent-primary, #fcee09));
+  outline-offset: 2px;
+}
+
+.drive-hud__landmark-action {
+  color: var(--landmark-color, var(--accent-primary, #fcee09));
+  font-weight: 600;
+}
+
+.drive-hud__landmark-name {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .drive-hud__sep {
@@ -538,9 +608,29 @@
 }
 
 .drive-hud__unit {
+  appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0.08rem 0.24rem;
+  border-radius: 2px;
+  font-family: var(--font-mono);
   font-size: 0.64rem;
+  font-weight: 600;
   letter-spacing: 0.16em;
   color: var(--text-muted, #9393ad);
+  pointer-events: auto;
+  cursor: pointer;
+  transition: color 0.14s ease, background-color 0.14s ease;
+}
+
+.drive-hud__unit:hover {
+  color: var(--accent-primary, #fcee09);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-hud__unit:focus-visible {
+  outline: 1.5px solid var(--accent-primary, #fcee09);
+  outline-offset: 2px;
 }
 
 .drive-hud__gear {
@@ -801,6 +891,7 @@
   .drive-hud__hints,
   .drive-hud__weather-pill,
   .drive-hud__btn kbd,
+  .drive-hud__landmark-prompt kbd,
   .drive-hud__btn--respawn {
     display: none;
   }
@@ -976,6 +1067,20 @@
   .drive-hud__boost-track {
     height: 5px;
   }
+
+  .drive-hud__landmark-prompt {
+    top: calc(env(safe-area-inset-top, 0px) + 7.2rem);
+    left: max(0.75rem, env(safe-area-inset-left, 0px));
+    transform: none;
+    height: 32px;
+    max-width: calc(100vw - 1.5rem);
+    padding: 0 0.68rem 0 0.58rem;
+    font-size: 0.6rem;
+  }
+
+  .drive-hud__landmark-prompt:active {
+    transform: scale(0.97);
+  }
 }
 
 /* Animations */
@@ -1005,6 +1110,7 @@
   .drive-hud__boost-fill,
   .drive-hud__btn,
   .drive-hud__mode-btn,
+  .drive-hud__landmark-prompt,
   .drive-hud__status-pill {
     transition: none !important;
   }

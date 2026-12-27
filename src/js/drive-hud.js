@@ -1,5 +1,6 @@
 import { MODE_ORDER, MODES } from "./modes.js";
 
+const KMH_TO_MPH = 0.621371;
 const MINIMAP_SIZE = 184;
 const MINIMAP_HALF = MINIMAP_SIZE / 2;
 const MINIMAP_SCALE = 1.05; // pixels per world meter (~87m visible radius)
@@ -106,6 +107,7 @@ export class DriveHud {
     onToggleAudio = null,
     onRespawn = null,
     onTouchControl = null,
+    onOpenLandmark = null,
   } = {}) {
     this.container = container || null;
     this.onExitDrive = typeof onExitDrive === "function" ? onExitDrive : null;
@@ -113,10 +115,19 @@ export class DriveHud {
     this.onToggleAudio = typeof onToggleAudio === "function" ? onToggleAudio : null;
     this.onRespawn = typeof onRespawn === "function" ? onRespawn : null;
     this.onTouchControl = typeof onTouchControl === "function" ? onTouchControl : null;
+    this.onOpenLandmark = typeof onOpenLandmark === "function" ? onOpenLandmark : null;
 
     this.active = false;
     this.mode = "voltage";
     this.audioEnabled = false;
+    this.speedUnit = "MPH";
+    try {
+      const savedUnit = typeof window !== "undefined" ? window.localStorage?.getItem("driveSpeedUnit") : null;
+      if (savedUnit === "KM/H" || savedUnit === "MPH") this.speedUnit = savedUnit;
+    } catch {
+      // Ignore storage access errors
+    }
+    this._lastSpeedKmh = 0;
     this.disposed = false;
 
     this.root = null;
@@ -148,8 +159,10 @@ export class DriveHud {
       braking: null,
       compassText: "",
       coordsText: "",
+      landmarkId: "",
     };
 
+    this._nearbyLandmark = null;
     this._radarPhase = 0;
     this._lastFrameTime = 0;
     this._listeners = [];
@@ -222,9 +235,18 @@ export class DriveHud {
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>R</kbd> Respawn</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>F</kbd> Open Billboard</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>1-3/0</kbd> World</span>
         </div>
       </div>
+
+      <button type="button" class="drive-hud__landmark-prompt" data-ref="landmarkPrompt" hidden>
+        <kbd>F</kbd>
+        <span class="drive-hud__landmark-action" data-ref="landmarkAction">OPEN LINK</span>
+        <span class="drive-hud__sep" aria-hidden="true">·</span>
+        <strong class="drive-hud__landmark-name" data-ref="landmarkName"></strong>
+      </button>
 
       <div class="drive-hud__cluster drive-hud__tr">
         <div class="drive-hud__weather-pill">
@@ -287,7 +309,7 @@ export class DriveHud {
             <div class="drive-hud__readout">
               <div class="drive-hud__speed" data-ref="speed">000</div>
               <div class="drive-hud__unit-row">
-                <span class="drive-hud__unit">KM/H</span>
+                <button type="button" class="drive-hud__unit" data-action="unit" data-ref="speedUnit" title="Toggle MPH / KM/H" aria-label="Speed unit MPH, click to toggle">${this.speedUnit}</button>
                 <span class="drive-hud__gear" data-ref="gear">1</span>
               </div>
             </div>
@@ -339,6 +361,7 @@ export class DriveHud {
     this.refs.exitBtn = root.querySelector('[data-action="exit"]');
     this.refs.audioBtn = root.querySelector('[data-action="audio"]');
     this.refs.respawnBtn = root.querySelector('[data-action="respawn"]');
+    this.refs.speedUnitBtn = root.querySelector('[data-action="unit"]');
     this.refs.steerGroup = root.querySelector(".drive-hud__touch-group--left");
     this.refs.steerLeftBtn = root.querySelector('[data-touch="left"]');
     this.refs.steerRightBtn = root.querySelector('[data-touch="right"]');
@@ -363,6 +386,20 @@ export class DriveHud {
     }
     if (this.refs.respawnBtn) {
       addListener(this.refs.respawnBtn, "click", () => this.onRespawn?.());
+    }
+    if (this.refs.speedUnitBtn) {
+      addListener(this.refs.speedUnitBtn, "click", () => this.toggleSpeedUnit());
+    }
+    if (this.refs.landmarkPrompt) {
+      addListener(this.refs.landmarkPrompt, "click", () => {
+        const lm = this._nearbyLandmark;
+        if (!lm) return;
+        if (this.onOpenLandmark) {
+          this.onOpenLandmark(lm);
+        } else if (lm.url && /^https?:\/\//i.test(lm.url)) {
+          window.open(lm.url, "_blank", "noopener,noreferrer");
+        }
+      });
     }
 
     for (const [modeId, btn] of this.modeButtons.entries()) {
@@ -530,7 +567,33 @@ export class DriveHud {
       this._lastFrameTime = 0;
     } else {
       this._releaseAllTouch();
+      this._setNearbyLandmark(null);
     }
+  }
+
+  _setNearbyLandmark(lm) {
+    const valid = lm && lm.id ? lm : null;
+    const nextId = valid ? String(valid.id) : "";
+    if (nextId === this.cache.landmarkId) return;
+
+    this.cache.landmarkId = nextId;
+    this._nearbyLandmark = valid;
+
+    const btn = this.refs.landmarkPrompt;
+    if (!btn) return;
+
+    if (!valid) {
+      btn.hidden = true;
+      return;
+    }
+
+    const actionText = `OPEN ${String(valid.linkText || "LINK").toUpperCase()}`;
+    const nameText = String(valid.name || valid.id);
+    if (this.refs.landmarkAction) this.refs.landmarkAction.textContent = actionText;
+    if (this.refs.landmarkName) this.refs.landmarkName.textContent = nameText;
+    btn.style.setProperty("--landmark-color", valid.color || "var(--accent-primary, #fcee09)");
+    btn.setAttribute("aria-label", `${actionText} — ${nameText}`);
+    btn.hidden = false;
   }
 
   setMode(modeId) {
@@ -547,6 +610,36 @@ export class DriveHud {
 
     // Re-sample CSS custom properties after theme transition tick
     this.palette = readThemePalette(this.root);
+  }
+
+  toggleSpeedUnit() {
+    if (this.disposed) return this.speedUnit;
+    this.speedUnit = this.speedUnit === "MPH" ? "KM/H" : "MPH";
+    try {
+      typeof window !== "undefined" && window.localStorage?.setItem("driveSpeedUnit", this.speedUnit);
+    } catch {
+      // Ignore storage access errors
+    }
+    if (this.refs.speedUnitBtn) {
+      this.refs.speedUnitBtn.textContent = this.speedUnit;
+      this.refs.speedUnitBtn.setAttribute(
+        "aria-label",
+        `Speed unit ${this.speedUnit}, click to toggle`
+      );
+    }
+    this.cache.speedText = "";
+    this._renderSpeed(this._lastSpeedKmh);
+    return this.speedUnit;
+  }
+
+  _renderSpeed(speedKmh) {
+    const raw = this.speedUnit === "MPH" ? speedKmh * KMH_TO_MPH : speedKmh;
+    const speedVal = Math.max(0, Math.round(raw));
+    const speedText = String(Math.min(999, speedVal)).padStart(3, "0");
+    if (speedText !== this.cache.speedText) {
+      this.cache.speedText = speedText;
+      if (this.refs.speed) this.refs.speed.textContent = speedText;
+    }
   }
 
   setAudioEnabled(enabled) {
@@ -591,13 +684,9 @@ export class DriveHud {
       if (this.refs.weatherLabel) this.refs.weatherLabel.textContent = telemetry.weatherLabel;
     }
 
-    // Speed readout
-    const speedVal = Math.max(0, Math.round(Number(telemetry.speedKmh) || 0));
-    const speedText = String(Math.min(999, speedVal)).padStart(3, "0");
-    if (speedText !== this.cache.speedText) {
-      this.cache.speedText = speedText;
-      if (this.refs.speed) this.refs.speed.textContent = speedText;
-    }
+    // Speed readout (defaults to MPH; toggleable to KM/H)
+    this._lastSpeedKmh = Math.max(0, Number(telemetry.speedKmh) || 0);
+    this._renderSpeed(this._lastSpeedKmh);
 
     // Gear badge
     const gearText = formatGear(telemetry.gear);
@@ -667,6 +756,9 @@ export class DriveHud {
       this.cache.coordsText = coordsText;
       if (this.refs.coords) this.refs.coords.textContent = coordsText;
     }
+
+    // Proximity interactive billboard prompt
+    this._setNearbyLandmark(telemetry.nearbyLandmark || null);
 
     this._drawMinimap(telemetry, px, pz, heading);
   }

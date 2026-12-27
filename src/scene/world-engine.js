@@ -28,6 +28,30 @@ const CAMERA_EXIT_BLEND_SEC = 0.45;
 const WATCHDOG_MIN_SECONDS = 6.0;
 const WATCHDOG_MIN_FRAMES = 180;
 const SCAN_MAX_RADIUS = 260;
+const LANDMARK_PROXIMITY_METERS = 34;
+const LANDMARK_PROXIMITY_SQ = LANDMARK_PROXIMITY_METERS * LANDMARK_PROXIMITY_METERS;
+
+function openSafeExternalUrl(url) {
+  if (typeof window === "undefined" || typeof url !== "string") return false;
+  if (!/^https?:\/\//i.test(url)) return false;
+  window.open(url, "_blank", "noopener,noreferrer");
+  return true;
+}
+
+function isEditableElement(el) {
+  if (!el || typeof el !== "object") return false;
+  const tag = el.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return true;
+  if (el.isContentEditable) return true;
+  return false;
+}
+
+function isCommandDeckOpen() {
+  if (typeof document === "undefined") return false;
+  const deck = document.getElementById("command-deck");
+  if (!deck) return false;
+  return !deck.hidden || deck.classList.contains("is-open");
+}
 
 function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
@@ -206,15 +230,15 @@ export class WorldEngine {
 
     // 5. Scroll-Choreographed Boulevard Tour Camera Splines
     //    Scroll 0.0 (#home): dramatic low-mid hero framing behind/offset from cyber-coupe
-    //    Scroll ~0.45 (#projects): north boulevard sweep past 5 project billboards & Eden Falls
-    //    Scroll 1.0 (#about): elevated vista near Sector 04 skybridge across Eden Falls & arcology
+    //    Scroll ~0.45 (#projects): glides cleanly under gantries & skybridge past billboards & Eden Falls
+    //    Scroll 1.0 (#about): emerges past z=-42 skybridge into open vista of the 140m northern broadcast spire
     this._tourPosCurve = new THREE.CatmullRomCurve3(
       [
         new THREE.Vector3(-2.6, 3.4, 51.5),
-        new THREE.Vector3(-3.8, 5.1, 28.0),
-        new THREE.Vector3(-3.2, 6.4, 2.0),
-        new THREE.Vector3(-4.6, 7.6, -20.0),
-        new THREE.Vector3(-6.2, 11.4, -34.0),
+        new THREE.Vector3(-3.6, 3.9, 24.0),
+        new THREE.Vector3(-4.4, 4.1, -4.0),
+        new THREE.Vector3(-4.6, 4.5, -32.0),
+        new THREE.Vector3(-3.2, 6.4, -62.0),
       ],
       false,
       "catmullrom",
@@ -224,17 +248,17 @@ export class WorldEngine {
     this._tourLookCurve = new THREE.CatmullRomCurve3(
       [
         new THREE.Vector3(2.8, 4.4, -22.0),
-        new THREE.Vector3(4.2, 6.2, -16.0),
-        new THREE.Vector3(8.2, 7.6, -24.0),
-        new THREE.Vector3(7.5, 8.8, -56.0),
-        new THREE.Vector3(6.8, 9.8, -112.0),
+        new THREE.Vector3(3.8, 5.2, -24.0),
+        new THREE.Vector3(8.5, 6.8, -28.0),
+        new THREE.Vector3(4.5, 7.6, -78.0),
+        new THREE.Vector3(3.5, 16.5, -146.5),
       ],
       false,
       "catmullrom",
       0.45
     );
 
-    // Scratch vectors & colors for zero per-frame GC allocation
+    // Scratch vectors, colors & billboard raycaster for zero per-frame GC allocation
     this._tmpTourPos = new THREE.Vector3();
     this._tmpTourLook = new THREE.Vector3();
     this._tmpForward = new THREE.Vector3();
@@ -242,6 +266,18 @@ export class WorldEngine {
     this._tmpCamBlendLook = new THREE.Vector3();
     this._tmpColorA = new THREE.Color();
     this._tmpColorB = new THREE.Color();
+    this._raycaster = new THREE.Raycaster();
+    this._rayNdc = new THREE.Vector2();
+    this._hoveredBillboard = null;
+    this._lastRaycastMs = 0;
+    this._nearbyLandmarkBuf = {
+      id: "",
+      name: "",
+      url: "",
+      linkText: "",
+      color: "",
+      distance: 0,
+    };
 
     // Smooth camera exit blend (Free Drive -> Scroll Tour)
     this._exitBlendElapsed = CAMERA_EXIT_BLEND_SEC;
@@ -330,6 +366,7 @@ export class WorldEngine {
       landmarks: this.city.landmarks,
       waterfallZone: this.city.waterfallZone,
       traffic: this.traffic.getTrafficPositions(),
+      nearbyLandmark: null,
     };
 
     this._bindEvents();
@@ -489,6 +526,10 @@ export class WorldEngine {
       this._hudTelemetry.mode = this.mode;
       this._hudTelemetry.weatherLabel = `FREE DRIVE // ${this.activePreset.weatherLabel}`;
       this._hudTelemetry.traffic = this.traffic.getTrafficPositions();
+      this._hudTelemetry.nearbyLandmark = this._updateNearbyLandmark(
+        this.driveController.x,
+        this.driveController.z
+      );
       this.onDriveTelemetry?.(this._hudTelemetry);
       this._syncLoop();
     } else {
@@ -500,6 +541,7 @@ export class WorldEngine {
       this._exitBlendElapsed = 0;
 
       this.sharedUniforms.uBoostIntensity.value = 0;
+      this._hudTelemetry.nearbyLandmark = null;
       this.driveController.setActive(false);
 
       this.scrollRatio = this._readScrollRatio();
@@ -601,6 +643,7 @@ export class WorldEngine {
       this._staticRafId = null;
     }
 
+    this._setHoveredBillboard(null);
     this._unbindEvents();
 
     this.driveController?.dispose?.();
@@ -648,6 +691,37 @@ export class WorldEngine {
     this._onPointerLeave = () => {
       this.targetPointerX = 0;
       this.targetPointerY = 0;
+      this._setHoveredBillboard(null);
+    };
+    this._onCanvasPointerMove = (ev) => {
+      if (this.disposed) return;
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      if (now - this._lastRaycastMs < 32) return;
+      this._lastRaycastMs = now;
+      const hit = this._raycastBillboards(ev.clientX, ev.clientY);
+      this._setHoveredBillboard(hit);
+    };
+    this._onCanvasPointerLeave = () => {
+      this._setHoveredBillboard(null);
+    };
+    this._onCanvasClick = (ev) => {
+      if (this.disposed) return;
+      const hit = this._raycastBillboards(ev.clientX, ev.clientY);
+      const url = hit?.userData?.url;
+      if (url) {
+        openSafeExternalUrl(url);
+      }
+    };
+    this._onKeyDown = (ev) => {
+      if (this.disposed || !this.driveActive) return;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.repeat) return;
+      if (ev.code !== "KeyF" && ev.key !== "f" && ev.key !== "F") return;
+      if (isEditableElement(document.activeElement) || isCommandDeckOpen()) return;
+      const url = this._hudTelemetry.nearbyLandmark?.url;
+      if (url) {
+        ev.preventDefault();
+        openSafeExternalUrl(url);
+      }
     };
     this._onScroll = () => {
       this.scrollRatio = this._readScrollRatio();
@@ -674,6 +748,10 @@ export class WorldEngine {
     window.addEventListener("pointermove", this._onPointerMove, { passive: true });
     document.addEventListener("pointerleave", this._onPointerLeave, { passive: true });
     window.addEventListener("scroll", this._onScroll, { passive: true });
+    window.addEventListener("keydown", this._onKeyDown);
+    this.canvas.addEventListener("pointermove", this._onCanvasPointerMove, { passive: true });
+    this.canvas.addEventListener("pointerleave", this._onCanvasPointerLeave, { passive: true });
+    this.canvas.addEventListener("click", this._onCanvasClick);
     this.canvas.addEventListener("webglcontextlost", this._onContextLost, false);
     this.canvas.addEventListener("webglcontextrestored", this._onContextRestored, false);
   }
@@ -685,8 +763,73 @@ export class WorldEngine {
     window.removeEventListener("pointermove", this._onPointerMove);
     document.removeEventListener("pointerleave", this._onPointerLeave);
     window.removeEventListener("scroll", this._onScroll);
+    window.removeEventListener("keydown", this._onKeyDown);
+    this.canvas.removeEventListener("pointermove", this._onCanvasPointerMove);
+    this.canvas.removeEventListener("pointerleave", this._onCanvasPointerLeave);
+    this.canvas.removeEventListener("click", this._onCanvasClick);
     this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
     this.canvas.removeEventListener("webglcontextrestored", this._onContextRestored);
+  }
+
+  _raycastBillboards(clientX, clientY) {
+    const meshes = this.city?.billboardMeshes;
+    if (!Array.isArray(meshes) || meshes.length === 0) return null;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = rect.width > 0 ? rect.width : this.width;
+    const h = rect.height > 0 ? rect.height : this.height;
+    if (w <= 0 || h <= 0) return null;
+
+    this._rayNdc.x = ((clientX - rect.left) / w) * 2 - 1;
+    this._rayNdc.y = -((clientY - rect.top) / h) * 2 + 1;
+    this._raycaster.setFromCamera(this._rayNdc, this.camera);
+    const hits = this._raycaster.intersectObjects(meshes, false);
+    return hits.length > 0 ? hits[0].object : null;
+  }
+
+  _setHoveredBillboard(mesh) {
+    const next = mesh || null;
+    if (next === this._hoveredBillboard) return;
+    if (this._hoveredBillboard?.userData) {
+      this._hoveredBillboard.userData.hovered = false;
+    }
+    this._hoveredBillboard = next;
+    if (this._hoveredBillboard?.userData) {
+      this._hoveredBillboard.userData.hovered = true;
+    }
+    if (this.canvas) {
+      this.canvas.style.cursor = this._hoveredBillboard ? "pointer" : "";
+    }
+  }
+
+  _updateNearbyLandmark(carX, carZ) {
+    const landmarks = this.city?.landmarks;
+    if (!Array.isArray(landmarks) || landmarks.length === 0) return null;
+
+    let closest = null;
+    let bestDistSq = LANDMARK_PROXIMITY_SQ;
+
+    for (let i = 0; i < landmarks.length; i += 1) {
+      const lm = landmarks[i];
+      if (!lm || !Number.isFinite(lm.x) || !Number.isFinite(lm.z)) continue;
+      const dx = lm.x - carX;
+      const dz = lm.z - carZ;
+      const dSq = dx * dx + dz * dz;
+      if (dSq <= bestDistSq) {
+        bestDistSq = dSq;
+        closest = lm;
+      }
+    }
+
+    if (!closest) return null;
+
+    const buf = this._nearbyLandmarkBuf;
+    buf.id = closest.id || "";
+    buf.name = closest.name || closest.title || "";
+    buf.url = closest.url || "";
+    buf.linkText = closest.linkText || "Code";
+    buf.color = closest.color || "#fcee09";
+    buf.distance = Math.sqrt(bestDistSq);
+    return buf;
   }
 
   _readScrollRatio() {
@@ -985,6 +1128,9 @@ export class WorldEngine {
     ht.district = driveTel.district;
     ht.weatherLabel = `FREE DRIVE // ${preset.weatherLabel}`;
     ht.traffic = this.traffic.getTrafficPositions();
+    ht.nearbyLandmark = this.driveActive
+      ? this._updateNearbyLandmark(driveTel.x, driveTel.z)
+      : null;
 
     if (this.driveActive && this.onDriveTelemetry) {
       this.onDriveTelemetry(ht);

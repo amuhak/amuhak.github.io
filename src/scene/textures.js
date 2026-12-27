@@ -1229,16 +1229,22 @@ function generateProjectBillboardCanvas(slot, project) {
     ctx.fillText(descLines[i], leftX, 340 + i * 34);
   }
 
-  // Bottom action tag
+  // Bottom interactive action pill
+  const pillW = 248;
+  const pillLabel = project?.linkText
+    ? `CLICK / [F] · ${project.linkText.toUpperCase()}`
+    : "CLICK / [F] · OPEN";
   ctx.fillStyle = accent;
-  ctx.fillRect(leftX, H - 74, 146, 32);
+  ctx.fillRect(leftX, H - 74, pillW, 32);
   ctx.fillStyle = "#060b14";
-  ctx.font = "800 17px 'Courier New', monospace";
-  ctx.fillText(project?.linkText ? `OPEN ${project.linkText.toUpperCase()}` : "INSPECT", leftX + 18, H - 52);
+  ctx.font = "800 16px 'Courier New', monospace";
+  ctx.textAlign = "center";
+  ctx.fillText(pillLabel, leftX + pillW * 0.5, H - 52);
+  ctx.textAlign = "left";
 
   ctx.fillStyle = "rgba(186, 206, 228, 0.68)";
-  ctx.font = "600 17px 'Courier New', monospace";
-  ctx.fillText("AMUHAK // SHUTO PORTFOLIO", leftX + 166, H - 52);
+  ctx.font = "600 16px 'Courier New', monospace";
+  ctx.fillText("AMUHAK // SHUTO PORTFOLIO", leftX + 266, H - 52);
 
   // Right technical schematic card
   drawProjectMotif(ctx, slot.index, accent, W - 322, 112, 270, 344);

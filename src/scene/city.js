@@ -1283,15 +1283,20 @@ export function createCity(THREE, texturePack, sharedUniforms) {
           p.title.toLowerCase() === (slot.title || slot.name).toLowerCase()
       ) || projects[i];
 
+    const resolvedName = proj?.title || slot.name;
+    const resolvedUrl = proj?.url || proj?.link || slot.url;
+    const resolvedLinkText = proj?.linkText || "Code";
+
     landmarks.push({
       id: slot.id,
-      name: proj?.title || slot.name,
+      name: resolvedName,
       title: proj?.title || slot.title || slot.name,
       x: slot.x,
       y: slot.y,
       z: slot.z,
       color: slot.color,
-      url: proj?.url || slot.url,
+      url: resolvedUrl,
+      linkText: resolvedLinkText,
     });
 
     const tex = texturePack.projectBillboards[i];
@@ -1326,7 +1331,17 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     panelMesh.name = `project-billboard-${slot.id}`;
     panelMesh.position.set(bx, by, bz);
     panelMesh.rotation.y = slot.rotationY;
-    panelMesh.userData = { baseY: by, phase: i * 1.35, slot };
+    panelMesh.userData = {
+      baseY: by,
+      phase: i * 1.35,
+      slot,
+      id: slot.id,
+      name: resolvedName,
+      url: resolvedUrl,
+      linkText: resolvedLinkText,
+      color: slot.color,
+      hovered: false,
+    };
     group.add(panelMesh);
     billboardMeshes.push(panelMesh);
 
@@ -2003,11 +2018,12 @@ export function createCity(THREE, texturePack, sharedUniforms) {
 
     waterfallLight.intensity = 22 + Math.sin(t * 3.8) * 1.8 + Math.sin(t * 8.4) * 0.8;
 
-    // Gentle stable illumination on the 5 architectural LED project billboards
+    // Gentle stable illumination on the 5 architectural LED project billboards (with hover boost)
     for (let i = 0; i < billboardMeshes.length; i += 1) {
       const bm = billboardMeshes[i];
       const phase = bm.userData.phase;
-      bm.material.emissiveIntensity = 0.87 + 0.03 * Math.sin(t * 2.1 + phase);
+      const baseEmissive = bm.userData.hovered ? 1.12 : 0.87;
+      bm.material.emissiveIntensity = baseEmissive + 0.03 * Math.sin(t * 2.1 + phase);
     }
 
     // Live traffic light signal cycle (~2Hz update)
@@ -2048,6 +2064,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     colliders,
     districts: WORLD.DISTRICTS,
     landmarks,
+    billboardMeshes,
     waterfallZone: WORLD.WATERFALL_ZONE,
     update,
     dispose,
