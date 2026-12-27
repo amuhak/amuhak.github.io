@@ -1,10 +1,11 @@
 /**
  * @fileoverview Planar wet-asphalt road reflector across the 288m x 288m 6x6 cyberpunk city.
  * Combines a single horizontal Three.js r188 `Reflector` pass (`y = WORLD.ROAD_Y = 0.02`)
- * with procedural & texture-driven organic puddles, animated raindrop impact ripples,
- * anisotropic damp-asphalt taillight streaks, zero-z-fighting world-space lane markings
- * and zebra crosswalks, plus full 4-mode shader integration (`voltage`, `nocturne`,
- * `phosphor` holographic cyber-grid, `legacy` 12-stop liquid-chrome sheen, and 3D scan ring).
+ * with realistic charcoal-slate wet tarmac albedo, grazing-angle twilight sky Fresnel,
+ * 9-tap anisotropic vertically-streaked reflection blur (velvety wet-street light columns
+ * rather than a sharp bathroom mirror), longitudinal tire-track water displacement,
+ * tarmac-grained worn lane markings & zebra crosswalks, animated raindrop ripples,
+ * and full 4-mode shader integration (`voltage`, `nocturne`, `phosphor`, `legacy`, 3D scan).
  */
 
 import { Reflector } from "three/addons/objects/Reflector.js";
@@ -150,13 +151,15 @@ uniform float uBoostIntensity;
 uniform float uRainIntensity;
 uniform float uReflectivity;
 uniform vec3 uRoadTint;
+uniform vec3 uSkyTop;
+uniform vec3 uSkyHorizon;
 uniform float uCityHalfSize;
 uniform vec3 uLegacyRainbow[ 12 ];
 
 varying vec4 vUv;
 varying vec3 vWorldPos;
 
-// Fast deterministic 2D hashes for puddles, aggregate sparkle & raindrop cells
+// Fast deterministic 2D hashes for puddles, stone aggregate & raindrop cells
 float hash21( vec2 p ) {
   p = fract( p * vec2( 123.34, 456.21 ) );
   p += dot( p, p + 45.32 );
@@ -283,21 +286,29 @@ void main() {
   vec3 viewDir = viewDist > 1e-4 ? ( viewVec / viewDist ) : vec3( 0.0, 1.0, 0.0 );
 
   // -------------------------------------------------------------------------
-  // 1. TILED ASPHALT TEXTURES + MACRO ORGANIC PUDDLE FIELD
+  // 1. TILED ASPHALT TEXTURES + TIRE-TRACK WEAR + ORGANIC PUDDLE BASINS
   // -------------------------------------------------------------------------
-  vec2 tileUv = vWorldPos.xz / 16.0;
+  vec2 tileUv = vWorldPos.xz / 14.0;
   vec3 texAlbedo = texture2D( tRoadAlbedo, tileUv ).rgb;
   float texRough = texture2D( tRoadRoughness, tileUv ).r;
 
-  // Finite-difference micro-bump gradient from roadBump + fine aggregate hash
-  float bStep = 0.012;
+  // Finite-difference micro-bump gradient from roadBump + fine procedural aggregate stone grain
+  float bStep = 0.011;
   float bCenter = texture2D( tRoadBump, tileUv ).r;
   float bDx = texture2D( tRoadBump, tileUv + vec2( bStep, 0.0 ) ).r - bCenter;
   float bDz = texture2D( tRoadBump, tileUv + vec2( 0.0, bStep ) ).r - bCenter;
-  vec2 microGrain = vec2( bDx, bDz ) * 2.2;
 
-  // Non-repeating macro puddle basins across the 288m city + subtle curb drainage pooling
-  float macroNoise = puddleFbm( vWorldPos.xz * 0.055 + vec2( 3.1, -7.4 ) );
+  // High-frequency crushed-stone tarmac grain (fades cleanly with distance to avoid aliasing)
+  float stoneFine = valueNoise( vWorldPos.xz * 18.0 );
+  float stoneMed = valueNoise( vWorldPos.xz * 5.2 + vec2( 8.1, -3.7 ) );
+  vec2 stoneGrad = vec2(
+    valueNoise( vWorldPos.xz * 22.0 + vec2( 0.35, 0.0 ) ) - stoneFine,
+    valueNoise( vWorldPos.xz * 22.0 + vec2( 0.0, 0.35 ) ) - stoneFine
+  );
+  vec2 microGrain = vec2( bDx, bDz ) * 2.4 + stoneGrad * 1.15;
+
+  // Non-repeating macro puddle basins across the 288m city
+  float macroNoise = puddleFbm( vWorldPos.xz * 0.052 + vec2( 3.1, -7.4 ) );
   float midNoise = valueNoise( vWorldPos.xz * 0.19 - vec2( 12.4, 4.8 ) );
   float texPuddle = 1.0 - texRough;
 
@@ -309,27 +320,54 @@ void main() {
   float nearestH = clamp( floor( ( wz + 24.0 ) / 48.0 ) * 48.0, -96.0, 96.0 );
   float distToHRoad = abs( wz - nearestH );
 
-  // Subtle gutter/wheel-rut pooling along active traffic lanes & curb edges
-  float laneRut = 0.0;
-  if ( distToVRoad < vHalfWidth ) {
-    laneRut = isMainBoulevard
-      ? 0.14 * exp( -pow( abs( abs( wx ) - 8.2 ) * 0.65, 2.0 ) ) +
-        0.10 * exp( -pow( abs( abs( wx ) - 3.3 ) * 0.55, 2.0 ) )
-      : 0.12 * exp( -pow( abs( distToVRoad - 4.8 ) * 0.7, 2.0 ) );
+  // Longitudinal tire-track wear along active boulevard lanes (X ~= +-2.4, +-4.4, +-6.6, +-8.6)
+  // where rolling tires thin out standing puddle water and polish damp tarmac
+  float tireTrackMask = 0.0;
+  float curbDrainPool = 0.0;
+  if ( isMainBoulevard && distToVRoad < vHalfWidth ) {
+    float ax = abs( wx );
+    float t1 = exp( -pow( ( ax - 2.45 ) / 0.44, 2.0 ) );
+    float t2 = exp( -pow( ( ax - 4.35 ) / 0.44, 2.0 ) );
+    float t3 = exp( -pow( ( ax - 6.65 ) / 0.44, 2.0 ) );
+    float t4 = exp( -pow( ( ax - 8.55 ) / 0.44, 2.0 ) );
+    float streakVar = 0.72 + 0.28 * valueNoise( vec2( wx * 1.4, wz * 0.08 ) );
+    tireTrackMask = clamp( ( t1 + t2 + t3 + t4 ) * streakVar, 0.0, 1.0 );
+
+    // Standing water pools naturally near outer curb gutters (|X| ~= 9.5..10.8) & median crown
+    curbDrainPool =
+      0.22 * exp( -pow( ( ax - 9.8 ) / 1.15, 2.0 ) ) +
+      0.10 * exp( -pow( ( ax - 5.5 ) / 0.85, 2.0 ) );
+  } else if ( !isMainBoulevard && distToVRoad < vHalfWidth ) {
+    float tSec =
+      exp( -pow( ( distToVRoad - 2.3 ) / 0.44, 2.0 ) ) +
+      exp( -pow( ( distToVRoad - 4.2 ) / 0.44, 2.0 ) );
+    tireTrackMask = clamp( tSec * 0.85, 0.0, 1.0 );
+    curbDrainPool = 0.16 * exp( -pow( ( distToVRoad - 5.9 ) / 0.9, 2.0 ) );
+  }
+  if ( distToHRoad < 8.0 ) {
+    float tHoriz =
+      exp( -pow( ( distToHRoad - 2.5 ) / 0.46, 2.0 ) ) +
+      exp( -pow( ( distToHRoad - 4.6 ) / 0.46, 2.0 ) );
+    tireTrackMask = max( tireTrackMask, clamp( tHoriz * 0.8, 0.0, 1.0 ) );
   }
 
   float wetness = clamp( uWetness, 0.0, 1.0 );
-  float rawPuddle = texPuddle * 0.46 + macroNoise * 0.42 + midNoise * 0.12 + laneRut;
-  float puddleLo = mix( 0.66, 0.34, wetness );
-  float puddleHi = mix( 0.86, 0.56, wetness );
-  float puddleMask = smoothstep( puddleLo, puddleHi, rawPuddle ) * smoothstep( 0.05, 0.32, wetness );
+  float rawPuddle =
+    texPuddle * 0.42 +
+    macroNoise * 0.44 +
+    midNoise * 0.14 +
+    curbDrainPool -
+    tireTrackMask * 0.24;
 
-  // Surface effective roughness: mirror-smooth inside puddles (~0.04), damp asphalt outside (~0.42..0.72)
-  float surfaceRoughness = mix(
-    mix( 0.74, 0.38, wetness * ( 0.5 + 0.5 * texPuddle ) ),
-    0.035,
-    puddleMask
-  );
+  float puddleLo = mix( 0.68, 0.38, wetness );
+  float puddleHi = mix( 0.88, 0.62, wetness );
+  float puddleMask = smoothstep( puddleLo, puddleHi, rawPuddle ) * smoothstep( 0.05, 0.30, wetness );
+  puddleMask *= ( 1.0 - tireTrackMask * 0.42 );
+
+  // Realistic wet-asphalt roughness: even puddles retain subtle water-film/stone micro-scatter (~0.17)
+  // so reflections smear into soft wet-highway streaks rather than sharp mirror clones
+  float dampRough = mix( 0.72, 0.38, wetness * ( 0.45 + 0.35 * tireTrackMask + 0.20 * texPuddle ) );
+  float surfaceRoughness = mix( dampRough, 0.17, puddleMask );
 
   // -------------------------------------------------------------------------
   // 2. ANIMATED RAINDROP IMPACT RIPPLES
@@ -343,18 +381,16 @@ void main() {
     rippleNrm = ( r1 * 0.65 + r2 * 0.45 ) * rainAmt * ( 0.25 + 0.75 * puddleMask );
   }
 
-  // Combine micro-asphalt bump (attenuated inside flat water puddles) with ripple normal
-  float grainAtten = ( 1.0 - puddleMask * 0.90 ) / ( 1.0 + viewDist * 0.04 );
-  vec2 surfaceSlope = microGrain * grainAtten * 0.32 + rippleNrm * 0.55;
+  // Combine micro-asphalt stone slope (partially damped inside puddles) with raindrop ripple slope
+  float grainAtten = ( 1.0 - puddleMask * 0.68 ) / ( 1.0 + viewDist * 0.045 );
+  vec2 surfaceSlope = microGrain * grainAtten * 0.38 + rippleNrm * 0.52;
 
   // -------------------------------------------------------------------------
-  // 3. WORLD-SPACE ROAD MARKINGS & ZEBRA CROSSWALKS (ZERO Z-FIGHTING)
+  // 3. WORLD-SPACE WORN ROAD MARKINGS & ZEBRA CROSSWALKS (ZERO Z-FIGHTING)
   // -------------------------------------------------------------------------
   bool inVRoad = distToVRoad <= vHalfWidth + 0.35;
   bool inHRoad = distToHRoad <= 8.35;
 
-  // Closest distance to any main-boulevard crosswalk center
-  // Hero boulevard crosswalks at Z = 31, 10.2, -10.2, -37.8, -58.2 plus outer intersections
   float zebraMask = 0.0;
   float minCrosswalkDist = 999.0;
 
@@ -378,7 +414,6 @@ void main() {
     zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, -106.2 ) );
   }
 
-  // Secondary vertical avenue crosswalks & horizontal street intersection crosswalks
   if ( !isMainBoulevard && distToVRoad < 6.0 ) {
     float secCwDist = abs( distToHRoad - 9.8 );
     float secZMask = aaBand( secCwDist, 1.35 );
@@ -395,7 +430,6 @@ void main() {
   float yellowPaint = 0.0;
   float whitePaint = 0.0;
 
-  // Longitudinal lane lines break cleanly inside horizontal cross-street intersections & crosswalks
   float clearOfHIntersection = smoothstep( 8.2, 8.7, distToHRoad );
   float clearOfMainCrosswalk = smoothstep( 2.35, 2.75, minCrosswalkDist );
 
@@ -403,16 +437,16 @@ void main() {
     float mainBreak = clearOfHIntersection * clearOfMainCrosswalk;
 
     // Double-yellow center line at X = -0.19 and X = +0.19
-    float centerTwin = aaBand( abs( abs( wx ) - 0.19 ), 0.075 );
+    float centerTwin = aaBand( abs( abs( wx ) - 0.19 ), 0.072 );
     yellowPaint = max( yellowPaint, centerTwin * mainBreak );
 
     // Dashed white lane dividers at X = +-5.5 (3.1m dash every 7.6m)
     float laneDist = abs( abs( wx ) - 5.5 );
     float dashZ = aaBand( abs( fract( wz / 7.6 ) - 0.24 ) * 7.6, 1.55 );
-    whitePaint = max( whitePaint, aaBand( laneDist, 0.075 ) * dashZ * mainBreak );
+    whitePaint = max( whitePaint, aaBand( laneDist, 0.072 ) * dashZ * mainBreak );
 
     // Solid white boulevard edge lines at X = +-10.2
-    float edgeLine = aaBand( abs( abs( wx ) - 10.2 ), 0.085 );
+    float edgeLine = aaBand( abs( abs( wx ) - 10.2 ), 0.082 );
     whitePaint = max( whitePaint, edgeLine * smoothstep( 7.9, 8.3, distToHRoad ) );
 
     // Crisp horizontal stop bars 0.9m ahead of intersection crosswalks
@@ -420,115 +454,122 @@ void main() {
       min( abs( wz - 12.45 ), abs( wz + 12.45 ) ),
       min( abs( wz - 33.25 ), min( abs( wz + 35.55 ), abs( wz + 60.45 ) ) )
     );
-    whitePaint = max( whitePaint, aaBand( stopBarDist, 0.18 ) * aaBand( abs( wx ), 9.9 ) * step( 0.45, abs( wx ) ) );
+    whitePaint = max( whitePaint, aaBand( stopBarDist, 0.17 ) * aaBand( abs( wx ), 9.9 ) * step( 0.45, abs( wx ) ) );
   } else if ( !isMainBoulevard && inVRoad ) {
-    // Dashed centerline & solid edge lines on secondary vertical avenues (X = +-64, +-128)
     float secBreak = smoothstep( 11.4, 11.9, distToHRoad );
     float dashSecV = aaBand( abs( fract( wz / 7.2 ) - 0.25 ) * 7.2, 1.45 );
-    yellowPaint = max( yellowPaint, aaBand( distToVRoad, 0.075 ) * dashSecV * secBreak );
+    yellowPaint = max( yellowPaint, aaBand( distToVRoad, 0.072 ) * dashSecV * secBreak );
 
-    float secEdge = aaBand( abs( distToVRoad - 6.3 ), 0.075 );
+    float secEdge = aaBand( abs( distToVRoad - 6.3 ), 0.072 );
     whitePaint = max( whitePaint, secEdge * smoothstep( 7.9, 8.3, distToHRoad ) );
   }
 
-  // Horizontal cross-streets (Z = -96, -48, 0, 48, 96)
   if ( inHRoad ) {
     float hBreak = smoothstep( vHalfWidth + 3.4, vHalfWidth + 3.9, distToVRoad );
     float dashH = aaBand( abs( fract( wx / 7.2 ) - 0.25 ) * 7.2, 1.45 );
-    yellowPaint = max( yellowPaint, aaBand( distToHRoad, 0.075 ) * dashH * hBreak );
+    yellowPaint = max( yellowPaint, aaBand( distToHRoad, 0.072 ) * dashH * hBreak );
 
-    float hEdge = aaBand( abs( distToHRoad - 7.2 ), 0.08 );
+    float hEdge = aaBand( abs( distToHRoad - 7.2 ), 0.078 );
     whitePaint = max( whitePaint, hEdge * smoothstep( vHalfWidth + 0.1, vHalfWidth + 0.5, distToVRoad ) );
   }
 
-  // Apply realistic wet-wear & aggregate break-up so puddles glint across crosswalk paint
-  float paintWear = clamp( 0.72 + 0.34 * midNoise - 0.24 * puddleMask, 0.38, 1.0 );
-  whitePaint = max( whitePaint * ( 0.82 + 0.18 * midNoise ), zebraMask * paintWear );
-  yellowPaint *= ( 0.84 + 0.16 * midNoise );
+  // Realistic tarmac aggregate grain & tire-scuff wear through road paint
+  float paintGrain = 0.62 + 0.42 * bCenter + 0.18 * ( stoneFine - 0.5 );
+  float tireScuff = 1.0 - tireTrackMask * ( 0.34 + 0.22 * ( 1.0 - stoneMed ) );
+  float zebraWear = clamp( paintGrain * tireScuff * ( 0.84 + 0.22 * midNoise - 0.26 * puddleMask ), 0.22, 0.96 );
+  float lineWear = clamp( paintGrain * ( 0.78 + 0.24 * midNoise ), 0.35, 0.98 );
+
+  whitePaint = max( whitePaint * lineWear, zebraMask * zebraWear );
+  yellowPaint *= lineWear;
 
   float totalPaint = clamp( whitePaint + yellowPaint, 0.0, 1.0 );
-
-  // Road paint slightly raises roughness where thick/dry, but wet film over worn paint still reflects
-  float finalRoughness = mix( surfaceRoughness, mix( 0.34, 0.10, puddleMask ), totalPaint * 0.55 );
+  float finalRoughness = mix( surfaceRoughness, mix( 0.46, 0.22, puddleMask ), totalPaint * 0.50 );
 
   // -------------------------------------------------------------------------
-  // 4. PLANAR REFLECTION SAMPLING WITH 5-TAP SMOOTHING & SOFT HDR SHOULDER
+  // 4. 9-TAP ANISOTROPIC VERTICALLY-STREAKED WET-ASPHALT REFLECTION BLUR
   // -------------------------------------------------------------------------
   vec2 baseProjUv = vUv.xy / max( vUv.w, 1e-4 );
 
-  // Puddles distort smoothly by raindrop ripples; damp asphalt uses a wider 5-tap anisotropic filter
-  // to eliminate blocky single-texel window highlights in distant street reflections
-  vec2 puddleUvOffset = rippleNrm * 0.014 + microGrain * ( 1.0 - puddleMask ) * 0.0028;
-  float distBlur = clamp( viewDist * 0.0045, 0.0, 0.45 );
-  float filterRough = max( finalRoughness, 0.08 + 0.14 * distBlur );
-  float spreadY = filterRough * ( 0.018 + 0.014 * distBlur );
-  float spreadX = filterRough * ( 0.006 + 0.005 * distBlur );
+  // Micro-bump & raindrop ripple UV perturbation dissolves sharp text/edges naturally
+  vec2 surfJitter = microGrain * ( 0.0042 * ( 1.0 - puddleMask * 0.55 ) ) + rippleNrm * 0.015;
+  vec2 centerUv = baseProjUv + surfJitter;
 
-  vec2 uvCenter = clamp( baseProjUv + puddleUvOffset, vec2( 0.002 ), vec2( 0.998 ) );
-  vec2 uvUp = clamp( baseProjUv + puddleUvOffset + vec2( 0.0, spreadY ), vec2( 0.002 ), vec2( 0.998 ) );
-  vec2 uvDown = clamp( baseProjUv + puddleUvOffset - vec2( 0.0, spreadY ), vec2( 0.002 ), vec2( 0.998 ) );
-  vec2 uvDiagA = clamp(
-    baseProjUv + puddleUvOffset + vec2( spreadX, spreadY * 0.48 ),
-    vec2( 0.002 ),
-    vec2( 0.998 )
-  );
-  vec2 uvDiagB = clamp(
-    baseProjUv + puddleUvOffset - vec2( spreadX, spreadY * 0.48 ),
-    vec2( 0.002 ),
-    vec2( 0.998 )
-  );
+  // Grazing highway geometry stretches wet-asphalt reflection lobes strongly along screen Y (dy >> dx)
+  float distFactor = clamp( viewDist * 0.006, 0.0, 0.55 );
+  float anisoRough = max( finalRoughness, 0.18 + 0.12 * distFactor );
+  float dy = anisoRough * ( 0.052 + 0.030 * distFactor ) * mix( 1.0, 0.58, puddleMask );
+  float dx = anisoRough * ( 0.011 + 0.008 * distFactor ) * mix( 1.0, 0.62, puddleMask );
 
-  vec3 refl0 = texture2D( tDiffuse, uvCenter ).rgb;
-  vec3 reflU = texture2D( tDiffuse, uvUp ).rgb;
-  vec3 reflD = texture2D( tDiffuse, uvDown ).rgb;
-  vec3 reflA = texture2D( tDiffuse, uvDiagA ).rgb;
-  vec3 reflB = texture2D( tDiffuse, uvDiagB ).rgb;
+  vec2 uvMin = vec2( 0.002 );
+  vec2 uvMax = vec2( 0.998 );
 
-  vec3 smoothBlurred = refl0 * 0.28 + ( reflU + reflD ) * 0.22 + ( reflA + reflB ) * 0.14;
-  vec3 puddleFiltered = refl0 * 0.62 + ( reflU + reflD ) * 0.13 + ( reflA + reflB ) * 0.06;
+  vec3 s0 = texture2D( tDiffuse, clamp( centerUv, uvMin, uvMax ) ).rgb;
+  vec3 s1 = texture2D( tDiffuse, clamp( centerUv + vec2( dx * 0.32, dy * 0.36 ), uvMin, uvMax ) ).rgb;
+  vec3 s2 = texture2D( tDiffuse, clamp( centerUv + vec2( -dx * 0.32, -dy * 0.36 ), uvMin, uvMax ) ).rgb;
+  vec3 s3 = texture2D( tDiffuse, clamp( centerUv + vec2( -dx * 0.72, dy * 0.74 ), uvMin, uvMax ) ).rgb;
+  vec3 s4 = texture2D( tDiffuse, clamp( centerUv + vec2( dx * 0.72, -dy * 0.74 ), uvMin, uvMax ) ).rgb;
+  vec3 s5 = texture2D( tDiffuse, clamp( centerUv + vec2( dx * 0.42, dy * 1.16 ), uvMin, uvMax ) ).rgb;
+  vec3 s6 = texture2D( tDiffuse, clamp( centerUv + vec2( -dx * 0.42, -dy * 1.16 ), uvMin, uvMax ) ).rgb;
+  vec3 s7 = texture2D( tDiffuse, clamp( centerUv + vec2( dx * 1.05, -dy * 0.48 ), uvMin, uvMax ) ).rgb;
+  vec3 s8 = texture2D( tDiffuse, clamp( centerUv + vec2( -dx * 1.05, dy * 0.48 ), uvMin, uvMax ) ).rgb;
 
-  vec3 rawRefl = mix(
-    smoothBlurred,
-    puddleFiltered,
-    smoothstep( 0.15, 0.85, puddleMask ) * ( 1.0 - distBlur * 0.55 )
-  );
+  vec3 rawRefl =
+    s0 * 0.18 +
+    ( s1 + s2 ) * 0.15 +
+    ( s3 + s4 ) * 0.12 +
+    ( s5 + s6 ) * 0.08 +
+    ( s7 + s8 ) * 0.06;
 
-  // Soft Reinhard shoulder prevents reflected billboards/windows from clipping or blooming into blocks
-  vec3 reflColor = min( rawRefl / ( vec3( 1.0 ) + 0.38 * rawRefl ), vec3( 1.45 ) );
+  // Soft Reinhard shoulder preserves saturated crimson taillight & cyan neon hues without clipping
+  vec3 reflColor = min( rawRefl / ( vec3( 1.0 ) + 0.36 * rawRefl ), vec3( 1.38 ) );
 
   // -------------------------------------------------------------------------
-  // 5. ASPHALT BASE ALBEDO + SCHLICK FRESNEL + CONTROLLED SPECULAR GLOW
+  // 5. REALISTIC CHARCOAL-SLATE TARMAC + TWILIGHT SKY FRESNEL + WET STREAKS
   // -------------------------------------------------------------------------
   vec3 N = normalize( vec3( surfaceSlope.x, 1.0, surfaceSlope.y ) );
   float NoV = clamp( dot( N, viewDir ), 0.0, 1.0 );
-  float schlick = pow( 1.0 - NoV, 4.2 );
+  float schlick = pow( 1.0 - NoV, 4.0 );
 
-  // Dark damp obsidian asphalt tinted by mode roadTint; puddles absorb diffuse scatter deeply
-  vec3 asphaltBase = mix( uRoadTint, texAlbedo * uRoadTint * 2.8, 0.48 );
-  asphaltBase *= mix( 1.0, 0.32, wetness * ( 0.45 + 0.55 * puddleMask ) );
+  // Mid-dark charcoal-slate wet tarmac base (never crushed pure black!)
+  float stoneTex = 0.76 + 0.30 * stoneMed + 0.18 * ( stoneFine - 0.5 );
+  vec3 tarmacTint = mix( uRoadTint * 0.92, texAlbedo * ( uRoadTint * 2.4 + vec3( 0.02 ) ), 0.52 );
+  vec3 asphaltBase = tarmacTint * stoneTex;
+
+  // Standing puddles absorb slightly more diffuse light while polished tire tracks lift subtle grey sheen
+  asphaltBase *= mix( 1.0, 0.58, wetness * ( 0.30 + 0.70 * puddleMask ) );
+  asphaltBase *= ( 1.0 + tireTrackMask * 0.11 * wetness );
+
+  // Broad diffuse-specular sky dome bounce + grazing twilight sky Fresnel (SHUTO misty blue-slate road sheen!)
+  vec3 reflRay = reflect( -viewDir, N );
+  float skyElev = clamp( reflRay.y, 0.0, 1.0 );
+  vec3 skyGrad = mix( uSkyHorizon, uSkyTop, pow( skyElev, 0.52 ) );
+  asphaltBase += skyGrad * ( ( 0.065 + 0.16 * schlick ) * ( 0.35 + 0.65 * wetness ) * ( 1.0 - puddleMask * 0.35 ) );
 
   // Subtle wet aggregate micro-glint under streetlights
-  float sparkle = smoothstep( 0.84, 0.99, hash21( floor( vWorldPos.xz * 24.0 ) ) ) * ( 1.0 - puddleMask ) * wetness;
-  asphaltBase += ( uAccentPrimary * 0.30 + vec3( 0.45 ) ) * sparkle * 0.024 / ( 1.0 + viewDist * 0.08 );
+  float sparkle = smoothstep( 0.86, 0.995, hash21( floor( vWorldPos.xz * 24.0 ) ) ) * ( 1.0 - puddleMask ) * wetness;
+  asphaltBase += ( uSkyHorizon * 0.4 + uAccentPrimary * 0.22 + vec3( 0.35 ) ) * sparkle * 0.020 / ( 1.0 + viewDist * 0.08 );
 
-  // Crisp road paint calibrated (~0.72 sRGB white) so crosswalks stay bright & sharp without blooming
-  vec3 yellowCol = vec3( 0.56, 0.27, 0.015 );
-  vec3 whiteCol = vec3( 0.44, 0.47, 0.52 );
+  // Worn road paint integrated with tarmac stone grain (non-emissive painted surface)
+  float tarmacLumaMod = 0.80 + 0.28 * bCenter;
+  vec3 yellowCol = vec3( 0.50, 0.24, 0.016 ) * tarmacLumaMod + skyGrad * 0.04;
+  vec3 whiteCol = vec3( 0.38, 0.41, 0.46 ) * tarmacLumaMod + skyGrad * 0.05;
+
   vec3 paintedRoad = asphaltBase;
-  paintedRoad = mix( paintedRoad, yellowCol, clamp( yellowPaint, 0.0, 1.0 ) * 0.85 );
-  paintedRoad = mix( paintedRoad, whiteCol, clamp( whitePaint, 0.0, 1.0 ) * 0.82 );
+  paintedRoad = mix( paintedRoad, yellowCol, clamp( yellowPaint, 0.0, 1.0 ) * 0.84 );
+  paintedRoad = mix( paintedRoad, whiteCol, clamp( whitePaint, 0.0, 1.0 ) * 0.80 );
 
-  // Reflection factor: vivid in puddles behind the car, restrained at horizon to preserve rich contrast
-  float baseF0 = mix( 0.10, 0.50, puddleMask ) * ( 0.35 + 0.65 * wetness );
-  float fresnelRefl = ( baseF0 + ( 0.86 - baseF0 ) * schlick ) * clamp( uReflectivity, 0.0, 1.0 );
-  fresnelRefl *= mix( 1.0, 0.48, totalPaint * ( 1.0 - puddleMask * 0.60 ) );
+  // Blend blurred planar reflection + twilight sky Fresnel smoothly
+  vec3 envCompositeRefl = mix( reflColor * color, mix( reflColor * color, skyGrad * 0.82, 0.22 ), 1.0 - puddleMask );
+  float baseF0 = mix( 0.09, 0.42, puddleMask ) * ( 0.38 + 0.62 * wetness );
+  float fresnelRefl = ( baseF0 + ( 0.78 - baseF0 ) * schlick ) * clamp( uReflectivity, 0.0, 1.0 );
+  fresnelRefl *= mix( 1.0, 0.44, totalPaint * ( 1.0 - puddleMask * 0.55 ) );
 
-  // Subtle crimson/neon reflection sheen in puddles without pushing asphalt above bloomThreshold
+  // Velvety crimson taillight & neon streak punch on wet asphalt without crossing bloomThreshold
   float reflPeak = max( reflColor.r, max( reflColor.g, reflColor.b ) );
-  float hdrSheenBoost = smoothstep( 0.45, 1.35, reflPeak ) * wetness * clamp( uReflectivity, 0.0, 1.0 );
-  vec3 wetComposite = mix( paintedRoad, reflColor * color, clamp( fresnelRefl, 0.0, 0.88 ) );
-  wetComposite += reflColor * hdrSheenBoost * mix( 0.06, 0.18, puddleMask );
-  wetComposite = min( wetComposite, vec3( 1.15 ) );
+  float hdrSheenBoost = smoothstep( 0.38, 1.28, reflPeak ) * wetness * clamp( uReflectivity, 0.0, 1.0 );
+  vec3 wetComposite = mix( paintedRoad, envCompositeRefl, clamp( fresnelRefl, 0.0, 0.82 ) );
+  wetComposite += reflColor * hdrSheenBoost * mix( 0.08, 0.20, puddleMask + tireTrackMask * 0.25 );
+  wetComposite = min( wetComposite, vec3( 1.08 ) );
 
   // -------------------------------------------------------------------------
   // 6. WORLD MODES: PHOSPHOR CYBER-GRID, LEGACY LIQUID-CHROME & 3D LIDAR SCAN
@@ -545,7 +586,6 @@ void main() {
     vec3 emerald = mix( vec3( 0.0, 0.88, 0.34 ), uAccentPrimary, 0.45 );
     vec3 cyan = mix( vec3( 0.0, 0.82, 0.95 ), uAccentSecondary, 0.45 );
 
-    // Crisp restrained telemetry pulses along road markings & crosswalks (never washing out to white)
     float lanePulse = 0.5 + 0.5 * sin( wz * 0.32 + uTime * 6.5 );
     float holoMarkings = clamp( totalPaint, 0.0, 1.0 ) * ( 0.42 + 0.24 * lanePulse );
 
@@ -565,17 +605,15 @@ void main() {
   // Mode 00: OG_2024 (uIridescentMix) -> dark wet obsidian asphalt with saturated 12-stop liquid-chrome puddles
   float iriAmt = clamp( uIridescentMix, 0.0, 1.0 );
   if ( iriAmt > 0.001 ) {
-    vec3 reflDir = reflect( -viewDir, N );
     float iriPhase =
       schlick * 0.65 +
-      ( reflDir.x * 0.20 + reflDir.z * 0.18 ) +
+      ( reflRay.x * 0.20 + reflRay.z * 0.18 ) +
       ( wx + wz ) * 0.0085 +
       macroNoise * 0.35 -
       uTime * 0.08;
     vec3 rainbow = sampleLegacyRainbow( iriPhase );
 
-    // Keep base asphalt deep dark wet obsidian; focus liquid-chrome rainbow inside puddles
-    vec3 darkObsidian = asphaltBase * 0.72 + vec3( 0.010, 0.007, 0.020 );
+    vec3 darkObsidian = asphaltBase * 0.68 + vec3( 0.010, 0.007, 0.020 );
     vec3 iriPainted = mix( darkObsidian, whiteCol * 0.85 + rainbow * 0.08, clamp( totalPaint, 0.0, 1.0 ) * 0.76 );
 
     float puddleChrome = mix( 0.14, 0.78, puddleMask );
@@ -584,7 +622,6 @@ void main() {
       mix( iriPainted, tintedRefl, puddleChrome * ( 0.48 + 0.34 * schlick ) ) +
       rainbow * ( ( 0.05 + 0.16 * schlick ) * puddleMask );
 
-    // Soft-cap brightness cleanly below bloomThreshold (0.90) so road & crosswalks never clip to white
     iriRoad = min( iriRoad / ( vec3( 1.0 ) + 0.36 * iriRoad ), vec3( 0.78 ) );
     wetComposite = mix( wetComposite, iriRoad, iriAmt );
   }
@@ -602,7 +639,7 @@ void main() {
     vec2 scanGrid = aaWorldGrid2D( vWorldPos.xz, 0.75, 1.35 );
     float scanGridMask = max( scanGrid.x, scanGrid.y );
 
-    vec3 rimCol = mix( uAccentPrimary, vec3( 1.0 ), 0.55 ) * ( rim * 1.75 );
+    vec3 rimCol = mix( uAccentPrimary, vec3( 1.0 ), 0.55 ) * ( rim * 1.65 );
     vec3 trailCol =
       mix( uAccentSecondary, uAccentPrimary, trail ) *
       ( trail * trail * ( 0.32 + 0.68 * scanGridMask * waveRipple ) );
@@ -626,8 +663,8 @@ void main() {
 
 /**
  * Creates the 288m x 288m wet-asphalt planar `Reflector` road plane (`y = WORLD.ROAD_Y = 0.02`)
- * with procedural puddles, animated raindrop ripples, world-space road markings & crosswalks,
- * 4-mode shader integration, and dynamic render-target quality scaling.
+ * with 9-tap anisotropic vertically-streaked reflection blur, twilight sky Fresnel,
+ * tire-track water displacement, tarmac-grained road markings & crosswalks, and 4-mode shader integration.
  *
  * @type {import('./contracts.js').CreateRoadReflectorFn}
  */
@@ -663,7 +700,7 @@ export function createRoadReflector(THREE, texturePack, sharedUniforms, options 
     texturePack && texturePack.roadAlbedo
       ? texturePack.roadAlbedo
       : (() => {
-          const t = createFallbackTexture(THREE, 26, 29, 38, true);
+          const t = createFallbackTexture(THREE, 46, 52, 64, true);
           ownedTextures.push(t);
           return t;
         })();
@@ -672,7 +709,7 @@ export function createRoadReflector(THREE, texturePack, sharedUniforms, options 
     texturePack && texturePack.roadRoughness
       ? texturePack.roadRoughness
       : (() => {
-          const t = createFallbackTexture(THREE, 118, 118, 118, false);
+          const t = createFallbackTexture(THREE, 124, 124, 124, false);
           ownedTextures.push(t);
           return t;
         })();
@@ -710,6 +747,8 @@ export function createRoadReflector(THREE, texturePack, sharedUniforms, options 
         uRainIntensity: { value: initialPreset.rainIntensity },
         uReflectivity: { value: initialPreset.reflectivity },
         uRoadTint: { value: new THREE.Color(initialPreset.roadTint) },
+        uSkyTop: { value: new THREE.Color(initialPreset.skyTop) },
+        uSkyHorizon: { value: new THREE.Color(initialPreset.skyHorizon) },
         uCityHalfSize: { value: WORLD.CITY_HALF_SIZE },
         uLegacyRainbow: { value: legacyRainbowColors },
       },
@@ -766,6 +805,8 @@ export function createRoadReflector(THREE, texturePack, sharedUniforms, options 
 
   let activeQuality = initialQuality;
   const targetRoadTint = new THREE.Color(initialPreset.roadTint);
+  const targetSkyTop = new THREE.Color(initialPreset.skyTop);
+  const targetSkyHorizon = new THREE.Color(initialPreset.skyHorizon);
 
   /**
    * Dynamically scales the internal planar reflection render target (`512..1024` cap).
@@ -795,7 +836,7 @@ export function createRoadReflector(THREE, texturePack, sharedUniforms, options 
   }
 
   /**
-   * Updates wet-road rain ripple intensity, reflectivity, and asphalt tint smoothly per mode.
+   * Updates wet-road rain ripple intensity, reflectivity, twilight sky Fresnel colors, and asphalt tint.
    *
    * @param {number} dt
    * @param {number} time
@@ -823,6 +864,14 @@ export function createRoadReflector(THREE, texturePack, sharedUniforms, options 
     if (preset.roadTint) {
       targetRoadTint.set(preset.roadTint);
       u.uRoadTint.value.lerp(targetRoadTint, alpha);
+    }
+    if (preset.skyTop) {
+      targetSkyTop.set(preset.skyTop);
+      u.uSkyTop.value.lerp(targetSkyTop, alpha);
+    }
+    if (preset.skyHorizon) {
+      targetSkyHorizon.set(preset.skyHorizon);
+      u.uSkyHorizon.value.lerp(targetSkyHorizon, alpha);
     }
   }
 

@@ -35,6 +35,18 @@ function expDamp(current, target, lambda, dt) {
   return current + (target - current) * (1 - Math.exp(-lambda * dt));
 }
 
+function getPortraitChaseMetrics(camera) {
+  const aspect =
+    camera && Number.isFinite(camera.aspect) && camera.aspect > 0 ? camera.aspect : 16 / 9;
+  const portraitFactor = Math.max(0, 1 - Math.min(1, aspect));
+  const baseFov = aspect < 1.0 ? clamp(58 + (1 - aspect) * 28, 58, 72) : 58;
+  return {
+    baseFov,
+    extraDist: portraitFactor * 2.1,
+    extraHeight: portraitFactor * 0.35,
+  };
+}
+
 function isEditableElement(el) {
   if (!el || typeof el !== "object") return false;
   const tag = el.tagName;
@@ -665,11 +677,12 @@ export class DriveController {
     if (!this.camera) return;
     const fwdX = -Math.sin(this.heading);
     const fwdZ = -Math.cos(this.heading);
+    const { baseFov, extraDist, extraHeight } = getPortraitChaseMetrics(this.camera);
 
     this._camPos.set(
-      this.x - fwdX * 6.4,
-      this.y + 2.45,
-      this.z - fwdZ * 6.4
+      this.x - fwdX * (6.4 + extraDist),
+      this.y + 2.45 + extraHeight,
+      this.z - fwdZ * (6.4 + extraDist)
     );
     this._camLookAt.set(
       this.x + fwdX * 7.8,
@@ -680,8 +693,8 @@ export class DriveController {
 
     this.camera.position.copy(this._camPos);
     this.camera.lookAt(this._camLookAt);
-    if (Math.abs(this.camera.fov - 58) > 0.05) {
-      this.camera.fov = 58;
+    if (Math.abs(this.camera.fov - baseFov) > 0.05) {
+      this.camera.fov = baseFov;
       this.camera.updateProjectionMatrix();
     }
   }
@@ -693,14 +706,15 @@ export class DriveController {
     const fwdZ = -Math.cos(this.heading);
     const rightX = Math.cos(this.heading);
     const rightZ = -Math.sin(this.heading);
+    const { baseFov, extraDist, extraHeight } = getPortraitChaseMetrics(this.camera);
 
     // Subtle swing-out during drifts to show rear-3/4 sculpted flank
     const driftSwingTarget = drifting ? -this.slipAngle * 2.1 : -this.slipAngle * 0.85;
     this._camDriftOffset = expDamp(this._camDriftOffset, driftSwingTarget, 5.5, dt);
 
     const speedFrac = clamp(speedKmh / 160, 0, 1.25);
-    const followDist = 6.35 + speedFrac * 0.35 + (boosting ? 0.55 : 0);
-    const followHeight = 2.45 - (boosting ? 0.14 : 0);
+    const followDist = 6.35 + extraDist + speedFrac * 0.35 + (boosting ? 0.55 : 0);
+    const followHeight = 2.45 + extraHeight - (boosting ? 0.14 : 0);
 
     this._camDesiredPos.set(
       this.x - fwdX * followDist + rightX * this._camDriftOffset,
@@ -734,9 +748,9 @@ export class DriveController {
     this.camera.position.copy(this._camPos);
     this.camera.lookAt(this._camLookAt);
 
-    // Dynamic FOV kick: 58 deg idle -> 64 deg cruise -> 70 deg under nitro boost
-    const targetFov = 58 + speedFrac * 5.2 + (boosting ? 6.5 : 0);
-    const nextFov = expDamp(this.camera.fov, clamp(targetFov, 58, 70.5), 5.5, dt);
+    // Dynamic FOV kick: baseFov idle -> +5.2 deg cruise -> +11.7 deg under nitro boost (portrait-adapted!)
+    const targetFov = baseFov + speedFrac * 5.2 + (boosting ? 6.5 : 0);
+    const nextFov = expDamp(this.camera.fov, clamp(targetFov, baseFov, baseFov + 12.5), 5.5, dt);
     if (Math.abs(nextFov - this.camera.fov) > 0.02) {
       this.camera.fov = nextFov;
       this.camera.updateProjectionMatrix();

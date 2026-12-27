@@ -5,8 +5,10 @@
  * Color-management verified against Three.js r188 (`WebGLPrograms.js` & `OutputPass.js`):
  * - Offscreen `EffectComposer` buffers (`HalfFloatType`) suppress material-level tone mapping
  *   and keep linear working color space so HDR emissives (> 1.0) drive `UnrealBloomPass` cleanly.
- * - `CyberPostPass` operates strictly in linear HDR without clamping highlights (> 1.0) and
- *   without `#include <tonemapping_fragment>` / `<colorspace_fragment>`.
+ * - `CyberPostPass` applies natural cinematic dusk grading (cool slate-blue shadow depth +
+ *   delicate warm highlight balance in `voltage`, restrained natural saturation, subtle vignette,
+ *   nitro/transition chromatic dispersion, and `GHOST_TERM` CRT micro-scanlines) strictly in
+ *   linear HDR without highlight washout.
  * - `OutputPass` performs ACES Filmic tone mapping and linear-to-sRGB OETF conversion ONCE
  *   at the final screen output (zero double tone-mapping or double-gamma wash-out).
  */
@@ -33,6 +35,7 @@ uniform vec2 uResolution;
 uniform float uTime;
 uniform float uBoost;
 uniform float uTxPulse;
+uniform float uDuskGradeMix;
 uniform float uWireframeMix;
 uniform float uIridescentMix;
 uniform vec3 uAccentPrimary;
@@ -47,14 +50,14 @@ void main() {
   float radialDist = length( aspectVec );
   float edgeWeight = dot( centered, centered ) * 4.0;
 
-  // 1. Radial Chromatic Aberration:
-  //    Subtle constant edge lens micro-dispersion + nitro boost surge + mode transition pulse
+  // 1. Optical Lens Micro-Dispersion:
+  //    Razor-sharp center & edges at idle (0.00055), surging radially under nitro boost / mode transition
   float boostAmt = clamp( uBoost, 0.0, 1.5 );
   float txAmt = clamp( uTxPulse, 0.0, 1.5 );
   float caStrength =
-    0.0011 * edgeWeight +
-    0.0085 * boostAmt * ( 0.25 + 0.75 * edgeWeight ) +
-    0.0110 * txAmt * ( 0.35 + 0.65 * edgeWeight );
+    0.00055 * edgeWeight +
+    0.0078 * boostAmt * ( 0.22 + 0.78 * edgeWeight ) +
+    0.0100 * txAmt * ( 0.32 + 0.68 * edgeWeight );
 
   vec2 caOffset = centered * caStrength;
   vec2 uvR = clamp( vUv + caOffset, vec2( 0.001 ), vec2( 0.999 ) );
@@ -69,35 +72,47 @@ void main() {
   // Subtle mode-transition holographic optic wave accent
   if ( txAmt > 0.005 ) {
     float pulseRing = exp( -pow( ( radialDist - ( 1.0 - txAmt ) * 1.15 ) * 6.5, 2.0 ) ) * txAmt;
-    col += mix( uAccentPrimary, uAccentSecondary, 0.45 ) * ( pulseRing * 0.09 );
+    col += mix( uAccentPrimary, uAccentSecondary, 0.45 ) * ( pulseRing * 0.08 );
   }
 
-  // 2. Mild Saturation & Shadow Grounding without pushing bright values above safe display headroom
+  // 2. Natural Cinematic Color Grading (SHUTO dusk slate-blue shadow depth + warm highlight balance)
   float luma = dot( col, vec3( 0.2126, 0.7152, 0.0722 ) );
-  float satBoost = 1.06 + 0.03 * clamp( uIridescentMix, 0.0, 1.0 );
+  float duskAmt = clamp( uDuskGradeMix, 0.0, 1.0 ) * ( 1.0 - clamp( uWireframeMix + uIridescentMix, 0.0, 1.0 ) );
+
+  if ( duskAmt > 0.005 ) {
+    float hiWeight = smoothstep( 0.06, 0.72, luma );
+    vec3 slateShadows = vec3( 0.955, 0.988, 1.042 );
+    vec3 warmHighlights = vec3( 1.022, 1.004, 0.976 );
+    vec3 splitTone = mix( slateShadows, warmHighlights, hiWeight );
+    col *= mix( vec3( 1.0 ), splitTone, duskAmt );
+  }
+
+  // Restrained, photorealistic saturation (zero synthetic neon oversaturation)
+  float satBoost = 1.032 + 0.02 * clamp( uIridescentMix, 0.0, 1.0 );
+  luma = dot( col, vec3( 0.2126, 0.7152, 0.0722 ) );
   col = max( mix( vec3( luma ), col, satBoost ), vec3( 0.0 ) );
 
-  // Gentle shadow toe grounding wet dark asphalt (tops out at 1.0x so highlights never amplify!)
-  vec3 shadowCurve = col / ( col + vec3( 0.20 ) );
-  col *= mix( vec3( 0.92 ), vec3( 1.0 ), shadowCurve );
+  // Balanced filmic shadow contrast (preserves atmospheric twilight mist detail without crushing blacks)
+  vec3 shadowCurve = col / ( col + vec3( 0.16 ) );
+  col *= mix( vec3( 0.95 ), vec3( 1.0 ), shadowCurve );
 
-  // Smooth highlight headroom rolloff before OutputPass ACES tone mapping prevents bloom/white blowout
-  vec3 excess = max( col - vec3( 0.95 ), vec3( 0.0 ) );
-  col = min( col, vec3( 0.95 ) ) + excess / ( vec3( 1.0 ) + excess * 0.48 );
+  // Smooth highlight headroom rolloff before OutputPass ACES Filmic tone mapping
+  vec3 excess = max( col - vec3( 0.96 ), vec3( 0.0 ) );
+  col = min( col, vec3( 0.96 ) ) + excess / ( vec3( 1.0 ) + excess * 0.45 );
 
   // 3. Crisp Subtle CRT Phosphor Scanline Micro-Texture (strictly gated by uWireframeMix in GHOST_TERM)
   float wireAmt = clamp( uWireframeMix, 0.0, 1.0 );
   if ( wireAmt > 0.001 ) {
     float scanRow = sin( vUv.y * uResolution.y * 1.5707963 );
-    float scanline = 1.0 - wireAmt * ( 0.075 * ( 0.5 - 0.5 * scanRow ) );
-    float refreshBar = 1.0 - wireAmt * 0.03 * ( 1.0 - exp( -pow( fract( vUv.y + uTime * 0.09 ) - 0.5, 2.0 ) * 110.0 ) );
+    float scanline = 1.0 - wireAmt * ( 0.072 * ( 0.5 - 0.5 * scanRow ) );
+    float refreshBar = 1.0 - wireAmt * 0.028 * ( 1.0 - exp( -pow( fract( vUv.y + uTime * 0.09 ) - 0.5, 2.0 ) * 110.0 ) );
     col *= scanline * refreshBar;
   }
 
-  // 4. Subtle Cinematic Vignette framing the boulevard (tightens slightly under nitro boost)
-  float vigRadius = length( centered * vec2( 1.14, 1.0 ) );
-  float vigStrength = 0.28 + 0.08 * clamp( boostAmt, 0.0, 1.0 );
-  float vignette = 1.0 - smoothstep( 0.30, 0.98, vigRadius ) * vigStrength;
+  // 4. Subtle Natural Lens Vignette framing the boulevard
+  float vigRadius = length( centered * vec2( 1.12, 1.0 ) );
+  float vigStrength = 0.22 + 0.08 * clamp( boostAmt, 0.0, 1.0 );
+  float vignette = 1.0 - smoothstep( 0.34, 1.02, vigRadius ) * vigStrength;
   col *= vignette;
 
   gl_FragColor = vec4( clamp( col, vec3( 0.0 ), vec3( 3.2 ) ), 1.0 );
@@ -184,7 +199,7 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
   );
   composer.addPass(bloomPass);
 
-  // 3. Custom CyberPostPass (radial CA, boost/tx pulse, CRT phosphor scanlines, HDR grade, vignette)
+  // 3. Custom CyberPostPass (optical CA, natural twilight split-tone grade, CRT scanlines, vignette)
   const cyberShader = {
     name: "CyberPostShader",
     uniforms: {
@@ -193,6 +208,7 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
       uTime: { value: 0 },
       uBoost: { value: 0 },
       uTxPulse: { value: 0 },
+      uDuskGradeMix: { value: 1.0 },
       uWireframeMix: { value: initialPreset.wireframeMix },
       uIridescentMix: { value: initialPreset.iridescentMix },
       uAccentPrimary: { value: new THREE.Color(initialPreset.accentPrimary) },
@@ -268,7 +284,7 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
   }
 
   /**
-   * Updates bloom thresholds/strengths and chromatic aberration boost/transition uniforms.
+   * Updates bloom thresholds/strengths, dusk film grading mix, and boost/transition uniforms.
    *
    * @param {number} dt
    * @param {number} time
@@ -297,7 +313,7 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
     const baseStrength = Number.isFinite(preset.bloomStrength)
       ? preset.bloomStrength
       : initialPreset.bloomStrength;
-    const targetStrength = baseStrength + activeBoost * 0.04 + activeTx * 0.07;
+    const targetStrength = baseStrength + activeBoost * 0.035 + activeTx * 0.06;
     const targetThreshold = Number.isFinite(preset.bloomThreshold)
       ? preset.bloomThreshold
       : initialPreset.bloomThreshold;
@@ -308,6 +324,15 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
     bloomPass.strength += (targetStrength - bloomPass.strength) * alpha;
     bloomPass.threshold += (targetThreshold - bloomPass.threshold) * alpha;
     bloomPass.radius += (targetRadius - bloomPass.radius) * alpha;
+
+    const targetDuskGrade =
+      preset.id === "voltage" || preset.index === 0
+        ? 1.0
+        : preset.id === "nocturne" || preset.index === 1
+          ? 0.45
+          : 0.0;
+    cyberPass.uniforms.uDuskGradeMix.value +=
+      (targetDuskGrade - cyberPass.uniforms.uDuskGradeMix.value) * alpha;
 
     cyberPass.uniforms.uBoost.value += (activeBoost - cyberPass.uniforms.uBoost.value) * 0.35;
     cyberPass.uniforms.uTxPulse.value = activeTx;

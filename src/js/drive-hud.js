@@ -309,7 +309,7 @@ export class DriveHud {
         <div class="drive-hud__touch-group drive-hud__touch-group--right">
           <div class="drive-hud__touch-subrow">
             <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--aux" data-touch="drift" aria-label="Drift">DRIFT</button>
-            <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--boost" data-touch="boost" aria-label="Boost">BOOST</button>
+            <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--boost" data-touch="boost" aria-label="Nitro boost">NITRO</button>
           </div>
           <div class="drive-hud__touch-subrow">
             <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--brake" data-touch="brake" aria-label="Brake">BRK</button>
@@ -339,6 +339,9 @@ export class DriveHud {
     this.refs.exitBtn = root.querySelector('[data-action="exit"]');
     this.refs.audioBtn = root.querySelector('[data-action="audio"]');
     this.refs.respawnBtn = root.querySelector('[data-action="respawn"]');
+    this.refs.steerGroup = root.querySelector(".drive-hud__touch-group--left");
+    this.refs.steerLeftBtn = root.querySelector('[data-touch="left"]');
+    this.refs.steerRightBtn = root.querySelector('[data-touch="right"]');
     this.touchButtons = Array.from(root.querySelectorAll("[data-touch]"));
     this.palette = readThemePalette(this.root);
   }
@@ -366,9 +369,50 @@ export class DriveHud {
       addListener(btn, "click", () => this.onSelectMode?.(modeId));
     }
 
+    // Slide-steering on the left thumb pad pair so sliding Left <-> Right switches seamlessly
+    const steerGroup = this.refs.steerGroup;
+    const leftBtn = this.refs.steerLeftBtn;
+    const rightBtn = this.refs.steerRightBtn;
+    if (steerGroup && leftBtn && rightBtn) {
+      const resolveSteer = (clientX) => {
+        const leftRect = leftBtn.getBoundingClientRect();
+        const rightRect = rightBtn.getBoundingClientRect();
+        const midpoint = (leftRect.right + rightRect.left) * 0.5;
+        return clientX < midpoint
+          ? { control: "left", btn: leftBtn }
+          : { control: "right", btn: rightBtn };
+      };
+
+      addListener(steerGroup, "pointerdown", (ev) => {
+        ev.preventDefault();
+        steerGroup.setPointerCapture?.(ev.pointerId);
+        const target = resolveSteer(ev.clientX);
+        this._pressTouchPointer(ev.pointerId, target.control, target.btn);
+      });
+
+      addListener(steerGroup, "pointermove", (ev) => {
+        if (!this.activeTouchPointers.has(ev.pointerId)) return;
+        ev.preventDefault();
+        const target = resolveSteer(ev.clientX);
+        this._switchTouchPointer(ev.pointerId, target.control, target.btn);
+      });
+
+      const releaseSteer = (ev) => {
+        if (!this.activeTouchPointers.has(ev.pointerId)) return;
+        this._releaseTouchPointer(ev.pointerId);
+      };
+      addListener(steerGroup, "pointerup", releaseSteer);
+      addListener(steerGroup, "pointercancel", releaseSteer);
+      addListener(steerGroup, "lostpointercapture", releaseSteer);
+      addListener(steerGroup, "contextmenu", (ev) => ev.preventDefault());
+    }
+
+    // Independent multi-touch pads on the right (throttle, brake, drift, boost)
     for (const btn of this.touchButtons) {
       const control = btn.dataset.touch;
-      if (!TOUCH_CONTROLS.includes(control)) continue;
+      if (!TOUCH_CONTROLS.includes(control) || control === "left" || control === "right") {
+        continue;
+      }
 
       addListener(btn, "pointerdown", (ev) => {
         ev.preventDefault();
@@ -408,6 +452,33 @@ export class DriveHud {
     }
   }
 
+  _switchTouchPointer(pointerId, nextControl, nextBtn) {
+    const entry = this.activeTouchPointers.get(pointerId);
+    if (!entry) {
+      this._pressTouchPointer(pointerId, nextControl, nextBtn);
+      return;
+    }
+    if (entry.control === nextControl) return;
+
+    // Release previous control cleanly
+    entry.btn.classList.remove("is-pressed");
+    const oldCount = this.touchCounts.get(entry.control) || 0;
+    const nextOldCount = Math.max(0, oldCount - 1);
+    this.touchCounts.set(entry.control, nextOldCount);
+    if (nextOldCount === 0) {
+      this.onTouchControl?.(entry.control, false);
+    }
+
+    // Activate new control cleanly
+    this.activeTouchPointers.set(pointerId, { control: nextControl, btn: nextBtn });
+    nextBtn.classList.add("is-pressed");
+    const newCount = this.touchCounts.get(nextControl) || 0;
+    this.touchCounts.set(nextControl, newCount + 1);
+    if (newCount === 0) {
+      this.onTouchControl?.(nextControl, true);
+    }
+  }
+
   _releaseTouchPointer(pointerId) {
     const entry = this.activeTouchPointers.get(pointerId);
     if (!entry) return;
@@ -442,8 +513,6 @@ export class DriveHud {
     this.canvasDpr = dpr;
     this.canvas.width = Math.round(MINIMAP_SIZE * dpr);
     this.canvas.height = Math.round(MINIMAP_SIZE * dpr);
-    this.canvas.style.width = `${MINIMAP_SIZE}px`;
-    this.canvas.style.height = `${MINIMAP_SIZE}px`;
     this.ctx = this.canvas.getContext("2d");
     if (this.ctx) {
       this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

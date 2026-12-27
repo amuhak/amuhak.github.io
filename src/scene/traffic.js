@@ -1,7 +1,7 @@
 /**
- * @fileoverview Instanced AI Ground Traffic (24 cyber-sedans) and Aerial Flying
- * Cyber-Spinners (18 high-altitude canyon/orbital craft) (`createTrafficAndSpinners`).
- * Zero per-frame GC allocation via pre-allocated matrix helpers and minimap position pool.
+ * @fileoverview Instanced AI Ground Traffic (24 smooth-lofted clearcoat fastback sedans
+ * with synced grounded contact shadows) and Aerial Flying Cyber-Spinners (18 craft)
+ * (`createTrafficAndSpinners`). Zero per-frame GC allocation.
  */
 
 import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
@@ -15,6 +15,31 @@ function clamp(v, min, max) {
   return v < min ? min : v > max ? max : v;
 }
 
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function sampleCurve(keys, z) {
+  if (z <= keys[0][0]) return keys[0][1];
+  const last = keys.length - 1;
+  if (z >= keys[last][0]) return keys[last][1];
+  for (let i = 0; i < last; i += 1) {
+    const z0 = keys[i][0];
+    const z1 = keys[i + 1][0];
+    if (z >= z0 && z <= z1) {
+      const t = (z - z0) / (z1 - z0);
+      const s = t * t * (3 - 2 * t);
+      return lerp(keys[i][1], keys[i + 1][1], s);
+    }
+  }
+  return keys[last][1];
+}
+
 function wrapCoord(v) {
   let out = ((v + LANE_LIMIT) % LANE_SPAN + LANE_SPAN) % LANE_SPAN - LANE_LIMIT;
   if (out === -LANE_LIMIT && v > 0) out = LANE_LIMIT;
@@ -23,10 +48,7 @@ function wrapCoord(v) {
 
 /**
  * Safely merges multiple BufferGeometries by normalizing them to non-indexed
- * with consistent position/normal/uv attributes, then disposes source geometries.
- *
- * @param {import('three').BufferGeometry[]} list
- * @returns {import('three').BufferGeometry}
+ * with consistent position/normal attributes, then disposes source geometries.
  */
 function mergeNormalized(list) {
   const prepped = list.map((src) => {
@@ -42,44 +64,115 @@ function mergeNormalized(list) {
 }
 
 /**
- * Builds a sleek low-poly cyber-sedan hull facing `-Z` (length ~4.25m, width ~1.84m, height ~1.16m).
+ * Builds a smooth-shaded multi-station lofted tapered fastback/sedan hull facing `-Z`
+ * (`length ~4.30m`, `width ~1.84m`, `height ~1.22m`, angled windshield & curved roof)
+ * so AI traffic catches realistic PMREM `scene.environment` sky reflections!
  */
 function buildTrafficSedanGeometry(THREE) {
-  const shape = new THREE.Shape();
-  shape.moveTo(-2.08, 0.22); // nose bottom
-  shape.lineTo(-2.12, 0.42); // front bumper crest
-  shape.lineTo(-1.18, 0.62); // hood line
-  shape.lineTo(-0.52, 1.12); // raked windshield
-  shape.lineTo(0.68, 1.13); // fastback roof
-  shape.lineTo(1.56, 0.78); // rear deck
-  shape.lineTo(2.08, 0.72); // tail upper edge
-  shape.lineTo(2.12, 0.38); // rear bumper
-  shape.lineTo(1.88, 0.20); // rear overhang
-  shape.lineTo(-1.86, 0.18); // floor pan
-  shape.closePath();
+  const zStations = [
+    -2.14, -2.02, -1.78, -1.42, -1.04, -0.64, -0.22, 0.24, 0.68, 1.12, 1.56, 1.9, 2.12,
+  ];
+  const widthKeys = [
+    [-2.14, 0.54],
+    [-1.94, 0.80],
+    [-1.42, 0.90],
+    [-0.22, 0.88],
+    [1.12, 0.92],
+    [1.86, 0.85],
+    [2.12, 0.72],
+  ];
+  const topHeightKeys = [
+    [-2.14, 0.36],
+    [-1.88, 0.54],
+    [-1.12, 0.66], // hood cowl
+    [-0.52, 1.14], // angled windshield crest
+    [0.24, 1.22], // curved roof crown
+    [0.92, 1.12], // smooth fastback slope
+    [1.62, 0.84], // rear deck
+    [2.02, 0.76], // trunk lip
+    [2.12, 0.56], // curved rear fascia
+  ];
+  const botHeightKeys = [
+    [-2.14, 0.20],
+    [-1.78, 0.16],
+    [1.42, 0.16],
+    [1.92, 0.24],
+    [2.12, 0.34],
+  ];
 
-  const body = new THREE.ExtrudeGeometry(shape, {
-    depth: 1.66,
-    bevelEnabled: true,
-    bevelThickness: 0.08,
-    bevelSize: 0.04,
-    bevelSegments: 2,
-    curveSegments: 8,
-  });
-  body.translate(0, 0, -0.83);
-  body.rotateY(-Math.PI * 0.5);
+  const S = zStations.length;
+  const R = 20;
+  const positions = [];
+  const indices = [];
 
-  // Taper roof & nose slightly so sedans look sculpted rather than slab-sided
-  const pos = body.attributes.position;
-  for (let i = 0; i < pos.count; i += 1) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const tumblehome = 1.0 - 0.18 * clamp((y - 0.62) / 0.54, 0, 1);
-    const nosePinch = z < -1.3 ? 1.0 - 0.1 * clamp((-1.3 - z) / 0.9, 0, 1) : 1.0;
-    pos.setX(i, x * tumblehome * nosePinch);
+  for (let i = 0; i < S; i += 1) {
+    const z = zStations[i];
+    const halfW = sampleCurve(widthKeys, z);
+    const yTop = sampleCurve(topHeightKeys, z);
+    const yBot = sampleCurve(botHeightKeys, z);
+
+    // Stronger greenhouse tumblehome where the cabin rises above beltline
+    const cabinRatio = clamp((yTop - 0.72) / 0.5, 0, 1);
+
+    for (let j = 0; j < R; j += 1) {
+      const theta = -Math.PI * 0.5 + (j / R) * Math.PI * 2;
+      const sinT = Math.sin(theta);
+      const cosT = Math.cos(theta);
+      const signX = cosT >= 0 ? 1 : -1;
+      const absCos = Math.abs(cosT);
+      const vNorm = 0.5 + 0.5 * sinT;
+
+      const lowerTuck = 1.0 - 0.12 * smoothstep(0.28, 0.0, vNorm);
+      const cabinPinch = 1.0 - (0.14 + 0.24 * cabinRatio) * smoothstep(0.54, 0.98, vNorm);
+      const x = signX * halfW * Math.pow(absCos, 0.74) * lowerTuck * cabinPinch;
+
+      const yMid = (yBot + yTop) * 0.5;
+      const yHalf = (yTop - yBot) * 0.5;
+      const y = yMid + yHalf * Math.sign(sinT) * Math.pow(Math.abs(sinT), 0.78);
+
+      let zOut = z;
+      if (z > 1.75) {
+        zOut -= smoothstep(1.75, 2.12, z) * 0.08 * absCos * absCos;
+      } else if (z < -1.75) {
+        zOut += smoothstep(-1.75, -2.14, z) * 0.10 * absCos * absCos;
+      }
+
+      positions.push(x, y, zOut);
+    }
   }
-  pos.needsUpdate = true;
+
+  for (let i = 0; i < S - 1; i += 1) {
+    const row0 = i * R;
+    const row1 = (i + 1) * R;
+    for (let j = 0; j < R; j += 1) {
+      const jNext = (j + 1) % R;
+      const a = row0 + j;
+      const b = row1 + j;
+      const c = row1 + jNext;
+      const d = row0 + jNext;
+      indices.push(a, d, b);
+      indices.push(b, d, c);
+    }
+  }
+
+  // Front cap (-Z)
+  const fCenter = positions.length / 3;
+  positions.push(0, 0.28, -2.14);
+  for (let j = 0; j < R; j += 1) {
+    indices.push(fCenter, (j + 1) % R, j);
+  }
+
+  // Rear cap (+Z)
+  const lastRow = (S - 1) * R;
+  const rCenter = positions.length / 3;
+  positions.push(0, 0.45, 2.12);
+  for (let j = 0; j < R; j += 1) {
+    indices.push(rCenter, lastRow + j, lastRow + ((j + 1) % R));
+  }
+
+  const body = new THREE.BufferGeometry();
+  body.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  body.setIndex(indices);
   body.computeVertexNormals();
   return body;
 }
@@ -88,20 +181,74 @@ function buildTrafficSedanGeometry(THREE) {
  * Builds twin cool-white headlight strip geometry facing `-Z`.
  */
 function buildTrafficHeadlightsGeometry(THREE) {
-  const left = new THREE.BoxGeometry(0.42, 0.10, 0.08);
-  left.translate(-0.62, 0.45, -2.12);
-  const right = new THREE.BoxGeometry(0.42, 0.10, 0.08);
-  right.translate(0.62, 0.45, -2.12);
+  const left = new THREE.BoxGeometry(0.38, 0.08, 0.07);
+  left.translate(-0.56, 0.44, -2.06);
+  const right = new THREE.BoxGeometry(0.38, 0.08, 0.07);
+  right.translate(0.56, 0.44, -2.06);
   return mergeNormalized([left, right]);
 }
 
 /**
- * Builds full-width rear crimson taillight bar geometry at `+Z`.
+ * Builds sleek rear crimson LED taillight bar geometry at `+Z`.
  */
 function buildTrafficTaillightsGeometry(THREE) {
-  const bar = new THREE.BoxGeometry(1.68, 0.11, 0.08);
-  bar.translate(0, 0.58, 2.12);
+  const bar = new THREE.BoxGeometry(1.48, 0.085, 0.07);
+  bar.translate(0, 0.62, 2.08);
   return bar;
+}
+
+/**
+ * Builds sleek dark wheel cylinders tucked cleanly beneath the sedan arches.
+ */
+function buildTrafficWheelsGeometry(THREE) {
+  const wheels = [];
+  const positions = [
+    [-0.82, 0.30, -1.28],
+    [0.82, 0.30, -1.28],
+    [-0.83, 0.30, 1.24],
+    [0.83, 0.30, 1.24],
+  ];
+  for (let i = 0; i < positions.length; i += 1) {
+    const w = new THREE.CylinderGeometry(0.30, 0.30, 0.24, 14);
+    w.rotateZ(Math.PI * 0.5);
+    w.translate(positions[i][0], positions[i][1], positions[i][2]);
+    wheels.push(w);
+  }
+  return mergeNormalized(wheels);
+}
+
+/**
+ * Creates a soft elliptical radial-gradient Contact Shadow CanvasTexture for AI traffic.
+ */
+function createTrafficShadowTexture(THREE) {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 256;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+
+  ctx.clearRect(0, 0, 128, 256);
+
+  const grad = ctx.createRadialGradient(64, 128, 8, 64, 128, 62);
+  grad.addColorStop(0, "rgba(2, 4, 9, 0.90)");
+  grad.addColorStop(0.55, "rgba(2, 4, 9, 0.62)");
+  grad.addColorStop(0.84, "rgba(2, 4, 9, 0.18)");
+  grad.addColorStop(1, "rgba(2, 4, 9, 0.0)");
+
+  ctx.save();
+  ctx.translate(64, 128);
+  ctx.scale(1.0, 1.95);
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(0, 0, 62, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -140,9 +287,9 @@ function buildSpinnerHullGeometry(THREE) {
  * Builds glowing quad rear thrusters + belly hover glow strips for aerial spinners.
  */
 function buildSpinnerThrustersGeometry(THREE) {
-  const rearL = new THREE.BoxGeometry(0.36, 0.20, 0.24);
+  const rearL = new THREE.BoxGeometry(0.36, 0.2, 0.24);
   rearL.translate(-0.92, 0.08, 1.36);
-  const rearR = new THREE.BoxGeometry(0.36, 0.20, 0.24);
+  const rearR = new THREE.BoxGeometry(0.36, 0.2, 0.24);
   rearR.translate(0.92, 0.08, 1.36);
   const bellyL = new THREE.BoxGeometry(0.18, 0.06, 1.45);
   bellyL.translate(-0.92, -0.12, 0.08);
@@ -168,41 +315,36 @@ function buildSpinnerStrobeGeometry(THREE) {
  * Leaves the player spawn zone (`X = 3.4, Z = 42`) completely clear on boot!
  */
 function createGroundTrafficDefs() {
-  // axis: 'z' moves along Z (heading 0 = -Z north, PI = +Z south)
-  // axis: 'x' moves along X (heading -PI/2 = +X east, +PI/2 = -X west)
   const lanes = [
     // Main boulevard X = 0 (4 lanes, 10 cars total)
-    // Inner northbound X = +3.4: cars at z = -22 and -106 (clear of player spawn at z = +42!)
     { axis: "z", fixed: 3.4, dir: -1, speed: 15.8, starts: [-22, -106] },
-    // Outer northbound X = +7.6: 3 cars
     { axis: "z", fixed: 7.6, dir: -1, speed: 11.8, starts: [108, 14, -76] },
-    // Inner southbound X = -3.4: 3 cars (oncoming cool-white headlights down the boulevard!)
     { axis: "z", fixed: -3.4, dir: 1, speed: 16.6, starts: [-104, -12, 78] },
-    // Outer southbound X = -7.6: 2 cars
     { axis: "z", fixed: -7.6, dir: 1, speed: 11.2, starts: [-62, 68] },
 
     // Cross-streets Z = -48, 0, +48 (8 cars total)
-    { axis: "x", fixed: -44.6, dir: 1, speed: 13.4, starts: [-88] }, // Z=-48 eastbound
-    { axis: "x", fixed: -51.4, dir: -1, speed: 14.2, starts: [72] }, // Z=-48 westbound
-    { axis: "x", fixed: 3.4, dir: 1, speed: 12.6, starts: [-110, 44] }, // Z=0 eastbound
-    { axis: "x", fixed: -3.4, dir: -1, speed: 13.8, starts: [92] }, // Z=0 westbound
-    { axis: "x", fixed: 51.4, dir: 1, speed: 11.4, starts: [-74] }, // Z=+48 eastbound
-    { axis: "x", fixed: 44.6, dir: -1, speed: 14.8, starts: [106, -34] }, // Z=+48 westbound
+    { axis: "x", fixed: -44.6, dir: 1, speed: 13.4, starts: [-88] },
+    { axis: "x", fixed: -51.4, dir: -1, speed: 14.2, starts: [72] },
+    { axis: "x", fixed: 3.4, dir: 1, speed: 12.6, starts: [-110, 44] },
+    { axis: "x", fixed: -3.4, dir: -1, speed: 13.8, starts: [92] },
+    { axis: "x", fixed: 51.4, dir: 1, speed: 11.4, starts: [-74] },
+    { axis: "x", fixed: 44.6, dir: -1, speed: 14.8, starts: [106, -34] },
 
     // Secondary avenues X = -64, +64 (6 cars total)
-    { axis: "z", fixed: -60.8, dir: -1, speed: 12.8, starts: [84, -48] }, // X=-64 northbound
-    { axis: "z", fixed: -67.2, dir: 1, speed: 10.6, starts: [-28] }, // X=-64 southbound
-    { axis: "z", fixed: 67.2, dir: -1, speed: 13.2, starts: [52] }, // X=+64 northbound
-    { axis: "z", fixed: 60.8, dir: 1, speed: 14.4, starts: [-96, 36] }, // X=+64 southbound
+    { axis: "z", fixed: -60.8, dir: -1, speed: 12.8, starts: [84, -48] },
+    { axis: "z", fixed: -67.2, dir: 1, speed: 10.6, starts: [-28] },
+    { axis: "z", fixed: 67.2, dir: -1, speed: 13.2, starts: [52] },
+    { axis: "z", fixed: 60.8, dir: 1, speed: 14.4, starts: [-96, 36] },
   ];
 
+  // Realistic clearcoat automotive finishes catching twilight IBL reflections
   const palette = [
-    0x1d222c, // dark charcoal
-    0x141f38, // midnight navy
-    0x7c8799, // cyber silver
-    0x5e1622, // deep crimson
-    0x703516, // burnt amber
-    0x272e3b, // gunmetal slate
+    0x2c3340, // metallic charcoal graphite
+    0x1e2f52, // midnight cobalt metallic
+    0x9aa4b5, // liquid titanium silver
+    0x7a1e2e, // deep crimson metallic
+    0x8f451d, // burnt bronze copper
+    0x444f61, // pearl steel slate
   ];
 
   const cars = [];
@@ -247,23 +389,18 @@ function createGroundTrafficDefs() {
 function createAerialSpinnerDefs() {
   const thrusterPalette = [0x00f0ff, 0xff2a85, 0x30e1cf, 0xffaa33, 0x00ff88, 0xcf30ff];
 
-  // 10 straight skyscraper-canyon cruisers + 8 wide high-altitude skyline orbital cruisers = 18
   const defs = [
-    // Main boulevard canyon cruisers (high visibility from chase & scroll camera!)
     { kind: "lane", axis: "z", fixed: -5.5, y: 28, dir: -1, speed: 16.5, along: -30, bobAmp: 0.7 },
     { kind: "lane", axis: "z", fixed: 5.5, y: 34, dir: 1, speed: 18.0, along: 64, bobAmp: 0.9 },
     { kind: "lane", axis: "z", fixed: -8.5, y: 46, dir: -1, speed: 20.5, along: 92, bobAmp: 0.8 },
     { kind: "lane", axis: "z", fixed: 8.5, y: 54, dir: 1, speed: 15.2, along: -82, bobAmp: 1.0 },
-    // Cross-street aerial corridors
     { kind: "lane", axis: "x", fixed: -48, y: 31, dir: 1, speed: 17.4, along: -70, bobAmp: 0.8 },
     { kind: "lane", axis: "x", fixed: 0, y: 40, dir: -1, speed: 19.2, along: 55, bobAmp: 0.7 },
     { kind: "lane", axis: "x", fixed: 48, y: 36, dir: 1, speed: 16.0, along: 10, bobAmp: 0.9 },
     { kind: "lane", axis: "x", fixed: -20, y: 58, dir: -1, speed: 21.5, along: -18, bobAmp: 1.1 },
-    // Secondary avenue canyon flights
     { kind: "lane", axis: "z", fixed: -64, y: 38, dir: 1, speed: 17.8, along: -42, bobAmp: 0.8 },
     { kind: "lane", axis: "z", fixed: 64, y: 44, dir: -1, speed: 18.6, along: 48, bobAmp: 0.9 },
 
-    // 8 high-altitude graceful orbital loops sweeping across the skyline
     { kind: "orbit", cx: 0, cz: -18, rx: 52, rz: 44, y: 30, omega: 0.19, angle: 0.4, bobAmp: 1.1 },
     { kind: "orbit", cx: 8, cz: -10, rx: 68, rz: 58, y: 37, omega: -0.15, angle: 2.1, bobAmp: 1.3 },
     { kind: "orbit", cx: -12, cz: 6, rx: 84, rz: 72, y: 45, omega: 0.13, angle: 3.9, bobAmp: 1.4 },
@@ -283,7 +420,8 @@ function createAerialSpinnerDefs() {
 }
 
 /**
- * Constructs instanced AI ground traffic (24 cars) and aerial flying cyber-spinners (18 craft).
+ * Constructs instanced AI ground traffic (24 clearcoat fastback sedans + grounded
+ * contact shadows) and aerial flying cyber-spinners (18 craft).
  *
  * @param {typeof import('three')} THREE
  * @param {import('./contracts.js').SharedWorldUniforms} sharedUniforms
@@ -299,46 +437,80 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   const spinnerCount = spinnerDefs.length;
 
   // =========================================================================
-  // 1. GROUND TRAFFIC INSTANCED MESHES (3 draw calls total for 24 cars)
+  // 1. GROUND TRAFFIC INSTANCED MESHES (5 draw calls for 24 cars + shadows)
   // =========================================================================
 
   const carBodyGeo = buildTrafficSedanGeometry(THREE);
+  const carWheelsGeo = buildTrafficWheelsGeometry(THREE);
   const carHeadlightGeo = buildTrafficHeadlightsGeometry(THREE);
   const carTaillightGeo = buildTrafficTaillightsGeometry(THREE);
+  const carShadowGeo = new THREE.PlaneGeometry(2.48, 4.96);
+  carShadowGeo.rotateX(-Math.PI * 0.5);
 
   const carBodyMat = injectWorldModeShader(
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff, // Tinted cleanly per-instance via setColorAt
-      metalness: 0.8,
-      roughness: 0.26,
+    new THREE.MeshPhysicalMaterial({
+      color: 0xffffff, // Tinted per-instance via setColorAt
+      metalness: 0.65,
+      roughness: 0.22,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.08,
+      envMapIntensity: 1.55,
     }),
     sharedUniforms,
-    { gridScale: 1.35, interiorDim: 0.15 }
+    { gridScale: 1.35, interiorDim: 0.14, iridescentStrength: 0.55 }
+  );
+
+  const carWheelMat = injectWorldModeShader(
+    new THREE.MeshStandardMaterial({
+      color: 0x14171f,
+      metalness: 0.18,
+      roughness: 0.84,
+      envMapIntensity: 0.6,
+    }),
+    sharedUniforms,
+    { gridScale: 2.0, iridescentStrength: 0.2 }
   );
 
   const carHeadlightMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xe2f5ff,
-    emissiveIntensity: 3.9,
+    emissiveIntensity: 2.6,
     roughness: 0.15,
     metalness: 0.1,
   });
 
   const carTaillightMat = new THREE.MeshStandardMaterial({
-    color: 0xff2838,
-    emissive: 0xff1428,
-    emissiveIntensity: 4.4,
+    color: 0xff2228,
+    emissive: 0xff1e24,
+    emissiveIntensity: 2.4,
     roughness: 0.15,
     metalness: 0.1,
   });
 
+  const shadowTex = createTrafficShadowTexture(THREE);
+  const carShadowMat = new THREE.MeshBasicMaterial({
+    map: shadowTex || null,
+    color: 0x020408,
+    transparent: true,
+    opacity: 0.88,
+    depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
   const trafficBodyMesh = new THREE.InstancedMesh(carBodyGeo, carBodyMat, groundCount);
+  const trafficWheelsMesh = new THREE.InstancedMesh(carWheelsGeo, carWheelMat, groundCount);
   const trafficHeadlightMesh = new THREE.InstancedMesh(carHeadlightGeo, carHeadlightMat, groundCount);
   const trafficTaillightMesh = new THREE.InstancedMesh(carTaillightGeo, carTaillightMat, groundCount);
+  const trafficShadowMesh = new THREE.InstancedMesh(carShadowGeo, carShadowMat, groundCount);
 
   trafficBodyMesh.frustumCulled = false;
+  trafficWheelsMesh.frustumCulled = false;
   trafficHeadlightMesh.frustumCulled = false;
   trafficTaillightMesh.frustumCulled = false;
+  trafficShadowMesh.frustumCulled = false;
+  trafficShadowMesh.renderOrder = 2;
 
   const tmpColor = new THREE.Color();
   for (let i = 0; i < groundCount; i += 1) {
@@ -349,7 +521,13 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     trafficBodyMesh.instanceColor.needsUpdate = true;
   }
 
-  group.add(trafficBodyMesh, trafficHeadlightMesh, trafficTaillightMesh);
+  group.add(
+    trafficShadowMesh,
+    trafficBodyMesh,
+    trafficWheelsMesh,
+    trafficHeadlightMesh,
+    trafficTaillightMesh
+  );
 
   // =========================================================================
   // 2. AERIAL SPINNERS INSTANCED MESHES (3 draw calls total for 18 craft)
@@ -361,9 +539,10 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
 
   const spinnerHullMat = injectWorldModeShader(
     new THREE.MeshStandardMaterial({
-      color: 0x171b26,
-      metalness: 0.82,
+      color: 0x1e2533,
+      metalness: 0.78,
       roughness: 0.28,
+      envMapIntensity: 1.4,
     }),
     sharedUniforms,
     { gridScale: 1.1, interiorDim: 0.14 }
@@ -376,7 +555,7 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   const spinnerStrobeMat = new THREE.MeshStandardMaterial({
     color: 0xfff6e5,
     emissive: 0x00f0ff,
-    emissiveIntensity: 4.5,
+    emissiveIntensity: 3.2,
     roughness: 0.15,
   });
 
@@ -397,7 +576,7 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   spinnerStrobeMesh.frustumCulled = false;
 
   for (let i = 0; i < spinnerCount; i += 1) {
-    tmpColor.setHex(spinnerDefs[i].thrusterHex).multiplyScalar(2.6);
+    tmpColor.setHex(spinnerDefs[i].thrusterHex).multiplyScalar(2.4);
     spinnerThrusterMesh.setColorAt(i, tmpColor);
   }
   if (spinnerThrusterMesh.instanceColor) {
@@ -411,9 +590,9 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   // =========================================================================
 
   const dummy = new THREE.Object3D();
+  const shadowDummy = new THREE.Object3D();
   const strobeDummy = new THREE.Object3D();
 
-  // Pre-allocated minimap traffic positions array (zero GC churn per frame)
   const trafficPositions = new Array(groundCount);
   for (let i = 0; i < groundCount; i += 1) {
     trafficPositions[i] = {
@@ -427,7 +606,7 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     const safeDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0, MAX_DT);
     const t = Number.isFinite(time) ? time : 0;
 
-    // 3A. Advance ground traffic along lanes
+    // 3A. Advance ground traffic along lanes + sync grounded contact shadows
     for (let i = 0; i < groundCount; i += 1) {
       const car = groundDefs[i];
       car.along = wrapCoord(car.along + car.dir * car.speed * safeDt);
@@ -440,17 +619,24 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
         car.z = car.fixed;
       }
 
-      const hoverPitch = Math.sin(t * 6.0 + car.phase) * 0.004;
+      const hoverPitch = Math.sin(t * 6.0 + car.phase) * 0.0035;
       dummy.position.set(car.x, WORLD.ROAD_Y, car.z);
       dummy.rotation.set(hoverPitch, car.heading, 0);
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
 
       trafficBodyMesh.setMatrixAt(i, dummy.matrix);
+      trafficWheelsMesh.setMatrixAt(i, dummy.matrix);
       trafficHeadlightMesh.setMatrixAt(i, dummy.matrix);
       trafficTaillightMesh.setMatrixAt(i, dummy.matrix);
 
-      // Update pre-allocated minimap slot in-place
+      // Grounded contact shadow sits flat 1.2cm above ROAD_Y with zero pitch tilt
+      shadowDummy.position.set(car.x, WORLD.ROAD_Y + 0.012, car.z);
+      shadowDummy.rotation.set(0, car.heading, 0);
+      shadowDummy.scale.set(1, 1, 1);
+      shadowDummy.updateMatrix();
+      trafficShadowMesh.setMatrixAt(i, shadowDummy.matrix);
+
       const slot = trafficPositions[i];
       slot.x = car.x;
       slot.z = car.z;
@@ -458,8 +644,10 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     }
 
     trafficBodyMesh.instanceMatrix.needsUpdate = true;
+    trafficWheelsMesh.instanceMatrix.needsUpdate = true;
     trafficHeadlightMesh.instanceMatrix.needsUpdate = true;
     trafficTaillightMesh.instanceMatrix.needsUpdate = true;
+    trafficShadowMesh.instanceMatrix.needsUpdate = true;
 
     // 3B. Advance high-altitude flying cyber-spinners
     for (let i = 0; i < spinnerCount; i += 1) {
@@ -491,7 +679,6 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
         sx = sp.cx + cosA * sp.rx;
         sz = sp.cz + sinA * sp.rz;
 
-        // Tangent velocity vector for heading (-Z forward convention: fwd = (-sin(yaw), -cos(yaw)))
         const vx = -sinA * sp.rx * sp.omega;
         const vz = cosA * sp.rz * sp.omega;
         yaw = Math.atan2(-vx, -vz);
@@ -507,7 +694,6 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
       spinnerHullMesh.setMatrixAt(i, dummy.matrix);
       spinnerThrusterMesh.setMatrixAt(i, dummy.matrix);
 
-      // Rhythmic navigation strobe pulse via subtle per-instance scale modulation
       const blink = Math.sin(t * sp.strobeFreq * Math.PI + sp.phase) > 0.35 ? 1.18 : 0.72;
       strobeDummy.position.set(sx, sy, sz);
       strobeDummy.rotation.set(pitch, yaw, bankRoll, "YXZ");
@@ -520,7 +706,6 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     spinnerThrusterMesh.instanceMatrix.needsUpdate = true;
     spinnerStrobeMesh.instanceMatrix.needsUpdate = true;
 
-    // Harmonize spinner strobe accent with active world mode
     if (modePreset && modePreset.accentPrimary) {
       spinnerStrobeMat.emissive.set(modePreset.accentPrimary);
     }
@@ -539,11 +724,16 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
 
   function dispose() {
     carBodyGeo.dispose();
+    carWheelsGeo.dispose();
     carHeadlightGeo.dispose();
     carTaillightGeo.dispose();
+    carShadowGeo.dispose();
     carBodyMat.dispose();
+    carWheelMat.dispose();
     carHeadlightMat.dispose();
     carTaillightMat.dispose();
+    carShadowMat.dispose();
+    if (shadowTex) shadowTex.dispose();
 
     spinnerHullGeo.dispose();
     spinnerThrusterGeo.dispose();

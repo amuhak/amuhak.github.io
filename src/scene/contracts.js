@@ -358,37 +358,38 @@ export const MODE_IDS = Object.freeze(["voltage", "nocturne", "phosphor", "legac
  * for all 4 interactive world modes.
  */
 export const WORLD_MODE_PRESETS = Object.freeze({
-  // 01 // NIGHT_CITY — Edenfall dusk amber / crimson / blue-slate
+  // 01 // NIGHT_CITY — SHUTO / EDENFALL misty blue-slate twilight
   voltage: Object.freeze({
     id: "voltage",
     code: "01",
     label: "NIGHT_CITY",
     index: 0,
     weatherLabel: "LIGHT RAIN",
-    skyTop: "#080e1c",
-    skyHorizon: "#23192d",
-    skyBottom: "#0b0a10",
-    fogColor: "#151320",
-    fogDensity: 0.0062,
-    ambientColor: "#242b42",
-    ambientIntensity: 0.65,
-    hemiSky: "#4a628a",
-    hemiGround: "#2a161c",
-    hemiIntensity: 0.85,
-    dirColor: "#ffb35c",
-    dirIntensity: 1.35,
+    skyTop: "#243752",
+    skyHorizon: "#70869c",
+    skyBottom: "#1c2635",
+    fogColor: "#4c6075",
+    fogDensity: 0.0076,
+    ambientColor: "#4d637d",
+    ambientIntensity: 0.68,
+    hemiSky: "#8faac8",
+    hemiGround: "#3d302b",
+    hemiIntensity: 1.05,
+    dirColor: "#ffd4a3",
+    dirIntensity: 1.85,
     accentPrimary: "#fcee09",
     accentSecondary: "#ff003c",
-    bloomStrength: 0.42,
-    bloomThreshold: 0.84,
-    bloomRadius: 0.38,
+    bloomStrength: 0.34,
+    bloomThreshold: 0.88,
+    bloomRadius: 0.46,
     rainIntensity: 0.38,
     searchlights: false,
     wireframeMix: 0.0,
     iridescentMix: 0.0,
-    wetness: 0.72,
-    reflectivity: 0.68,
-    roadTint: "#12151f",
+    wetness: 0.78,
+    reflectivity: 0.62,
+    roadTint: "#2a323f",
+    envIntensity: 1.35,
   }),
 
   // 02 // NEO_TOKYO — Midnight indigo storm cyan #00f0ff / magenta #ff2a85 + searchlights
@@ -398,22 +399,22 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     label: "NEO_TOKYO",
     index: 1,
     weatherLabel: "NEON STORM",
-    skyTop: "#030614",
-    skyHorizon: "#0d1b38",
-    skyBottom: "#05070f",
-    fogColor: "#091226",
-    fogDensity: 0.0078,
-    ambientColor: "#162447",
-    ambientIntensity: 0.55,
+    skyTop: "#0d182e",
+    skyHorizon: "#233b61",
+    skyBottom: "#09101f",
+    fogColor: "#162845",
+    fogDensity: 0.008,
+    ambientColor: "#253c63",
+    ambientIntensity: 0.62,
     hemiSky: "#00c8ff",
     hemiGround: "#2b0d28",
-    hemiIntensity: 0.9,
+    hemiIntensity: 0.98,
     dirColor: "#7ce8ff",
-    dirIntensity: 1.15,
+    dirIntensity: 1.45,
     accentPrimary: "#00f0ff",
     accentSecondary: "#ff2a85",
-    bloomStrength: 0.5,
-    bloomThreshold: 0.8,
+    bloomStrength: 0.42,
+    bloomThreshold: 0.84,
     bloomRadius: 0.42,
     rainIntensity: 0.92,
     searchlights: true,
@@ -421,7 +422,8 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     iridescentMix: 0.0,
     wetness: 0.95,
     reflectivity: 0.86,
-    roadTint: "#0a1020",
+    roadTint: "#172235",
+    envIntensity: 1.15,
   }),
 
   // 03 // GHOST_TERM — Emerald #00ff66 / cyan #00f0ff 3D lidar wireframe hologram city
@@ -455,6 +457,7 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     wetness: 0.35,
     reflectivity: 0.45,
     roadTint: "#03120b",
+    envIntensity: 0.65,
   }),
 
   // 00 // OG_2024 — Iridescent liquid-chrome 12-stop rainbow mirage
@@ -488,6 +491,7 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     wetness: 0.85,
     reflectivity: 0.92,
     roadTint: "#140d24",
+    envIntensity: 1.45,
   }),
 });
 
@@ -886,6 +890,7 @@ export function injectWorldModeShader(material, sharedUniforms, options = {}) {
  * @property {number} wetness - Street wetness factor (`0..1`).
  * @property {number} reflectivity - Planar road reflector intensity (`0..1`).
  * @property {string} roadTint - Hex base tint for wet asphalt.
+ * @property {number} envIntensity - Scene PMREM IBL environment intensity (`0.65..1.45`).
  */
 
 /**

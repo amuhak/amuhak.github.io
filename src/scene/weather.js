@@ -1,7 +1,7 @@
 /**
- * @fileoverview Atmospheric sky dome, distant megastructure horizon silhouette ring,
- * camera-wrapped 3D GPU falling rain volume, and volumetric Fresnel sky searchlights.
- * Integrates seamlessly with all 4 live world modes (`voltage`, `nocturne`, `phosphor`, `legacy`).
+ * @fileoverview Atmospheric misty dusk sky dome, low-lying drifting volumetric canyon mist layers,
+ * distant megastructure horizon silhouette ring, fine physically-grounded 3D GPU falling rain,
+ * and volumetric Fresnel sky searchlights (`voltage`, `nocturne`, `phosphor`, `legacy`).
  */
 
 import {
@@ -13,7 +13,7 @@ import {
 } from "./contracts.js";
 
 // ============================================================================
-// 1. PROCEDURAL SKY DOME SHADERS
+// 1. MISTY TWILIGHT / CYBER SKY DOME SHADERS
 // ============================================================================
 
 const SKY_DOME_VERTEX = /* glsl */ `
@@ -34,6 +34,7 @@ uniform vec3 uSkyBottom;
 uniform vec3 uFogColor;
 uniform float uTime;
 uniform float uRainIntensity;
+uniform float uDuskMix;
 uniform float uWireframeMix;
 uniform float uIridescentMix;
 uniform vec3 uAccentPrimary;
@@ -61,11 +62,11 @@ float skyNoise( vec2 p ) {
 
 float skyFbm( vec2 p ) {
   float v = 0.0;
-  float a = 0.5;
+  float a = 0.52;
   mat2 rot = mat2( 0.80, -0.60, 0.60, 0.80 );
-  for ( int i = 0; i < 4; i ++ ) {
+  for ( int i = 0; i < 5; i ++ ) {
     v += a * skyNoise( p );
-    p = rot * p * 2.04 + vec2( 7.3, 3.9 );
+    p = rot * p * 2.03 + vec2( 7.3, 3.9 );
     a *= 0.5;
   }
   return v;
@@ -106,34 +107,51 @@ void main() {
   float h = dir.y;
   float az = atan( dir.z, dir.x );
 
-  // Smooth tri-band atmospheric gradient (bottom -> horizon haze -> zenith)
-  float upperT = pow( clamp( h, 0.0, 1.0 ), 0.56 );
-  float lowerT = pow( clamp( -h * 2.2, 0.0, 1.0 ), 0.72 );
+  // Multi-band twilight aerial-perspective sky gradient
+  float upperT = pow( clamp( h, 0.0, 1.0 ), 0.50 );
+  float lowerT = pow( clamp( -h * 2.4, 0.0, 1.0 ), 0.72 );
 
-  vec3 horizonBase = mix( uSkyHorizon, uFogColor, 0.36 );
+  vec3 horizonHaze = mix( uSkyHorizon, uFogColor, 0.44 );
   vec3 skyCol = h >= 0.0
-    ? mix( horizonBase, uSkyTop, upperT )
-    : mix( horizonBase, uSkyBottom, lowerT );
+    ? mix( horizonHaze, uSkyTop, upperT )
+    : mix( horizonHaze, uSkyBottom, lowerT );
 
-  // Distant urban neon light-pollution band hugging the skyline (stronger looking north -Z)
-  float northBias = 0.65 + 0.35 * clamp( -dir.z, 0.0, 1.0 );
-  float horizonBand = exp( -abs( h - 0.025 ) * 10.5 );
+  // Subtle warm golden-peach SHUTO dusk horizon glow (strongest looking north-northwest down boulevard)
+  float duskAmt = clamp( uDuskMix, 0.0, 1.0 ) * ( 1.0 - clamp( uWireframeMix + uIridescentMix, 0.0, 1.0 ) );
+  float northWestGlow = 0.55 + 0.45 * clamp( -dir.z * 0.85 - dir.x * 0.35, 0.0, 1.0 );
+  float lowRim = exp( -abs( h - 0.045 ) * 8.5 );
+  vec3 warmDuskCol = vec3( 0.72, 0.48, 0.34 );
+  skyCol += warmDuskCol * lowRim * northWestGlow * ( 0.14 * duskAmt );
+
+  // Subtle distant urban skyline light-scattering band
   vec3 cityGlow = mix( uAccentPrimary, uAccentSecondary, 0.5 + 0.5 * sin( az * 2.0 + 0.8 ) );
-  skyCol += cityGlow * horizonBand * ( 0.085 * northBias );
+  skyCol += cityGlow * exp( -abs( h - 0.02 ) * 12.0 ) * ( 0.045 * ( 1.0 - duskAmt * 0.45 ) );
 
-  // Drifting high-altitude nocturnal storm clouds lit from below by city neon
+  // Two-deck volumetric twilight & storm clouds (low-mid stratus bank + high wispy cirrus)
   if ( h > -0.02 ) {
-    float cloudMask = smoothstep( -0.01, 0.18, h ) * ( 1.0 - smoothstep( 0.72, 0.99, h ) * 0.35 );
-    vec2 cloudUv = dir.xz / max( h + 0.16, 0.10 );
-    vec2 drift1 = cloudUv * 0.62 + vec2( uTime * 0.0085, -uTime * 0.0055 );
-    vec2 drift2 = cloudUv * 1.28 - vec2( uTime * 0.012, uTime * 0.004 );
-    float c1 = skyFbm( drift1 );
-    float c2 = skyFbm( drift2 + c1 * 0.65 );
-    float cloudDensity = smoothstep( 0.38 - uRainIntensity * 0.12, 0.82, c1 * 0.62 + c2 * 0.44 );
+    float deckFade = smoothstep( -0.01, 0.14, h ) * ( 1.0 - smoothstep( 0.76, 0.99, h ) * 0.40 );
+    vec2 cloudPlane = dir.xz / max( h + 0.17, 0.11 );
 
-    vec3 cloudUnderlight = mix( uSkyHorizon * 1.35, cityGlow * 0.55 + uSkyHorizon, 0.42 );
-    vec3 cloudCore = mix( uSkyTop * 0.75, cloudUnderlight, smoothstep( 0.15, 0.88, c2 ) );
-    skyCol = mix( skyCol, cloudCore, cloudDensity * cloudMask * ( 0.42 + 0.30 * uRainIntensity ) );
+    // Deck A: soft billowing stratus clouds
+    vec2 uvA = cloudPlane * 0.52 + vec2( uTime * 0.0065, -uTime * 0.0042 );
+    vec2 uvB = cloudPlane * 1.18 - vec2( uTime * 0.0095, uTime * 0.0031 );
+    float fbmA = skyFbm( uvA );
+    float fbmB = skyFbm( uvB + fbmA * 0.58 );
+    float stratus = smoothstep( 0.36 - uRainIntensity * 0.10, 0.80, fbmA * 0.60 + fbmB * 0.44 );
+
+    // Cloud shading: cool slate-indigo cloud belly + misty silver-blue top + warm dusk horizon rim
+    vec3 cloudShadow = mix( uSkyTop * 0.78, uFogColor * 0.82, 0.45 );
+    vec3 cloudLit = mix( uSkyHorizon * 1.18, mix( uSkyHorizon, warmDuskCol, 0.38 * duskAmt ) * 1.24, smoothstep( 0.35, 0.02, h ) );
+    vec3 stratusCol = mix( cloudShadow, cloudLit, smoothstep( 0.22, 0.84, fbmB ) );
+    skyCol = mix( skyCol, stratusCol, stratus * deckFade * ( 0.46 + 0.24 * uRainIntensity ) );
+
+    // Deck B: delicate high-altitude wispy twilight cirrus streaks
+    float cirrusMask = smoothstep( 0.10, 0.34, h ) * ( 1.0 - smoothstep( 0.75, 0.98, h ) );
+    vec2 cirrusUv = ( dir.xz / max( h + 0.28, 0.20 ) ) * vec2( 1.65, 0.68 ) + vec2( uTime * 0.004, 2.4 );
+    float cirrusFbm = skyFbm( cirrusUv + vec2( fbmA * 0.8, 0.0 ) );
+    float wisps = smoothstep( 0.54, 0.86, cirrusFbm ) * cirrusMask;
+    vec3 wispCol = mix( uSkyHorizon * 1.15, warmDuskCol * 1.05 + uSkyHorizon * 0.45, duskAmt * 0.42 );
+    skyCol = mix( skyCol, wispCol, wisps * 0.28 );
   }
 
   // Mode 03: GHOST_TERM (uWireframeMix) -> digital celestial meridian grid & crisp data starfield
@@ -142,19 +160,17 @@ void main() {
     float upperFade = smoothstep( -0.02, 0.18, h );
     float elevAngle = asin( clamp( h, -1.0, 1.0 ) );
 
-    // Anti-aliased spherical azimuth / elevation dome lines
     float azCoord = az * ( 12.0 / PI );
     float elCoord = elevAngle * ( 14.0 / PI );
     float fwAz = max( fwidth( azCoord ), 1e-3 );
     float fwEl = max( fwidth( elCoord ), 1e-3 );
 
-    float azLine = ( 1.0 - smoothstep( 0.0, 1.15, abs( fract( azCoord - 0.5 ) - 0.5 ) / fwAz ) )
+    float azLine = ( 1.0 - smoothstep( 0.0, 1.10, abs( fract( azCoord - 0.5 ) - 0.5 ) / fwAz ) )
       * ( 1.0 - smoothstep( 0.15, 0.45, fwAz ) );
-    float elLine = ( 1.0 - smoothstep( 0.0, 1.15, abs( fract( elCoord - 0.5 ) - 0.5 ) / fwEl ) )
+    float elLine = ( 1.0 - smoothstep( 0.0, 1.10, abs( fract( elCoord - 0.5 ) - 0.5 ) / fwEl ) )
       * ( 1.0 - smoothstep( 0.15, 0.45, fwEl ) );
     float domeGrid = max( azLine * ( 1.0 - smoothstep( 0.82, 0.96, h ) ), elLine );
 
-    // Crisp digital starfield nodes in upper sky
     vec2 starUv = vec2( az * 28.0, elevAngle * 28.0 );
     vec2 starCell = floor( starUv );
     vec2 starLocal = fract( starUv ) - 0.5;
@@ -162,14 +178,13 @@ void main() {
     float starTwinkle = 0.55 + 0.45 * sin( uTime * 2.6 + starSeed * 31.4 );
     float starDot = step( 0.935, starSeed ) * smoothstep( 0.16, 0.03, length( starLocal ) ) * starTwinkle;
 
-    // Slow telemetry altitude scan ring sweeping up the dome
     float domeScan = exp( -abs( fract( elevAngle * 1.4 - uTime * 0.09 ) - 0.5 ) * 26.0 );
 
-    vec3 emerald = mix( vec3( 0.0, 0.95, 0.38 ), uAccentPrimary, 0.5 );
-    vec3 cyan = mix( vec3( 0.0, 0.90, 1.0 ), uAccentSecondary, 0.5 );
+    vec3 emerald = mix( vec3( 0.0, 0.90, 0.36 ), uAccentPrimary, 0.5 );
+    vec3 cyan = mix( vec3( 0.0, 0.85, 0.96 ), uAccentSecondary, 0.5 );
     vec3 matrixSky =
-      emerald * ( domeGrid * 0.16 + domeScan * domeGrid * 0.34 ) +
-      cyan * ( starDot * 0.55 );
+      emerald * ( domeGrid * 0.14 + domeScan * domeGrid * 0.28 ) +
+      cyan * ( starDot * 0.48 );
 
     skyCol += matrixSky * wireAmt * upperFade;
   }
@@ -191,13 +206,14 @@ void main() {
     vec3 rainbowA = sampleLegacyRainbow( phase1 );
     vec3 rainbowB = sampleLegacyRainbow( phase2 );
 
-    vec3 chromeSheen = mix( rainbowA, rainbowB, 0.45 ) * ( 0.22 + 0.58 * ribbon1 + 0.36 * ribbon2 );
+    vec3 chromeSheen = mix( rainbowA, rainbowB, 0.45 ) * ( 0.20 + 0.52 * ribbon1 + 0.32 * ribbon2 );
     skyCol = mix( skyCol, skyCol * 0.72 + chromeSheen, iriAmt * domeMask );
   }
 
-  // Anchor exact horizon line smoothly toward fogColor so distant buildings & road melt seamlessly
-  float fogBelt = exp( -pow( h * 11.5, 2.0 ) ) * 0.58;
-  skyCol = mix( skyCol, uFogColor, fogBelt );
+  // Broad atmospheric mist belt merging seamlessly into FogExp2 (fogColor) at the horizon
+  float fogBelt = exp( -pow( max( h + 0.01, -0.25 ) * 7.8, 2.0 ) ) * 0.74;
+  float lowerFog = smoothstep( 0.04, -0.14, h ) * 0.68;
+  skyCol = mix( skyCol, uFogColor, clamp( max( fogBelt, lowerFog ), 0.0, 0.88 ) );
 
   gl_FragColor = vec4( skyCol, 1.0 );
 
@@ -207,7 +223,104 @@ void main() {
 `;
 
 // ============================================================================
-// 2. CAMERA-WRAPPED 3D FALLING RAIN SHADERS (1 DRAW CALL)
+// 2. LOW-LYING VOLUMETRIC CANYON MIST LAYER SHADERS (INSTANCED, 1 DRAW CALL)
+// ============================================================================
+
+const CANYON_MIST_VERTEX = /* glsl */ `
+attribute float aMistSeed;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying float vMistSeed;
+
+void main() {
+  vUv = uv;
+  vMistSeed = aMistSeed;
+
+  vec4 worldPosition = modelMatrix * instanceMatrix * vec4( position, 1.0 );
+  vWorldPos = worldPosition.xyz;
+  gl_Position = projectionMatrix * viewMatrix * worldPosition;
+}
+`;
+
+const CANYON_MIST_FRAGMENT = /* glsl */ `
+uniform vec3 uMistColor;
+uniform vec3 uHorizonColor;
+uniform float uMistOpacity;
+uniform float uTime;
+uniform float uWireframeMix;
+
+varying vec2 vUv;
+varying vec3 vWorldPos;
+varying float vMistSeed;
+
+float mistHash( vec2 p ) {
+  p = fract( p * vec2( 127.1, 311.7 ) );
+  p += dot( p, p + 34.17 );
+  return fract( p.x * p.y );
+}
+
+float mistNoise( vec2 p ) {
+  vec2 i = floor( p );
+  vec2 f = fract( p );
+  vec2 u = f * f * ( 3.0 - 2.0 * f );
+  return mix(
+    mix( mistHash( i ), mistHash( i + vec2( 1.0, 0.0 ) ), u.x ),
+    mix( mistHash( i + vec2( 0.0, 1.0 ) ), mistHash( i + vec2( 1.0, 1.0 ) ), u.x ),
+    u.y
+  );
+}
+
+float mistFbm( vec2 p ) {
+  float v = 0.0;
+  float a = 0.54;
+  for ( int i = 0; i < 4; i ++ ) {
+    v += a * mistNoise( p );
+    p = p * 2.05 + vec2( 4.7, 2.3 );
+    a *= 0.5;
+  }
+  return v;
+}
+
+void main() {
+  // Smooth elliptical + vertical ground-hugging envelope -> zero rectangular plane edges
+  vec2 centered = ( vUv - 0.5 ) * 2.0;
+  float radial = 1.0 - smoothstep( 0.12, 0.98, length( centered * vec2( 0.95, 1.08 ) ) );
+  float verticalFade = smoothstep( 0.0, 0.24, vUv.y ) * ( 1.0 - smoothstep( 0.36, 1.0, vUv.y ) );
+
+  if ( radial * verticalFade < 0.004 ) {
+    discard;
+  }
+
+  // Softly fade out mist plane as the camera drives close so bumper never clips a visible sheet
+  float camDist = distance( cameraPosition, vWorldPos );
+  float camProxFade = smoothstep( 10.0, 30.0, camDist );
+
+  float driftDir = mod( floor( vMistSeed * 10.0 ), 2.0 ) > 0.5 ? 1.0 : -1.0;
+  vec2 noiseUv =
+    vUv * vec2( 3.2, 1.8 ) +
+    vec2( vMistSeed * 13.7 + uTime * 0.018 * driftDir, -uTime * 0.006 );
+  float billow = mistFbm( noiseUv );
+  float wispMask = smoothstep( 0.26, 0.78, billow );
+
+  // Attenuate volumetric mist in GHOST_TERM wireframe mode so hologram lines stay razor-sharp
+  float modeGate = 1.0 - clamp( uWireframeMix, 0.0, 1.0 ) * 0.80;
+  float alpha = radial * verticalFade * wispMask * camProxFade * uMistOpacity * modeGate;
+
+  if ( alpha < 0.002 ) {
+    discard;
+  }
+
+  vec3 mistCol = mix( uMistColor, uHorizonColor, smoothstep( 0.15, 0.85, vUv.y ) * 0.45 + billow * 0.20 );
+  gl_FragColor = vec4( mistCol, alpha );
+
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>
+}
+`;
+
+// ============================================================================
+// 3. FINE PHYSICALLY-GROUNDED 3D FALLING RAIN SHADERS (1 DRAW CALL)
 // ============================================================================
 
 const RAIN_STREAK_VERTEX = /* glsl */ `
@@ -224,6 +337,7 @@ uniform vec2 uWindOffset;
 varying vec2 vCorner;
 varying float vAlpha;
 varying float vSpeedSeed;
+varying vec3 vDropWorld;
 
 void main() {
   vCorner = aCorner;
@@ -238,8 +352,9 @@ void main() {
 
   vec3 rel = mod( basePos - uCamPos + uVolume * 0.5, uVolume ) - uVolume * 0.5;
   vec3 dropCenter = uCamPos + rel;
+  vDropWorld = dropCenter;
 
-  // Velocity vector (downward + wind slant) for screen-facing streak ribbon orientation
+  // Velocity vector (downward + wind slant) for screen-facing streak filament orientation
   vec3 fallDir = normalize( vec3( uWindSlant.x, -1.0, uWindSlant.y ) );
   vec3 toCam = uCamPos - dropCenter;
   float camDist = length( toCam );
@@ -249,22 +364,23 @@ void main() {
   float sideLen = length( sideDir );
   sideDir = sideLen > 1e-4 ? ( sideDir / sideLen ) : vec3( 1.0, 0.0, 0.0 );
 
-  float streakLength = mix( 0.42, 1.28, clamp( uRainIntensity, 0.0, 1.0 ) ) * ( 0.75 + 0.45 * aSeed.w );
-  float streakHalfWidth = mix( 0.008, 0.015, clamp( uRainIntensity, 0.0, 1.0 ) );
+  // Hair-fine realistic motion-blurred raindrop filaments (never thick white scratches)
+  float intensity = clamp( uRainIntensity, 0.0, 1.0 );
+  float streakLength = mix( 0.24, 0.72, intensity ) * ( 0.75 + 0.40 * aSeed.w );
+  float streakHalfWidth = mix( 0.0030, 0.0062, intensity );
 
-  // Hide streaks cleanly when intensity is near zero
-  float activeScale = step( 0.01, uRainIntensity );
+  float activeScale = step( 0.01, intensity );
   vec3 worldVertex =
     dropCenter +
     ( sideDir * ( aCorner.x * streakHalfWidth ) + fallDir * ( ( aCorner.y - 0.5 ) * streakLength ) ) * activeScale;
 
-  // Soft fade near camera lens, near outer box boundary, and at ground impact (y <= 0.05)
-  float nearFade = smoothstep( 1.3, 4.2, camDist );
-  float farFade = 1.0 - smoothstep( uVolume.x * 0.34, uVolume.x * 0.49, max( abs( rel.x ), abs( rel.z ) ) );
+  // Generous near-lens fade (2.8m..8.5m) prevents close drops from drawing thick lines across camera
+  float nearFade = smoothstep( 2.8, 8.5, camDist );
+  float farFade = 1.0 - smoothstep( uVolume.x * 0.30, uVolume.x * 0.48, max( abs( rel.x ), abs( rel.z ) ) );
   float topBottomFade =
-    smoothstep( -uVolume.y * 0.49, -uVolume.y * 0.34, rel.y ) *
-    ( 1.0 - smoothstep( uVolume.y * 0.35, uVolume.y * 0.49, rel.y ) );
-  float groundClip = smoothstep( 0.03, 0.65, dropCenter.y );
+    smoothstep( -uVolume.y * 0.48, -uVolume.y * 0.32, rel.y ) *
+    ( 1.0 - smoothstep( uVolume.y * 0.32, uVolume.y * 0.48, rel.y ) );
+  float groundClip = smoothstep( 0.05, 0.75, dropCenter.y );
 
   vAlpha = nearFade * farFade * topBottomFade * groundClip;
 
@@ -276,6 +392,7 @@ const RAIN_STREAK_FRAGMENT = /* glsl */ `
 uniform float uRainIntensity;
 uniform float uWireframeMix;
 uniform float uIridescentMix;
+uniform vec3 uSkyHorizon;
 uniform vec3 uAccentPrimary;
 uniform vec3 uAccentSecondary;
 uniform float uTime;
@@ -283,29 +400,37 @@ uniform float uTime;
 varying vec2 vCorner;
 varying float vAlpha;
 varying float vSpeedSeed;
+varying vec3 vDropWorld;
 
 void main() {
-  // Soft tapered streak cross-section & head-to-tail trail fade
-  float radial = 1.0 - smoothstep( 0.0, 1.0, abs( vCorner.x ) );
-  float along = smoothstep( 0.0, 0.25, vCorner.y ) * ( 1.0 - smoothstep( 0.45, 1.0, vCorner.y ) * 0.72 );
-  float alpha = radial * along * vAlpha * smoothstep( 0.01, 0.95, uRainIntensity ) * 0.46;
+  // Fine gaussian-like cross-section & tapered motion-blur ends
+  float radial = exp( -pow( abs( vCorner.x ) * 2.1, 2.0 ) );
+  float along = smoothstep( 0.0, 0.30, vCorner.y ) * ( 1.0 - smoothstep( 0.38, 1.0, vCorner.y ) );
 
-  if ( alpha < 0.004 ) {
+  // Drops glint subtly where they pass near streetlamp corridors and stay faint in unlit air
+  float lampGlint =
+    0.48 +
+    0.52 * smoothstep( -0.2, 0.9, sin( vDropWorld.z * 0.26 ) * cos( vDropWorld.x * 0.18 ) );
+  float intensityCurve = smoothstep( 0.02, 1.0, uRainIntensity );
+  float alpha = radial * along * vAlpha * lampGlint * mix( 0.08, 0.22, intensityCurve );
+
+  if ( alpha < 0.003 ) {
     discard;
   }
 
-  vec3 baseRain = mix( vec3( 0.56, 0.68, 0.86 ), mix( uAccentPrimary, uAccentSecondary, fract( vSpeedSeed * 3.7 ) ), 0.32 );
+  // Translucent misty slate-silver water glint catching ambient twilight & streetlamp tint
+  vec3 waterTint = mix( uSkyHorizon * 1.15 + vec3( 0.18, 0.22, 0.28 ), uAccentPrimary, 0.14 );
 
-  // Phosphor digital emerald drizzle
-  vec3 phosphorRain = mix( vec3( 0.0, 1.0, 0.45 ), uAccentSecondary, 0.35 ) * 1.25;
-  baseRain = mix( baseRain, phosphorRain, clamp( uWireframeMix, 0.0, 1.0 ) );
+  // Phosphor faint emerald digital drizzle
+  vec3 phosphorRain = mix( vec3( 0.0, 0.85, 0.38 ), uAccentSecondary, 0.35 );
+  waterTint = mix( waterTint, phosphorRain, clamp( uWireframeMix, 0.0, 1.0 ) );
 
-  // Legacy prismatic shimmer
+  // Legacy subtle prismatic shimmer
   float prismT = fract( vSpeedSeed * 2.3 - uTime * 0.25 + vCorner.y * 0.4 );
-  vec3 prismCol = 0.55 + 0.45 * cos( 6.28318 * ( prismT + vec3( 0.0, 0.33, 0.67 ) ) );
-  baseRain = mix( baseRain, prismCol * 1.15, clamp( uIridescentMix, 0.0, 1.0 ) * 0.75 );
+  vec3 prismCol = 0.52 + 0.40 * cos( 6.28318 * ( prismT + vec3( 0.0, 0.33, 0.67 ) ) );
+  waterTint = mix( waterTint, prismCol, clamp( uIridescentMix, 0.0, 1.0 ) * 0.65 );
 
-  gl_FragColor = vec4( baseRain, alpha );
+  gl_FragColor = vec4( waterTint, alpha );
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -313,7 +438,7 @@ void main() {
 `;
 
 // ============================================================================
-// 3. VOLUMETRIC FRESNEL SEARCHLIGHT CONE SHADERS
+// 4. VOLUMETRIC FRESNEL SEARCHLIGHT CONE SHADERS
 // ============================================================================
 
 const SEARCHLIGHT_VERTEX = /* glsl */ `
@@ -354,12 +479,10 @@ void main() {
   float ndv = abs( dot( normalize( vWorldNormal ), viewDir ) );
   float fresnelCore = pow( clamp( ndv, 0.0, 1.0 ), 2.35 );
 
-  // Smooth emitter base ramp + high-altitude cloud dispersion fade
   float baseFade = smoothstep( 0.0, 0.055, vUv.y );
   float tipFade = pow( clamp( 1.0 - vUv.y, 0.0, 1.0 ), 1.65 );
   float nearCamFade = smoothstep( 3.0, 16.0, dist );
 
-  // Subtle atmospheric dust/mist shimmer drifting up the light beam
   float mistWave =
     0.82 +
     0.18 * sin( vUv.y * 16.0 - uTime * 1.4 + uPhaseOffset ) *
@@ -376,7 +499,7 @@ void main() {
     col = mix( col, iriShift, uIridescentMix * 0.55 );
   }
 
-  gl_FragColor = vec4( col * 1.35, alpha );
+  gl_FragColor = vec4( col * 1.25, alpha );
 
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -384,7 +507,7 @@ void main() {
 `;
 
 /**
- * Deterministic PRNG (Mulberry32) so skyline silhouettes & rain distribution are identical across reloads.
+ * Deterministic PRNG (Mulberry32) so skyline silhouettes, mist & rain distribution are identical across reloads.
  *
  * @param {number} seed
  * @returns {() => number}
@@ -400,9 +523,9 @@ function createSeededRandom(seed) {
 }
 
 /**
- * Builds the procedural sky dome, distant megastructure horizon silhouette ring,
- * camera-locked 3D falling rain volume (~1,080 GPU-wrapped streaks), and volumetric
- * sweeping sky searchlights (`nocturne` & `legacy`).
+ * Builds the procedural misty dusk sky dome, 9 drifting volumetric canyon mist layers,
+ * distant megastructure horizon silhouette ring, fine 3D falling rain volume (~1,080 streaks),
+ * and volumetric sweeping sky searchlights (`nocturne` & `legacy`).
  *
  * @type {import('./contracts.js').CreateWeatherAndSkyFn}
  */
@@ -418,7 +541,7 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
   const disposableMaterials = [];
 
   // -------------------------------------------------------------------------
-  // 1. PROCEDURAL SKY DOME (BackSide SphereGeometry, radius 420m, fog: false)
+  // 1. PROCEDURAL MISTY TWILIGHT SKY DOME (BackSide SphereGeometry, r=420m)
   // -------------------------------------------------------------------------
   const legacyRainbowColors = LEGACY_RAINBOW_HEX.map((hex) => new THREE.Color(hex));
 
@@ -431,6 +554,7 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     uSkyBottom: { value: new THREE.Color(initial.skyBottom) },
     uFogColor: { value: new THREE.Color(initial.fogColor) },
     uRainIntensity: { value: initial.rainIntensity },
+    uDuskMix: { value: 1.0 },
     uLegacyRainbow: { value: legacyRainbowColors },
     uTime: shared.uTime,
     uWireframeMix: shared.uWireframeMix,
@@ -465,17 +589,17 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
   disposableGeometries.push(towerUnitGeo);
 
   const skylineMat = new THREE.MeshLambertMaterial({
-    color: new THREE.Color("#0b0f1b"),
-    emissive: new THREE.Color("#101a2e"),
-    emissiveIntensity: 0.45,
+    color: new THREE.Color(initial.fogColor).multiplyScalar(0.68),
+    emissive: new THREE.Color(initial.skyHorizon).multiplyScalar(0.28),
+    emissiveIntensity: 0.4,
     fog: true,
   });
   injectWorldModeShader(skylineMat, shared, {
     gridScale: 0.45,
-    wireframeStrength: 0.6,
-    iridescentStrength: 0.55,
+    wireframeStrength: 0.55,
+    iridescentStrength: 0.5,
     scanStrength: 0.35,
-    interiorDim: 0.1,
+    interiorDim: 0.08,
   });
   disposableMaterials.push(skylineMat);
 
@@ -493,17 +617,15 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     const cosA = Math.cos(angle);
     const sinA = Math.sin(angle);
 
-    // Super-ellipse contour keeps cardinal horizon towers at ~175..228m while clearing 203.6m corners
     const cornerBoost = Math.pow(Math.abs(cosA * sinA) * 2.0, 1.35) * 38.0;
-    const radius = 176.0 + rng() * 48.0 + cornerBoost;
+    const radius = 178.0 + rng() * 48.0 + cornerBoost;
     const x = cosA * radius;
     const z = sinA * radius;
 
-    // Monumental brutalist arcologies taller along the northern (-Z) vanishing-point horizon
-    const northHero = z < -120 ? 1.32 : 1.0;
+    const northHero = z < -120 ? 1.28 : 1.0;
     const width = 16.0 + rng() * 24.0;
     const depth = 14.0 + rng() * 20.0;
-    const height = (38.0 + Math.pow(rng(), 1.35) * 108.0) * northHero;
+    const height = (36.0 + Math.pow(rng(), 1.35) * 102.0) * northHero;
 
     dummy.position.set(x, -0.5, z);
     dummy.rotation.set(0, -angle + (rng() - 0.5) * 0.35, 0);
@@ -511,8 +633,8 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     dummy.updateMatrix();
     skylineMesh.setMatrixAt(i, dummy.matrix);
 
-    const shade = 0.72 + rng() * 0.5;
-    instanceTint.setRGB(0.85 * shade, 0.92 * shade, 1.08 * shade);
+    const shade = 0.76 + rng() * 0.42;
+    instanceTint.setRGB(0.88 * shade, 0.94 * shade, 1.05 * shade);
     skylineMesh.setColorAt(i, instanceTint);
   }
   skylineMesh.instanceMatrix.needsUpdate = true;
@@ -522,7 +644,68 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
   group.add(skylineMesh);
 
   // -------------------------------------------------------------------------
-  // 3. 3D FALLING RAIN (~1,080 GPU-WRAPPED CAMERA-FOLLOWING STREAKS)
+  // 3. LOW-LYING ATMOSPHERIC CANYON MIST LAYERS (9 PLANES IN 1 INSTANCED DRAW)
+  // -------------------------------------------------------------------------
+  // Ordered back-to-front along Z (-128 -> -24) so NormalBlending aerial haze layers cleanly
+  const mistLayerSpecs = [
+    { x: 0, y: 17.5, z: -126, w: 128, h: 36, rotY: 0.03, driftAmp: 6.5, driftFreq: 0.07, seed: 0.13 },
+    { x: -16, y: 14.5, z: -108, w: 108, h: 30, rotY: -0.08, driftAmp: 5.5, driftFreq: 0.09, seed: 0.27 },
+    { x: 18, y: 13.0, z: -92, w: 102, h: 28, rotY: 0.07, driftAmp: 6.0, driftFreq: 0.08, seed: 0.41 },
+    { x: -10, y: 11.5, z: -76, w: 92, h: 24, rotY: -0.05, driftAmp: 4.8, driftFreq: 0.10, seed: 0.56 },
+    { x: 14, y: 10.0, z: -60, w: 86, h: 22, rotY: 0.09, driftAmp: 5.2, driftFreq: 0.085, seed: 0.68 },
+    { x: -12, y: 8.8, z: -46, w: 78, h: 20, rotY: -0.06, driftAmp: 4.2, driftFreq: 0.11, seed: 0.79 },
+    { x: 24, y: 8.2, z: -26, w: 66, h: 18, rotY: -0.22, driftAmp: 3.6, driftFreq: 0.12, seed: 0.88 }, // Eden Falls plume
+    { x: -20, y: 9.5, z: -32, w: 70, h: 19, rotY: 0.14, driftAmp: 4.0, driftFreq: 0.095, seed: 0.94 },
+    { x: 0, y: 16.0, z: 108, w: 122, h: 34, rotY: 0.02, driftAmp: 6.0, driftFreq: 0.075, seed: 0.33 }, // South horizon veil
+  ];
+
+  const mistGeo = new THREE.PlaneGeometry(1, 1, 1, 1);
+  const mistSeeds = new Float32Array(mistLayerSpecs.length);
+  for (let i = 0; i < mistLayerSpecs.length; i += 1) {
+    mistSeeds[i] = mistLayerSpecs[i].seed;
+  }
+  mistGeo.setAttribute("aMistSeed", new THREE.InstancedBufferAttribute(mistSeeds, 1));
+  disposableGeometries.push(mistGeo);
+
+  const mistUniforms = {
+    uMistColor: { value: new THREE.Color(initial.fogColor) },
+    uHorizonColor: { value: new THREE.Color(initial.skyHorizon) },
+    uMistOpacity: { value: 0.13 },
+    uTime: shared.uTime,
+    uWireframeMix: shared.uWireframeMix,
+  };
+
+  const mistMat = new THREE.ShaderMaterial({
+    name: "CyberVolumetricCanyonMistMaterial",
+    uniforms: mistUniforms,
+    vertexShader: CANYON_MIST_VERTEX,
+    fragmentShader: CANYON_MIST_FRAGMENT,
+    transparent: true,
+    blending: THREE.NormalBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  disposableMaterials.push(mistMat);
+
+  const mistMesh = new THREE.InstancedMesh(mistGeo, mistMat, mistLayerSpecs.length);
+  mistMesh.name = "low-lying-canyon-mist";
+  mistMesh.frustumCulled = false;
+  mistMesh.renderOrder = 12;
+
+  for (let i = 0; i < mistLayerSpecs.length; i += 1) {
+    const spec = mistLayerSpecs[i];
+    dummy.position.set(spec.x, spec.y, spec.z);
+    dummy.rotation.set(0, spec.rotY, 0);
+    dummy.scale.set(spec.w, spec.h, 1);
+    dummy.updateMatrix();
+    mistMesh.setMatrixAt(i, dummy.matrix);
+  }
+  mistMesh.instanceMatrix.needsUpdate = true;
+  group.add(mistMesh);
+
+  // -------------------------------------------------------------------------
+  // 4. FINE 3D FALLING RAIN (~1,080 GPU-WRAPPED CAMERA-FOLLOWING FILAMENTS)
   // -------------------------------------------------------------------------
   const streakCount = 1080;
   const vertCount = streakCount * 4;
@@ -544,7 +727,7 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     const sx = rng() - 0.5;
     const sy = rng() - 0.5;
     const sz = rng() - 0.5;
-    const speedScale = 0.78 + rng() * 0.52;
+    const speedScale = 0.80 + rng() * 0.48;
 
     const vBase = i * 4;
     for (let c = 0; c < 4; c += 1) {
@@ -580,8 +763,9 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     uVolume: { value: new THREE.Vector3(70.0, 36.0, 70.0) },
     uRainPhase: { value: 0 },
     uRainIntensity: { value: initial.rainIntensity },
-    uWindSlant: { value: new THREE.Vector2(0.05, 0.03) },
+    uWindSlant: { value: new THREE.Vector2(0.04, 0.025) },
     uWindOffset: { value: new THREE.Vector2(0, 0) },
+    uSkyHorizon: skyUniforms.uSkyHorizon,
     uTime: shared.uTime,
     uWireframeMix: shared.uWireframeMix,
     uIridescentMix: shared.uIridescentMix,
@@ -609,10 +793,9 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
   group.add(rainMesh);
 
   // -------------------------------------------------------------------------
-  // 4. VOLUMETRIC SWEEPING SKY SEARCHLIGHTS (nocturne & legacy)
+  // 5. VOLUMETRIC SWEEPING SKY SEARCHLIGHTS (nocturne & legacy)
   // -------------------------------------------------------------------------
   const beamHeight = 165.0;
-  // Open-ended cylinder translated so narrow tip (0.55m) pivots at origin and flares to 14m aloft
   const beamGeo = new THREE.CylinderGeometry(14.0, 0.55, beamHeight, 28, 1, true);
   beamGeo.translate(0, beamHeight * 0.5, 0);
   disposableGeometries.push(beamGeo);
@@ -638,7 +821,7 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
         uBeamColor: {
           value: new THREE.Color(cfg.secondary ? initial.accentSecondary : initial.accentPrimary),
         },
-        uOpacity: { value: initial.searchlights ? 0.24 : 0.0 },
+        uOpacity: { value: initial.searchlights ? 0.22 : 0.0 },
         uPhaseOffset: { value: cfg.phase },
         uTime: shared.uTime,
         uIridescentMix: shared.uIridescentMix,
@@ -670,13 +853,14 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
   const targetFogColor = new THREE.Color(initial.fogColor);
   const targetPrimary = new THREE.Color(initial.accentPrimary);
   const targetSecondary = new THREE.Color(initial.accentSecondary);
-  const targetSkylineEmissive = new THREE.Color("#101a2e");
+  const targetSkylineColor = new THREE.Color(initial.fogColor);
+  const targetSkylineEmissive = new THREE.Color(initial.skyHorizon);
 
   let smoothedRain = initial.rainIntensity;
   let searchlightEnvelope = initial.searchlights ? 1.0 : 0.0;
 
   /**
-   * Steps sky palette transitions, camera-locked rain volume, and volumetric searchlight sweeps.
+   * Steps sky palette transitions, drifting canyon mist banks, camera-locked rain, and searchlights.
    *
    * @param {number} dt
    * @param {number} time
@@ -693,13 +877,15 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     const t = Number.isFinite(time) ? time : shared.uTime.value;
     const lerpAlpha = 1.0 - Math.exp(-4.5 * safeDt);
 
-    // Keep sky dome horizontally centered on camera so horizon distance is constant everywhere
     if (cameraPos && Number.isFinite(cameraPos.x) && Number.isFinite(cameraPos.z)) {
       skyDome.position.set(cameraPos.x, 0, cameraPos.z);
       rainUniforms.uCamPos.value.copy(cameraPos);
     }
 
-    // Smoothly interpolate sky colors & distant megastructure horizon tint
+    // Smoothly interpolate sky colors, dusk rim warmth, canyon mist tint, and distant skyline haze
+    const targetDusk = preset.id === "voltage" || preset.index === 0 ? 1.0 : 0.25;
+    skyUniforms.uDuskMix.value += (targetDusk - skyUniforms.uDuskMix.value) * lerpAlpha;
+
     if (preset.skyTop) {
       targetSkyTop.set(preset.skyTop);
       skyUniforms.uSkyTop.value.lerp(targetSkyTop, lerpAlpha);
@@ -707,6 +893,7 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     if (preset.skyHorizon) {
       targetSkyHorizon.set(preset.skyHorizon);
       skyUniforms.uSkyHorizon.value.lerp(targetSkyHorizon, lerpAlpha);
+      mistUniforms.uHorizonColor.value.lerp(targetSkyHorizon, lerpAlpha);
     }
     if (preset.skyBottom) {
       targetSkyBottom.set(preset.skyBottom);
@@ -715,13 +902,39 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     if (preset.fogColor) {
       targetFogColor.set(preset.fogColor);
       skyUniforms.uFogColor.value.lerp(targetFogColor, lerpAlpha);
+      mistUniforms.uMistColor.value.lerp(targetFogColor, lerpAlpha);
 
-      skylineMat.color.lerp(targetFogColor, lerpAlpha * 0.65);
-      targetSkylineEmissive.copy(targetSkyHorizon).multiplyScalar(0.55);
+      targetSkylineColor.copy(targetFogColor).multiplyScalar(0.66);
+      skylineMat.color.lerp(targetSkylineColor, lerpAlpha);
+      targetSkylineEmissive.copy(targetSkyHorizon).multiplyScalar(0.28);
       skylineMat.emissive.lerp(targetSkylineEmissive, lerpAlpha);
     }
 
-    // Dynamic rain speed, wind slant & visibility
+    // Gentle lateral drift on the 9 low-lying canyon mist layers
+    const targetMistOpacity =
+      preset.id === "voltage" || preset.index === 0
+        ? 0.135
+        : preset.id === "nocturne" || preset.index === 1
+          ? 0.115
+          : preset.id === "legacy" || preset.index === 3
+            ? 0.095
+            : 0.03;
+    mistUniforms.uMistOpacity.value +=
+      (targetMistOpacity - mistUniforms.uMistOpacity.value) * lerpAlpha;
+
+    for (let i = 0; i < mistLayerSpecs.length; i += 1) {
+      const spec = mistLayerSpecs[i];
+      const swayX = Math.sin(t * spec.driftFreq + spec.seed * 12.0) * spec.driftAmp;
+      const swayY = Math.cos(t * spec.driftFreq * 0.7 + spec.seed * 7.0) * 0.65;
+      dummy.position.set(spec.x + swayX, spec.y + swayY, spec.z);
+      dummy.rotation.set(0, spec.rotY, 0);
+      dummy.scale.set(spec.w, spec.h, 1);
+      dummy.updateMatrix();
+      mistMesh.setMatrixAt(i, dummy.matrix);
+    }
+    mistMesh.instanceMatrix.needsUpdate = true;
+
+    // Fine realistic rain speed, wind slant & visibility
     const targetRain = Number.isFinite(preset.rainIntensity)
       ? preset.rainIntensity
       : initial.rainIntensity;
@@ -730,9 +943,9 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     skyUniforms.uRainIntensity.value = smoothedRain;
     rainUniforms.uRainIntensity.value = smoothedRain;
 
-    const fallSpeed = 16.0 + smoothedRain * 22.0;
-    const slantX = (0.04 + smoothedRain * 0.21) + Math.sin(t * 0.45) * 0.03 * smoothedRain;
-    const slantZ = 0.03 + smoothedRain * 0.14;
+    const fallSpeed = 17.5 + smoothedRain * 20.0;
+    const slantX = (0.03 + smoothedRain * 0.17) + Math.sin(t * 0.42) * 0.025 * smoothedRain;
+    const slantZ = 0.02 + smoothedRain * 0.11;
 
     rainUniforms.uRainPhase.value = (rainUniforms.uRainPhase.value + safeDt * fallSpeed) % 36000.0;
     rainUniforms.uWindSlant.value.set(slantX, slantZ);
@@ -743,7 +956,7 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
 
     rainMesh.visible = smoothedRain > 0.008;
 
-    // Volumetric sky searchlight sweep & smooth fade when modePreset.searchlights toggles
+    // Volumetric sky searchlight sweep & smooth fade
     const targetSearch = preset.searchlights ? 1.0 : 0.0;
     searchlightEnvelope += (targetSearch - searchlightEnvelope) * (1.0 - Math.exp(-3.6 * safeDt));
 
@@ -763,13 +976,12 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
         const cfg = item.cfg;
         item.mesh.visible = true;
 
-        // Slow majestic figure-8 searchlight sweeps across the night clouds
         item.mesh.rotation.x = Math.sin(t * cfg.speedX + cfg.phase) * cfg.ampX;
         item.mesh.rotation.z = Math.cos(t * cfg.speedZ + cfg.phase * 1.3) * cfg.ampZ;
 
         const desiredColor = cfg.secondary ? targetSecondary : targetPrimary;
         item.mat.uniforms.uBeamColor.value.lerp(desiredColor, lerpAlpha);
-        item.mat.uniforms.uOpacity.value = searchlightEnvelope * (cfg.secondary ? 0.21 : 0.25);
+        item.mat.uniforms.uOpacity.value = searchlightEnvelope * (cfg.secondary ? 0.19 : 0.23);
       }
     }
   }

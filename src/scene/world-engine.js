@@ -20,6 +20,7 @@ import { DriveController } from "./drive-controller.js";
 import { createTrafficAndSpinners } from "./traffic.js";
 import { createWeatherAndSky } from "./weather.js";
 import { createPostPipeline } from "./postprocessing.js";
+import { createEnvironmentSystem } from "./env-map.js";
 
 const MAX_DT = 0.05;
 const BASE_FOV = 58;
@@ -46,6 +47,24 @@ function getDprCapForTier(tier) {
   if (tier === "low") return 1.0;
   if (tier === "medium") return 1.5;
   return 2.0;
+}
+
+function computeBaseFov(aspect) {
+  const a = Number.isFinite(aspect) && aspect > 0 ? aspect : 16 / 9;
+  return a < 1.0 ? clamp(BASE_FOV + (1 - a) * 28, BASE_FOV, 72) : BASE_FOV;
+}
+
+function isMobileDevice() {
+  if (typeof window === "undefined") return false;
+  const minDim = Math.min(window.innerWidth || 1280, window.innerHeight || 720);
+  if (minDim > 768) return false;
+  const coarse =
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(pointer: coarse)").matches;
+  const uaMobile =
+    typeof navigator !== "undefined" &&
+    /Mobi|Android|iPhone/i.test(navigator.userAgent || "");
+  return Boolean(coarse || uaMobile);
 }
 
 function isQualityLockedHigh() {
@@ -78,8 +97,8 @@ export class WorldEngine {
 
     this.disposed = false;
     this.driveActive = false;
-    this.qualityTier = "high";
     this.qualityLockedHigh = isQualityLockedHigh();
+    this.qualityTier = !this.qualityLockedHigh && isMobileDevice() ? "medium" : "high";
 
     const initialPreset = getModePreset(initialMode);
     this.mode = initialPreset.id;
@@ -88,6 +107,7 @@ export class WorldEngine {
     this.width = Math.max(1, window.innerWidth || canvas.clientWidth || 1280);
     this.height = Math.max(1, window.innerHeight || canvas.clientHeight || 720);
     this.dpr = Math.min(window.devicePixelRatio || 1, getDprCapForTier(this.qualityTier));
+    this.baseFov = computeBaseFov(this.width / Math.max(1, this.height));
 
     // 1. WebGL2 Three.js Renderer (single-pass ACES Filmic + sRGB handled by OutputPass)
     this.renderer = new THREE.WebGLRenderer({
@@ -105,21 +125,24 @@ export class WorldEngine {
     }
 
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.toneMappingExposure = 1.08;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.setPixelRatio(this.dpr);
     this.renderer.setSize(this.width, this.height, false);
     this.canvas.style.width = `${this.width}px`;
     this.canvas.style.height = `${this.height}px`;
 
-    // 2. Scene, FogExp2, PerspectiveCamera & 3-Point Atmospheric Lighting
+    // 2. Scene, HDR PMREM Environment IBL, FogExp2, PerspectiveCamera & 3-Point Atmospheric Lighting
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(initialPreset.fogColor);
     this.fog = new THREE.FogExp2(initialPreset.fogColor, initialPreset.fogDensity);
     this.scene.fog = this.fog;
 
+    this.envSystem = createEnvironmentSystem(THREE, this.renderer);
+    this.envSystem.applyMode(this.scene, initialPreset.id, initialPreset.envIntensity);
+
     this.camera = new THREE.PerspectiveCamera(
-      BASE_FOV,
+      this.baseFov,
       this.width / Math.max(1, this.height),
       0.25,
       650
@@ -138,7 +161,7 @@ export class WorldEngine {
       initialPreset.dirColor,
       initialPreset.dirIntensity
     );
-    this.dirLight.position.set(42, 74, 32);
+    this.dirLight.position.set(48, 62, -75);
 
     this.scene.add(this.ambientLight, this.hemiLight, this.dirLight);
 
@@ -150,7 +173,7 @@ export class WorldEngine {
     this.texturePack = createTexturePack(THREE);
     this.city = createCity(THREE, this.texturePack, this.sharedUniforms);
     this.roadReflector = createRoadReflector(THREE, this.texturePack, this.sharedUniforms, {
-      qualityScale: 0.5,
+      qualityScale: this.qualityTier === "medium" ? 0.38 : 0.5,
     });
     this.playerCar = createPlayerCar(THREE, this.sharedUniforms);
     this.driveController = new DriveController({
@@ -178,6 +201,7 @@ export class WorldEngine {
       this.camera,
       this.sharedUniforms
     );
+    this.postPipeline.setQuality(this.qualityTier);
     this.postPipeline.setSize(this.width, this.height, this.dpr);
 
     // 5. Scroll-Choreographed Boulevard Tour Camera Splines
@@ -240,6 +264,8 @@ export class WorldEngine {
       durationMs: 780,
       fromPreset: initialPreset,
       toPreset: initialPreset,
+      envSwapped: true,
+      startEnvIntensity: Number.isFinite(initialPreset.envIntensity) ? initialPreset.envIntensity : 1.0,
       startFogColor: new THREE.Color(initialPreset.fogColor),
       startFogDensity: initialPreset.fogDensity,
       startAmbientColor: new THREE.Color(initialPreset.ambientColor),
@@ -336,6 +362,7 @@ export class WorldEngine {
 
     this._applyLightingAndFogImmediate(preset);
     this._applySharedPresetImmediate(preset);
+    this.envSystem?.applyMode(this.scene, preset.id, preset.envIntensity);
     this.sharedUniforms.uScanActive.value = 0;
     this.sharedUniforms.uScanRadius.value = 0;
     this.sharedUniforms.uTransition.value = 1;
@@ -372,6 +399,12 @@ export class WorldEngine {
     tx.durationMs = Math.max(180, Number.isFinite(durationMs) ? durationMs : 780);
     tx.fromPreset = sourcePreset;
     tx.toPreset = targetPreset;
+    tx.envSwapped = false;
+    tx.startEnvIntensity = Number.isFinite(this.scene.environmentIntensity)
+      ? this.scene.environmentIntensity
+      : Number.isFinite(sourcePreset.envIntensity)
+        ? sourcePreset.envIntensity
+        : 1.0;
 
     // Snapshot current live values so rapid mid-transition switches never pop
     tx.startFogColor.copy(this.fog.color);
@@ -533,6 +566,10 @@ export class WorldEngine {
     this.dpr = Math.min(window.devicePixelRatio || 1, getDprCapForTier(this.qualityTier));
 
     this.camera.aspect = this.width / Math.max(1, this.height);
+    this.baseFov = computeBaseFov(this.camera.aspect);
+    if (!this.driveActive) {
+      this.camera.fov = this.baseFov;
+    }
     this.camera.updateProjectionMatrix();
 
     this.renderer.setPixelRatio(this.dpr);
@@ -574,6 +611,7 @@ export class WorldEngine {
     this.roadReflector?.dispose?.();
     this.city?.dispose?.();
     this.texturePack?.dispose?.();
+    this.envSystem?.dispose?.();
     this.renderer?.dispose?.();
   }
 
@@ -759,6 +797,16 @@ export class WorldEngine {
     this.dirLight.intensity =
       tx.startDirIntensity + (target.dirIntensity - tx.startDirIntensity) * eased;
 
+    const targetEnvIntensity = Number.isFinite(target.envIntensity) ? target.envIntensity : 1.0;
+    const currentEnvIntensity =
+      tx.startEnvIntensity + (targetEnvIntensity - tx.startEnvIntensity) * eased;
+    if (!tx.envSwapped && rawT >= 0.35) {
+      tx.envSwapped = true;
+      this.envSystem?.applyMode(this.scene, target.id, currentEnvIntensity);
+    } else if ("environmentIntensity" in this.scene) {
+      this.scene.environmentIntensity = currentEnvIntensity;
+    }
+
     const u = this.sharedUniforms;
     u.uTransition.value = eased;
     u.uWireframeMix.value =
@@ -785,6 +833,7 @@ export class WorldEngine {
       u.uPrevModeIndex.value = target.index;
       this._applyLightingAndFogImmediate(target);
       this._applySharedPresetImmediate(target);
+      this.envSystem?.applyMode(this.scene, target.id, targetEnvIntensity);
       return 0;
     }
 
@@ -823,7 +872,7 @@ export class WorldEngine {
       this.camera.position.copy(this._tmpCamBlendPos);
       this.camera.lookAt(this._tmpCamBlendLook);
 
-      const nextFov = this._exitFromFov + (BASE_FOV - this._exitFromFov) * t;
+      const nextFov = this._exitFromFov + (this.baseFov - this._exitFromFov) * t;
       if (Math.abs(nextFov - this.camera.fov) > 0.02) {
         this.camera.fov = nextFov;
         this.camera.updateProjectionMatrix();
@@ -834,8 +883,8 @@ export class WorldEngine {
     this.camera.position.copy(this._tmpTourPos);
     this.camera.lookAt(this._tmpTourLook);
 
-    if (Math.abs(this.camera.fov - BASE_FOV) > 0.02) {
-      this.camera.fov = BASE_FOV;
+    if (Math.abs(this.camera.fov - this.baseFov) > 0.02) {
+      this.camera.fov = this.baseFov;
       this.camera.updateProjectionMatrix();
     }
   }
