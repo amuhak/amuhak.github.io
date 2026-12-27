@@ -59,6 +59,8 @@ export class CommandDeck {
     onToggleZen,
     onToggleAudio,
     onToggleAuto,
+    onToggleDrive,
+    onRespawnCar,
     onNavigate,
     getState,
     onTick,
@@ -67,6 +69,8 @@ export class CommandDeck {
     this.onToggleZen = onToggleZen;
     this.onToggleAudio = onToggleAudio;
     this.onToggleAuto = onToggleAuto;
+    this.onToggleDrive = onToggleDrive;
+    this.onRespawnCar = onRespawnCar;
     this.onNavigate = onNavigate;
     this.getState = getState;
     this.onTick = onTick;
@@ -192,9 +196,10 @@ export class CommandDeck {
         zen: Boolean(s.zen),
         audio: Boolean(s.audio),
         auto: Boolean(s.auto),
+        drive: Boolean(s.drive),
       };
     } catch {
-      return { mode: "voltage", zen: false, audio: false, auto: false };
+      return { mode: "voltage", zen: false, audio: false, auto: false, drive: false };
     }
   }
 
@@ -244,10 +249,32 @@ export class CommandDeck {
 
     const controls = [
       {
+        id: "ctrl-drive",
+        group: "CONTROLS",
+        title: "Toggle Free Drive (3D Cyber-Coupe)",
+        subtitle: "Drive the cyber-coupe through the live 3D city",
+        keywords: "drive car coupe vehicle free explore 3d street road boulevard",
+        key: "E",
+        badge: (state) =>
+          state.drive
+            ? { text: "ACTIVE", tone: "active" }
+            : { text: "STANDBY", tone: "off" },
+        run: () => this.onToggleDrive?.(),
+      },
+      {
+        id: "ctrl-respawn",
+        group: "CONTROLS",
+        title: "Respawn Cyber-Coupe on Boulevard",
+        subtitle: "Reset vehicle position and heading to the main avenue",
+        keywords: "respawn reset car coupe boulevard spawn position unstuck",
+        key: "R",
+        run: () => this.onRespawnCar?.(),
+      },
+      {
         id: "ctrl-zen",
         group: "CONTROLS",
         title: "Toggle Free-Look Zen Mode",
-        subtitle: "Hide UI chrome and explore the shader world",
+        subtitle: "Hide UI chrome and explore the 3D city world",
         keywords: "zen hide chrome fullscreen explore camera look",
         key: "H",
         badge: (state) =>
@@ -269,7 +296,7 @@ export class CommandDeck {
         id: "ctrl-auto",
         group: "CONTROLS",
         title: "Toggle Auto-Cycle Signal",
-        subtitle: "Automatically rotate through shader worlds",
+        subtitle: "Automatically rotate through 3D city lighting modes",
         keywords: "auto cycle rotate slideshow signal timer",
         key: "A",
         badge: (state) =>

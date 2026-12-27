@@ -1,0 +1,883 @@
+import { MODE_ORDER, MODES } from "./modes.js";
+
+const MINIMAP_SIZE = 184;
+const MINIMAP_HALF = MINIMAP_SIZE / 2;
+const MINIMAP_SCALE = 1.05; // pixels per world meter (~87m visible radius)
+
+const TACH_CX = 110;
+const TACH_CY = 108;
+const TACH_R = 82;
+const TACH_START_DEG = 150;
+const TACH_SWEEP_DEG = 240;
+const TACH_REDLINE_START = 0.78;
+const TACH_ARC_LENGTH = 2 * Math.PI * TACH_R * (TACH_SWEEP_DEG / 360);
+
+const DEFAULT_ROADS = {
+  verticalXs: [-128, -64, 0, 64, 128],
+  horizontalZs: [-96, -48, 0, 48, 96],
+};
+
+const TOUCH_CONTROLS = ["left", "right", "throttle", "brake", "drift", "boost"];
+
+function clamp01(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return 0;
+  return n < 0 ? 0 : n > 1 ? 1 : n;
+}
+
+function degToRad(deg) {
+  return (deg * Math.PI) / 180;
+}
+
+function polarToCartesian(cx, cy, r, deg) {
+  const rad = degToRad(deg);
+  return {
+    x: cx + r * Math.cos(rad),
+    y: cy + r * Math.sin(rad),
+  };
+}
+
+function describeArc(cx, cy, r, startDeg, endDeg) {
+  const start = polarToCartesian(cx, cy, r, startDeg);
+  const end = polarToCartesian(cx, cy, r, endDeg);
+  const sweep = endDeg - startDeg;
+  const largeArc = Math.abs(sweep) > 180 ? 1 : 0;
+  return `M ${start.x.toFixed(2)} ${start.y.toFixed(2)} A ${r} ${r} 0 ${largeArc} 1 ${end.x.toFixed(2)} ${end.y.toFixed(2)}`;
+}
+
+function readThemePalette(el) {
+  if (typeof window === "undefined" || !el) {
+    return {
+      accentPrimary: "#fcee09",
+      accentSecondary: "#ff003c",
+      surface: "rgba(9, 11, 18, 0.86)",
+      textMuted: "#9393ad",
+      textPrimary: "#f6f6fb",
+    };
+  }
+  const styles = window.getComputedStyle(el);
+  return {
+    accentPrimary: styles.getPropertyValue("--accent-primary").trim() || "#fcee09",
+    accentSecondary: styles.getPropertyValue("--accent-secondary").trim() || "#ff003c",
+    surface: styles.getPropertyValue("--bg-base").trim() || "#07070c",
+    textMuted: styles.getPropertyValue("--text-muted").trim() || "#9393ad",
+    textPrimary: styles.getPropertyValue("--text-primary").trim() || "#f6f6fb",
+  };
+}
+
+function headingToCompass(headingRad) {
+  // heading 0 = -Z (north, 000°), positive heading rotates CCW toward -X (west, 270°)
+  const deg = (((-headingRad * 180) / Math.PI) % 360 + 360) % 360;
+  const labels = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
+  const idx = Math.round(deg / 45) % 8;
+  return { deg: Math.round(deg) % 360, label: labels[idx] };
+}
+
+function formatGear(gear) {
+  if (gear === "R" || gear === -1 || gear === "r") return "R";
+  if (gear === "N" || gear === 0 || gear === null || gear === undefined) return "N";
+  const num = Math.round(Number(gear));
+  if (!Number.isFinite(num) || num <= 0) return "N";
+  return String(Math.min(6, num));
+}
+
+function buildTachTicks() {
+  const parts = [];
+  const totalTicks = 24;
+  for (let i = 0; i <= totalTicks; i += 1) {
+    const t = i / totalTicks;
+    const deg = TACH_START_DEG + t * TACH_SWEEP_DEG;
+    const isMajor = i % 4 === 0;
+    const isRed = t >= TACH_REDLINE_START;
+    const outer = polarToCartesian(TACH_CX, TACH_CY, TACH_R + 12, deg);
+    const inner = polarToCartesian(TACH_CX, TACH_CY, TACH_R + (isMajor ? 4 : 8), deg);
+    parts.push(
+      `<line x1="${inner.x.toFixed(1)}" y1="${inner.y.toFixed(1)}" x2="${outer.x.toFixed(1)}" y2="${outer.y.toFixed(1)}" class="drive-hud__tach-tick${isMajor ? " is-major" : ""}${isRed ? " is-red" : ""}" />`
+    );
+  }
+  return parts.join("");
+}
+
+export class DriveHud {
+  constructor({
+    container = null,
+    onExitDrive = null,
+    onSelectMode = null,
+    onToggleAudio = null,
+    onRespawn = null,
+    onTouchControl = null,
+  } = {}) {
+    this.container = container || null;
+    this.onExitDrive = typeof onExitDrive === "function" ? onExitDrive : null;
+    this.onSelectMode = typeof onSelectMode === "function" ? onSelectMode : null;
+    this.onToggleAudio = typeof onToggleAudio === "function" ? onToggleAudio : null;
+    this.onRespawn = typeof onRespawn === "function" ? onRespawn : null;
+    this.onTouchControl = typeof onTouchControl === "function" ? onTouchControl : null;
+
+    this.active = false;
+    this.mode = "voltage";
+    this.audioEnabled = false;
+    this.disposed = false;
+
+    this.root = null;
+    this.ownsRoot = false;
+    this.mountedNodes = [];
+    this.canvas = null;
+    this.ctx = null;
+    this.canvasDpr = 1;
+    this.palette = null;
+    this.reducedMotion = false;
+
+    this.modeButtons = new Map();
+    this.touchButtons = [];
+    this.activeTouchPointers = new Map();
+    this.touchCounts = new Map();
+    this.refs = {};
+
+    // Dirty-check cache to prevent unnecessary DOM writes
+    this.cache = {
+      districtKey: "",
+      weatherLabel: "",
+      speedText: "",
+      gearText: "",
+      rpmDash: -1,
+      rpmRedline: null,
+      boostPct: -1,
+      boosting: null,
+      drifting: null,
+      braking: null,
+      compassText: "",
+      coordsText: "",
+    };
+
+    this._radarPhase = 0;
+    this._lastFrameTime = 0;
+    this._listeners = [];
+
+    this._mediaMotion = null;
+    if (typeof window !== "undefined" && typeof window.matchMedia === "function") {
+      this._mediaMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      this.reducedMotion = this._mediaMotion.matches;
+      const onMotionChange = (ev) => {
+        this.reducedMotion = Boolean(ev.matches);
+      };
+      this._mediaMotion.addEventListener?.("change", onMotionChange);
+      this._listeners.push(() => this._mediaMotion?.removeEventListener?.("change", onMotionChange));
+    }
+
+    if (!this.container) return;
+
+    this._buildDom();
+    this._bindEvents();
+    this._setupCanvas();
+    this.setMode(this.mode);
+    this.setAudioEnabled(this.audioEnabled);
+    this.setActive(false);
+  }
+
+  _buildDom() {
+    const trackPath = describeArc(TACH_CX, TACH_CY, TACH_R, TACH_START_DEG, TACH_START_DEG + TACH_SWEEP_DEG);
+    const redlineStartDeg = TACH_START_DEG + TACH_SWEEP_DEG * TACH_REDLINE_START;
+    const redlinePath = describeArc(TACH_CX, TACH_CY, TACH_R, redlineStartDeg, TACH_START_DEG + TACH_SWEEP_DEG);
+    const ticksMarkup = buildTachTicks();
+
+    const modeBtnsMarkup = MODE_ORDER.map((modeId) => {
+      const m = MODES[modeId];
+      if (!m) return "";
+      return `<button type="button" class="drive-hud__mode-btn" data-drive-mode="${modeId}" aria-pressed="false" title="${m.label} (${m.shortcut})">${m.shortcut}</button>`;
+    }).join("");
+
+    const usesContainerAsRoot = Boolean(this.container.classList?.contains("drive-hud"));
+    let root;
+    if (usesContainerAsRoot) {
+      root = this.container;
+      root.innerHTML = "";
+      this.ownsRoot = false;
+    } else {
+      root = document.createElement("div");
+      root.className = "drive-hud";
+      this.ownsRoot = true;
+    }
+
+    root.setAttribute("role", "region");
+    root.setAttribute("aria-label", "Free Drive HUD Telemetry");
+    root.setAttribute("aria-hidden", "true");
+
+    root.innerHTML = `
+      <div class="drive-hud__cluster drive-hud__tl">
+        <div class="drive-hud__panel drive-hud__district">
+          <div class="drive-hud__eyebrow">
+            <span class="drive-hud__live-dot" aria-hidden="true"></span>
+            <span class="drive-hud__eyebrow-text">SECTOR // FREE DRIVE</span>
+          </div>
+          <div class="drive-hud__district-name" data-ref="districtName">EDEN FALLS</div>
+          <div class="drive-hud__district-sub" data-ref="districtSub">CASCADE BOULEVARD</div>
+        </div>
+        <div class="drive-hud__hints" aria-label="Driving controls">
+          <span><kbd>WASD</kbd> Drive</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>SPACE</kbd> Drift</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>SHIFT</kbd> Boost</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>R</kbd> Respawn</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>1-3/0</kbd> World</span>
+        </div>
+      </div>
+
+      <div class="drive-hud__cluster drive-hud__tr">
+        <div class="drive-hud__weather-pill">
+          <span class="drive-hud__weather-dot" aria-hidden="true"></span>
+          <span class="drive-hud__weather-text" data-ref="weatherLabel">FREE DRIVE // LIGHT RAIN</span>
+        </div>
+        <div class="drive-hud__actions">
+          <div class="drive-hud__mode-group" role="group" aria-label="World mode">
+            ${modeBtnsMarkup}
+          </div>
+          <button type="button" class="drive-hud__btn drive-hud__btn--sfx" data-action="audio" aria-pressed="false" title="Toggle audio synthesis">
+            <svg class="drive-hud__icon" viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M2.5 6.2H5.2L8.6 3.2V12.8L5.2 9.8H2.5V6.2Z" fill="currentColor"></path>
+              <path class="drive-hud__icon-wave" d="M10.8 5.2C11.9 6.1 11.9 9.9 10.8 10.8M12.6 3.4C14.7 5.2 14.7 10.8 12.6 12.6" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round"></path>
+              <path class="drive-hud__icon-mute" d="M10.6 5.6L14.2 10.4M14.2 5.6L10.6 10.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"></path>
+            </svg>
+            <span data-ref="audioLabel">SFX</span>
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--respawn" data-action="respawn" title="Respawn vehicle (R)">
+            RESPAWN <kbd>R</kbd>
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--exit" data-action="exit" title="Exit Free Drive (E)">
+            EXIT DRIVE <kbd>E</kbd>
+          </button>
+        </div>
+      </div>
+
+      <div class="drive-hud__cluster drive-hud__bl">
+        <div class="drive-hud__minimap-wrap">
+          <canvas class="drive-hud__minimap-canvas" width="${MINIMAP_SIZE}" height="${MINIMAP_SIZE}" aria-label="Live radar minimap"></canvas>
+          <div class="drive-hud__minimap-ring" aria-hidden="true"></div>
+          <div class="drive-hud__minimap-meta">
+            <span class="drive-hud__compass" data-ref="compass">N 000°</span>
+            <span class="drive-hud__coords" data-ref="coords">00, 00</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="drive-hud__cluster drive-hud__br">
+        <div class="drive-hud__panel drive-hud__tach" data-ref="tachPanel">
+          <div class="drive-hud__status-row">
+            <span class="drive-hud__status-pill drive-hud__status-pill--drift" data-ref="driftPill">DRIFT</span>
+            <span class="drive-hud__status-pill drive-hud__status-pill--brake" data-ref="brakePill">BRK</span>
+            <span class="drive-hud__status-pill drive-hud__status-pill--boost" data-ref="boostPill">NITRO</span>
+          </div>
+          <div class="drive-hud__gauge">
+            <svg class="drive-hud__gauge-svg" viewBox="0 0 220 176" aria-hidden="true">
+              <defs>
+                <linearGradient id="driveHudRpmGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+                  <stop offset="0%" style="stop-color: var(--accent-primary, #fcee09);"></stop>
+                  <stop offset="76%" style="stop-color: var(--accent-primary, #fcee09);"></stop>
+                  <stop offset="100%" style="stop-color: var(--accent-secondary, #ff003c);"></stop>
+                </linearGradient>
+              </defs>
+              <g class="drive-hud__tach-ticks">${ticksMarkup}</g>
+              <path d="${trackPath}" class="drive-hud__tach-track" fill="none" />
+              <path d="${redlinePath}" class="drive-hud__tach-redline" fill="none" />
+              <path d="${trackPath}" class="drive-hud__tach-arc" data-ref="rpmArc" fill="none" stroke="url(#driveHudRpmGrad)" stroke-dasharray="${TACH_ARC_LENGTH.toFixed(2)}" stroke-dashoffset="${TACH_ARC_LENGTH.toFixed(2)}" />
+            </svg>
+            <div class="drive-hud__readout">
+              <div class="drive-hud__speed" data-ref="speed">000</div>
+              <div class="drive-hud__unit-row">
+                <span class="drive-hud__unit">KM/H</span>
+                <span class="drive-hud__gear" data-ref="gear">1</span>
+              </div>
+            </div>
+          </div>
+          <div class="drive-hud__boost">
+            <span class="drive-hud__boost-label">BOOST</span>
+            <div class="drive-hud__boost-track">
+              <div class="drive-hud__boost-fill" data-ref="boostFill" style="transform: scaleX(1);"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="drive-hud__touch" aria-label="Touch driving controls">
+        <div class="drive-hud__touch-group drive-hud__touch-group--left">
+          <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--steer" data-touch="left" aria-label="Steer left">◀</button>
+          <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--steer" data-touch="right" aria-label="Steer right">▶</button>
+        </div>
+        <div class="drive-hud__touch-group drive-hud__touch-group--right">
+          <div class="drive-hud__touch-subrow">
+            <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--aux" data-touch="drift" aria-label="Drift">DRIFT</button>
+            <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--boost" data-touch="boost" aria-label="Boost">BOOST</button>
+          </div>
+          <div class="drive-hud__touch-subrow">
+            <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--brake" data-touch="brake" aria-label="Brake">BRK</button>
+            <button type="button" class="drive-hud__touch-btn drive-hud__touch-btn--gas" data-touch="throttle" aria-label="Throttle">GAS</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    if (this.ownsRoot) {
+      this.container.appendChild(root);
+      this.mountedNodes = [];
+    } else {
+      this.mountedNodes = Array.from(root.childNodes);
+    }
+    this.root = root;
+    this.canvas = root.querySelector(".drive-hud__minimap-canvas");
+
+    for (const el of root.querySelectorAll("[data-ref]")) {
+      this.refs[el.dataset.ref] = el;
+    }
+
+    for (const btn of root.querySelectorAll("[data-drive-mode]")) {
+      this.modeButtons.set(btn.dataset.driveMode, btn);
+    }
+
+    this.refs.exitBtn = root.querySelector('[data-action="exit"]');
+    this.refs.audioBtn = root.querySelector('[data-action="audio"]');
+    this.refs.respawnBtn = root.querySelector('[data-action="respawn"]');
+    this.touchButtons = Array.from(root.querySelectorAll("[data-touch]"));
+    this.palette = readThemePalette(this.root);
+  }
+
+  _bindEvents() {
+    if (!this.root) return;
+
+    const addListener = (target, type, handler, opts) => {
+      if (!target) return;
+      target.addEventListener(type, handler, opts);
+      this._listeners.push(() => target.removeEventListener(type, handler, opts));
+    };
+
+    if (this.refs.exitBtn) {
+      addListener(this.refs.exitBtn, "click", () => this.onExitDrive?.());
+    }
+    if (this.refs.audioBtn) {
+      addListener(this.refs.audioBtn, "click", () => this.onToggleAudio?.());
+    }
+    if (this.refs.respawnBtn) {
+      addListener(this.refs.respawnBtn, "click", () => this.onRespawn?.());
+    }
+
+    for (const [modeId, btn] of this.modeButtons.entries()) {
+      addListener(btn, "click", () => this.onSelectMode?.(modeId));
+    }
+
+    for (const btn of this.touchButtons) {
+      const control = btn.dataset.touch;
+      if (!TOUCH_CONTROLS.includes(control)) continue;
+
+      addListener(btn, "pointerdown", (ev) => {
+        ev.preventDefault();
+        btn.setPointerCapture?.(ev.pointerId);
+        this._pressTouchPointer(ev.pointerId, control, btn);
+      });
+
+      const release = (ev) => {
+        this._releaseTouchPointer(ev.pointerId);
+      };
+      addListener(btn, "pointerup", release);
+      addListener(btn, "pointercancel", release);
+      addListener(btn, "lostpointercapture", release);
+      addListener(btn, "contextmenu", (ev) => ev.preventDefault());
+    }
+
+    if (typeof window !== "undefined") {
+      addListener(window, "resize", () => this._setupCanvas());
+      addListener(window, "blur", () => this._releaseAllTouch());
+    }
+    if (typeof document !== "undefined") {
+      addListener(document, "visibilitychange", () => {
+        if (document.hidden) this._releaseAllTouch();
+      });
+    }
+  }
+
+  _pressTouchPointer(pointerId, control, btn) {
+    if (this.activeTouchPointers.has(pointerId)) return;
+    this.activeTouchPointers.set(pointerId, { control, btn });
+    btn.classList.add("is-pressed");
+
+    const prevCount = this.touchCounts.get(control) || 0;
+    this.touchCounts.set(control, prevCount + 1);
+    if (prevCount === 0) {
+      this.onTouchControl?.(control, true);
+    }
+  }
+
+  _releaseTouchPointer(pointerId) {
+    const entry = this.activeTouchPointers.get(pointerId);
+    if (!entry) return;
+    this.activeTouchPointers.delete(pointerId);
+    entry.btn.classList.remove("is-pressed");
+
+    const prevCount = this.touchCounts.get(entry.control) || 0;
+    const nextCount = Math.max(0, prevCount - 1);
+    this.touchCounts.set(entry.control, nextCount);
+    if (nextCount === 0) {
+      this.onTouchControl?.(entry.control, false);
+    }
+  }
+
+  _releaseAllTouch() {
+    if (this.activeTouchPointers.size === 0 && this.touchCounts.size === 0) return;
+    for (const btn of this.touchButtons) {
+      btn.classList.remove("is-pressed");
+    }
+    this.activeTouchPointers.clear();
+    for (const [control, count] of this.touchCounts.entries()) {
+      if (count > 0) {
+        this.onTouchControl?.(control, false);
+      }
+    }
+    this.touchCounts.clear();
+  }
+
+  _setupCanvas() {
+    if (!this.canvas) return;
+    const dpr = Math.min(2, Math.max(1, (typeof window !== "undefined" && window.devicePixelRatio) || 1));
+    this.canvasDpr = dpr;
+    this.canvas.width = Math.round(MINIMAP_SIZE * dpr);
+    this.canvas.height = Math.round(MINIMAP_SIZE * dpr);
+    this.canvas.style.width = `${MINIMAP_SIZE}px`;
+    this.canvas.style.height = `${MINIMAP_SIZE}px`;
+    this.ctx = this.canvas.getContext("2d");
+    if (this.ctx) {
+      this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    }
+  }
+
+  setActive(active) {
+    if (this.disposed || !this.root) return;
+    const next = Boolean(active);
+    this.active = next;
+    this.root.classList.toggle("is-active", next);
+    this.root.setAttribute("aria-hidden", next ? "false" : "true");
+    if (next) {
+      this.palette = readThemePalette(this.root);
+      this._lastFrameTime = 0;
+    } else {
+      this._releaseAllTouch();
+    }
+  }
+
+  setMode(modeId) {
+    if (this.disposed || !this.root) return;
+    const nextMode = MODES[modeId] ? modeId : "voltage";
+    this.mode = nextMode;
+    this.root.dataset.mode = nextMode;
+
+    for (const [id, btn] of this.modeButtons.entries()) {
+      const isCurrent = id === nextMode;
+      btn.classList.toggle("is-active", isCurrent);
+      btn.setAttribute("aria-pressed", isCurrent ? "true" : "false");
+    }
+
+    // Re-sample CSS custom properties after theme transition tick
+    this.palette = readThemePalette(this.root);
+  }
+
+  setAudioEnabled(enabled) {
+    if (this.disposed || !this.root) return;
+    const next = Boolean(enabled);
+    this.audioEnabled = next;
+    if (this.refs.audioBtn) {
+      this.refs.audioBtn.classList.toggle("is-enabled", next);
+      this.refs.audioBtn.setAttribute("aria-pressed", next ? "true" : "false");
+    }
+    if (this.refs.audioLabel) {
+      this.refs.audioLabel.textContent = next ? "SFX ON" : "SFX";
+    }
+  }
+
+  update(telemetry) {
+    if (this.disposed || !this.root || !telemetry) return;
+
+    if (typeof telemetry.active === "boolean" && telemetry.active !== this.active) {
+      this.setActive(telemetry.active);
+    }
+    if (!this.active) return;
+
+    if (telemetry.mode && telemetry.mode !== this.mode) {
+      this.setMode(telemetry.mode);
+    }
+
+    // District & sublabel
+    const district = telemetry.district;
+    const dName = district?.name || "EDEN FALLS";
+    const dSub = district?.sublabel || "CASCADE BOULEVARD";
+    const dKey = `${dName}|${dSub}`;
+    if (dKey !== this.cache.districtKey) {
+      this.cache.districtKey = dKey;
+      if (this.refs.districtName) this.refs.districtName.textContent = dName;
+      if (this.refs.districtSub) this.refs.districtSub.textContent = dSub;
+    }
+
+    // Weather label
+    if (telemetry.weatherLabel && telemetry.weatherLabel !== this.cache.weatherLabel) {
+      this.cache.weatherLabel = telemetry.weatherLabel;
+      if (this.refs.weatherLabel) this.refs.weatherLabel.textContent = telemetry.weatherLabel;
+    }
+
+    // Speed readout
+    const speedVal = Math.max(0, Math.round(Number(telemetry.speedKmh) || 0));
+    const speedText = String(Math.min(999, speedVal)).padStart(3, "0");
+    if (speedText !== this.cache.speedText) {
+      this.cache.speedText = speedText;
+      if (this.refs.speed) this.refs.speed.textContent = speedText;
+    }
+
+    // Gear badge
+    const gearText = formatGear(telemetry.gear);
+    if (gearText !== this.cache.gearText) {
+      this.cache.gearText = gearText;
+      if (this.refs.gear) {
+        this.refs.gear.textContent = gearText;
+        this.refs.gear.classList.toggle("is-reverse", gearText === "R");
+      }
+    }
+
+    // Tachometer arc
+    const rpmNorm = clamp01(telemetry.rpmNorm);
+    const rpmDash = Math.round((TACH_ARC_LENGTH * (1 - rpmNorm)) * 10) / 10;
+    if (rpmDash !== this.cache.rpmDash && this.refs.rpmArc) {
+      this.cache.rpmDash = rpmDash;
+      this.refs.rpmArc.style.strokeDashoffset = String(rpmDash);
+    }
+
+    const inRedline = rpmNorm >= TACH_REDLINE_START;
+    if (inRedline !== this.cache.rpmRedline && this.refs.tachPanel) {
+      this.cache.rpmRedline = inRedline;
+      this.refs.tachPanel.classList.toggle("is-redline", inRedline);
+    }
+
+    // Boost bar
+    const boostNorm = clamp01(telemetry.boost);
+    const boostPct = Math.round(boostNorm * 1000) / 1000;
+    if (boostPct !== this.cache.boostPct && this.refs.boostFill) {
+      this.cache.boostPct = boostPct;
+      this.refs.boostFill.style.transform = `scaleX(${boostPct})`;
+    }
+
+    // Status pills
+    const boosting = Boolean(telemetry.boosting);
+    if (boosting !== this.cache.boosting) {
+      this.cache.boosting = boosting;
+      this.refs.tachPanel?.classList.toggle("is-boosting", boosting);
+      this.refs.boostPill?.classList.toggle("is-on", boosting);
+    }
+
+    const drifting = Boolean(telemetry.drifting);
+    if (drifting !== this.cache.drifting) {
+      this.cache.drifting = drifting;
+      this.refs.driftPill?.classList.toggle("is-on", drifting);
+    }
+
+    const braking = Boolean(telemetry.braking);
+    if (braking !== this.cache.braking) {
+      this.cache.braking = braking;
+      this.refs.brakePill?.classList.toggle("is-on", braking);
+    }
+
+    // Compass & coords
+    const px = Number(telemetry.x) || 0;
+    const pz = Number(telemetry.z) || 0;
+    const heading = Number(telemetry.heading) || 0;
+    const compass = headingToCompass(heading);
+    const compassText = `${compass.label} ${String(compass.deg).padStart(3, "0")}°`;
+    if (compassText !== this.cache.compassText) {
+      this.cache.compassText = compassText;
+      if (this.refs.compass) this.refs.compass.textContent = compassText;
+    }
+
+    const coordsText = `${Math.round(px)}, ${Math.round(pz)}`;
+    if (coordsText !== this.cache.coordsText) {
+      this.cache.coordsText = coordsText;
+      if (this.refs.coords) this.refs.coords.textContent = coordsText;
+    }
+
+    this._drawMinimap(telemetry, px, pz, heading);
+  }
+
+  _drawMinimap(telemetry, px, pz, heading) {
+    const ctx = this.ctx;
+    if (!ctx) return;
+
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const dt = this._lastFrameTime ? Math.min(0.05, (now - this._lastFrameTime) / 1000) : 0.016;
+    this._lastFrameTime = now;
+    if (!this.reducedMotion) {
+      this._radarPhase = (this._radarPhase + dt * 1.15) % (Math.PI * 2);
+    }
+
+    const palette = this.palette || readThemePalette(this.root);
+    const accent = palette.accentPrimary;
+    const accent2 = palette.accentSecondary;
+
+    const r = MINIMAP_HALF - 3;
+    const cityHalf = Number(telemetry.cityHalfSize) || 144;
+    const roads = telemetry.roads || DEFAULT_ROADS;
+    const verticalXs = Array.isArray(roads.verticalXs) ? roads.verticalXs : DEFAULT_ROADS.verticalXs;
+    const horizontalZs = Array.isArray(roads.horizontalZs) ? roads.horizontalZs : DEFAULT_ROADS.horizontalZs;
+
+    // Heading-up rotation helper: heading 0 = -Z north points UP (-Y on canvas)
+    const cosH = Math.cos(heading);
+    const sinH = Math.sin(heading);
+    const worldToMap = (wx, wz) => {
+      const dx = wx - px;
+      const dz = wz - pz;
+      const localRight = dx * cosH - dz * sinH;
+      const localFwd = -dx * sinH - dz * cosH;
+      return {
+        x: MINIMAP_HALF + localRight * MINIMAP_SCALE,
+        y: MINIMAP_HALF - localFwd * MINIMAP_SCALE,
+      };
+    };
+
+    ctx.clearRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(MINIMAP_HALF, MINIMAP_HALF, r, 0, Math.PI * 2);
+    ctx.clip();
+
+    // Base radar fill
+    const bgGrad = ctx.createRadialGradient(MINIMAP_HALF, MINIMAP_HALF, 8, MINIMAP_HALF, MINIMAP_HALF, r);
+    bgGrad.addColorStop(0, "rgba(12, 16, 26, 0.9)");
+    bgGrad.addColorStop(1, "rgba(4, 6, 12, 0.96)");
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
+
+    // Subtle radar sweep cone (center-anchored, heading-up)
+    if (!this.reducedMotion) {
+      ctx.save();
+      ctx.translate(MINIMAP_HALF, MINIMAP_HALF);
+      ctx.rotate(this._radarPhase);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.arc(0, 0, r, -0.52, 0);
+      ctx.closePath();
+      const sweepGrad = ctx.createRadialGradient(0, 0, 6, 0, 0, r);
+      sweepGrad.addColorStop(0, "rgba(255, 255, 255, 0)");
+      sweepGrad.addColorStop(1, "rgba(255, 255, 255, 0.08)");
+      ctx.fillStyle = sweepGrad;
+      ctx.fill();
+      ctx.restore();
+    }
+
+    // World-space rotated layer for city grid, roads, waterfall, landmarks, traffic
+    ctx.save();
+    ctx.translate(MINIMAP_HALF, MINIMAP_HALF);
+    ctx.scale(MINIMAP_SCALE, MINIMAP_SCALE);
+    ctx.rotate(heading);
+    ctx.translate(-px, -pz);
+
+    // City perimeter fill
+    ctx.fillStyle = "rgba(255, 255, 255, 0.03)";
+    ctx.fillRect(-cityHalf, -cityHalf, cityHalf * 2, cityHalf * 2);
+
+    // Subtle block grid outline
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 1.2 / MINIMAP_SCALE;
+    ctx.strokeRect(-cityHalf, -cityHalf, cityHalf * 2, cityHalf * 2);
+
+    // Horizontal cross-streets
+    ctx.fillStyle = "rgba(185, 204, 226, 0.22)";
+    for (const rz of horizontalZs) {
+      ctx.fillRect(-cityHalf, rz - 8, cityHalf * 2, 16);
+    }
+
+    // Vertical streets (X = 0 is the 22m wide main boulevard)
+    for (const rx of verticalXs) {
+      const isMain = Math.abs(rx) < 0.5;
+      const halfW = isMain ? 11 : 7;
+      ctx.fillStyle = isMain ? "rgba(220, 236, 255, 0.34)" : "rgba(185, 204, 226, 0.22)";
+      ctx.fillRect(rx - halfW, -cityHalf, halfW * 2, cityHalf * 2);
+
+      if (isMain) {
+        ctx.save();
+        ctx.strokeStyle = accent;
+        ctx.globalAlpha = 0.55;
+        ctx.lineWidth = 1.35 / MINIMAP_SCALE;
+        ctx.setLineDash([7, 7]);
+        ctx.beginPath();
+        ctx.moveTo(rx, -cityHalf);
+        ctx.lineTo(rx, cityHalf);
+        ctx.stroke();
+        ctx.restore();
+      }
+    }
+
+    // Eden Falls glowing turquoise waterfall zone
+    const wf = telemetry.waterfallZone;
+    if (wf && Number.isFinite(wf.x) && Number.isFinite(wf.z)) {
+      const wfR = Math.max(8, Number(wf.radius) || 20);
+      const wfGrad = ctx.createRadialGradient(wf.x, wf.z, 2, wf.x, wf.z, wfR);
+      wfGrad.addColorStop(0, "rgba(0, 240, 255, 0.62)");
+      wfGrad.addColorStop(0.55, "rgba(0, 210, 235, 0.28)");
+      wfGrad.addColorStop(1, "rgba(0, 210, 235, 0)");
+      ctx.fillStyle = wfGrad;
+      ctx.beginPath();
+      ctx.arc(wf.x, wf.z, wfR, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "rgba(0, 240, 255, 0.72)";
+      ctx.lineWidth = 1.4 / MINIMAP_SCALE;
+      ctx.beginPath();
+      ctx.arc(wf.x, wf.z, wfR * 0.55, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    ctx.restore();
+
+    // Concentric range rings (screen space)
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+    ctx.lineWidth = 1;
+    for (const frac of [0.38, 0.7]) {
+      ctx.beginPath();
+      ctx.arc(MINIMAP_HALF, MINIMAP_HALF, r * frac, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // AI traffic live amber/red dots
+    if (Array.isArray(telemetry.traffic)) {
+      for (const car of telemetry.traffic) {
+        if (!car || !Number.isFinite(car.x) || !Number.isFinite(car.z)) continue;
+        const p = worldToMap(car.x, car.z);
+        const dx = p.x - MINIMAP_HALF;
+        const dy = p.y - MINIMAP_HALF;
+        if (dx * dx + dy * dy > (r - 2) * (r - 2)) continue;
+        ctx.fillStyle = "rgba(255, 118, 48, 0.92)";
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, 2.35, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(255, 224, 178, 0.65)";
+        ctx.lineWidth = 0.75;
+        ctx.stroke();
+      }
+    }
+
+    // Project billboard landmark diamonds (clamped cleanly to radar rim when off-range)
+    if (Array.isArray(telemetry.landmarks)) {
+      for (const lm of telemetry.landmarks) {
+        if (!lm || !Number.isFinite(lm.x) || !Number.isFinite(lm.z)) continue;
+        const p = worldToMap(lm.x, lm.z);
+        let mx = p.x;
+        let my = p.y;
+        const dx = mx - MINIMAP_HALF;
+        const dy = my - MINIMAP_HALF;
+        const dist = Math.hypot(dx, dy);
+        const maxDist = r - 9;
+        const clamped = dist > maxDist;
+        if (clamped && dist > 0.001) {
+          mx = MINIMAP_HALF + (dx / dist) * maxDist;
+          my = MINIMAP_HALF + (dy / dist) * maxDist;
+        }
+        const color = lm.color || accent;
+        const size = clamped ? 3.8 : 4.8;
+        ctx.save();
+        ctx.translate(mx, my);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillStyle = color;
+        ctx.globalAlpha = clamped ? 0.65 : 0.96;
+        ctx.shadowColor = color;
+        ctx.shadowBlur = clamped ? 4 : 8;
+        ctx.fillRect(-size / 2, -size / 2, size, size);
+        ctx.shadowBlur = 0;
+        ctx.strokeStyle = "rgba(8, 10, 18, 0.9)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(-size / 2, -size / 2, size, size);
+        ctx.restore();
+      }
+    }
+
+    // Center player chevron (always pointing up)
+    ctx.save();
+    ctx.translate(MINIMAP_HALF, MINIMAP_HALF);
+    ctx.shadowColor = accent;
+    ctx.shadowBlur = 10;
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.moveTo(0, -8.5);
+    ctx.lineTo(6.2, 6.2);
+    ctx.lineTo(0, 3.1);
+    ctx.lineTo(-6.2, 6.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 1.4;
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.restore();
+
+    // Crisp outer rim + rotating North tick
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.18)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(MINIMAP_HALF, MINIMAP_HALF, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Accent upper forward arc indicator
+    ctx.strokeStyle = accent;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(MINIMAP_HALF, MINIMAP_HALF, r, -Math.PI / 2 - 0.36, -Math.PI / 2 + 0.36);
+    ctx.stroke();
+
+    // North marker pinned on bezel rim
+    const northAngle = -Math.PI / 2 + heading;
+    const nx = MINIMAP_HALF + Math.cos(northAngle) * (r - 1);
+    const ny = MINIMAP_HALF + Math.sin(northAngle) * (r - 1);
+    ctx.save();
+    ctx.fillStyle = accent2;
+    ctx.beginPath();
+    ctx.arc(nx, ny, 7.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#ffffff";
+    ctx.font = '700 8px "JetBrains Mono", monospace';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("N", nx, ny + 0.4);
+    ctx.restore();
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    this._releaseAllTouch();
+    for (const off of this._listeners) {
+      try {
+        off();
+      } catch {
+        // Ignore teardown errors
+      }
+    }
+    this._listeners = [];
+    if (this.root) {
+      if (this.ownsRoot && this.root.parentNode) {
+        this.root.parentNode.removeChild(this.root);
+      } else {
+        for (const node of this.mountedNodes) {
+          if (node.parentNode === this.root) {
+            this.root.removeChild(node);
+          }
+        }
+        this.root.classList.remove("is-active");
+        this.root.setAttribute("aria-hidden", "true");
+        delete this.root.dataset.mode;
+      }
+    }
+    this.mountedNodes = [];
+    this.root = null;
+    this.canvas = null;
+    this.ctx = null;
+    this.modeButtons.clear();
+    this.touchButtons = [];
+    this.refs = {};
+  }
+}

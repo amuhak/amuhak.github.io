@@ -147,7 +147,11 @@ export class ThemeController {
 
     this._syncButtons();
     const totalMs = TX_TIMING.outMs + TX_TIMING.inMs;
-    this.renderer.transitionTo(nextMode, totalMs);
+    if (typeof this.renderer?.startTransition === "function") {
+      this.renderer.startTransition(fromMode, nextMode, 780);
+    } else if (typeof this.renderer?.transitionTo === "function") {
+      this.renderer.transitionTo(nextMode, totalMs);
+    }
 
     this.transitions.run(fromMode, nextMode, {
       onSwap: () => {
@@ -200,7 +204,8 @@ export class ThemeController {
       return;
     }
 
-    if (!document.hidden && !this.autoPausedByHover) {
+    const driving = this.root.dataset.drive === "true";
+    if (!document.hidden && !this.autoPausedByHover && !driving) {
       if (this.autoLastTick === 0) {
         this.autoLastTick = ts;
       }

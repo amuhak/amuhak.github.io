@@ -1,0 +1,831 @@
+/* ==========================================================================
+   Free Drive HUD — SHUTO / EDENFALL Telemetry Overlay
+   Uses existing theme tokens from tokens.css & themes.css (blur capped <= 5px)
+   ========================================================================== */
+
+.drive-hud {
+  --drive-panel-bg: color-mix(in srgb, var(--bg-surface, rgba(11, 11, 18, 0.78)) 92%, rgba(0, 0, 0, 0.45));
+  --drive-blur: var(--surface-blur, 4px);
+  --drive-shadow: 0 10px 28px rgba(0, 0, 0, 0.56);
+
+  position: fixed;
+  inset: 0;
+  z-index: 42;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transform: scale(1.02);
+  transition:
+    opacity 0.28s ease,
+    transform 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0.28s ease;
+  font-family: var(--font-mono);
+  color: var(--text-primary, #f6f6fb);
+  user-select: none;
+}
+
+:root[data-drive="true"] .drive-hud,
+.drive-hud.is-active {
+  opacity: 1;
+  visibility: visible;
+  transform: scale(1);
+}
+
+.drive-hud__cluster {
+  position: fixed;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  z-index: 1;
+}
+
+.drive-hud__tl {
+  top: clamp(0.85rem, 2.2vh, 1.4rem);
+  left: clamp(0.85rem, 2.2vw, 1.5rem);
+  align-items: flex-start;
+}
+
+.drive-hud__tr {
+  top: clamp(0.85rem, 2.2vh, 1.4rem);
+  right: clamp(0.85rem, 2.2vw, 1.5rem);
+  align-items: flex-end;
+}
+
+.drive-hud__bl {
+  bottom: clamp(0.85rem, 2.2vh, 1.4rem);
+  left: clamp(0.85rem, 2.2vw, 1.5rem);
+  align-items: flex-start;
+}
+
+.drive-hud__br {
+  bottom: clamp(0.85rem, 2.2vh, 1.4rem);
+  right: clamp(0.85rem, 2.2vw, 1.5rem);
+  align-items: flex-end;
+}
+
+/* Shared translucent panel shell (max 5px blur) */
+.drive-hud__panel {
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  border-radius: var(--radius-sm, 0px);
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  box-shadow: var(--drive-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  clip-path: var(--btn-clip, none);
+}
+
+/* Cap blur strictly at 5px across themes */
+:root[data-theme="voltage"] .drive-hud {
+  --drive-blur: 4px;
+}
+:root[data-theme="nocturne"] .drive-hud {
+  --drive-blur: 5px;
+}
+:root[data-theme="phosphor"] .drive-hud {
+  --drive-blur: 3px;
+}
+:root[data-theme="legacy"] .drive-hud {
+  --drive-blur: 5px;
+}
+
+/* ==========================================================================
+   Top-Left: District Nameplate & Keybind Hints
+   ========================================================================== */
+.drive-hud__district {
+  padding: 0.65rem 1rem 0.72rem;
+  min-width: 220px;
+  border-left: 3px solid var(--accent-primary, #fcee09);
+  box-shadow: var(--drive-shadow), -2px 0 16px var(--glow-primary, rgba(252, 238, 9, 0.2));
+}
+
+.drive-hud__eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--accent-primary, #fcee09);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+}
+
+.drive-hud__live-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-secondary, #ff003c);
+  box-shadow: 0 0 8px var(--accent-secondary, #ff003c);
+  animation: driveHudPulse 1.8s ease-in-out infinite;
+}
+
+.drive-hud__district-name {
+  margin-top: 0.18rem;
+  font-family: var(--font-display);
+  font-size: clamp(1.15rem, 1.8vw, 1.48rem);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  line-height: 1.08;
+  color: var(--text-primary, #f6f6fb);
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+}
+
+.drive-hud__district-sub {
+  margin-top: 0.16rem;
+  font-size: 0.68rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #d0d0e0);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+}
+
+.drive-hud__hints {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.34rem 0.68rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-secondary, #d0d0e0);
+  background: rgba(6, 8, 14, 0.68);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: var(--radius-sm, 0px);
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.9);
+}
+
+.drive-hud__hints kbd,
+.drive-hud__btn kbd {
+  display: inline-block;
+  padding: 0.05rem 0.3rem;
+  font-family: var(--font-mono);
+  font-size: 0.6rem;
+  font-weight: 600;
+  color: var(--accent-primary, #fcee09);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 2px;
+  line-height: 1.25;
+}
+
+.drive-hud__sep {
+  opacity: 0.45;
+}
+
+/* ==========================================================================
+   Top-Right: Weather Pill, Mode Switcher, SFX, Respawn & Exit
+   ========================================================================== */
+.drive-hud__weather-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  padding: 0.34rem 0.78rem;
+  font-size: 0.65rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-primary, #f6f6fb);
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  border-radius: var(--radius-sm, 0px);
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  box-shadow: var(--drive-shadow);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.9);
+}
+
+.drive-hud__weather-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent-primary, #fcee09);
+  box-shadow: 0 0 8px var(--glow-primary, rgba(252, 238, 9, 0.35));
+}
+
+.drive-hud__actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  gap: 0.42rem;
+  pointer-events: auto;
+}
+
+.drive-hud__mode-group {
+  display: inline-flex;
+  align-items: center;
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  border-radius: var(--radius-sm, 0px);
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  padding: 2px;
+  gap: 2px;
+  box-shadow: var(--drive-shadow);
+}
+
+.drive-hud__mode-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary, #d0d0e0);
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  font-weight: 600;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 0.45rem;
+  border-radius: calc(var(--radius-sm, 0px) * 0.75);
+  cursor: pointer;
+  transition: background-color 0.16s ease, color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.drive-hud__mode-btn:hover {
+  color: var(--text-primary, #ffffff);
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.drive-hud__mode-btn.is-active {
+  background: var(--accent-primary, #fcee09);
+  color: var(--accent-contrast, #08080c);
+  box-shadow: 0 0 12px var(--glow-primary, rgba(252, 238, 9, 0.32));
+}
+
+.drive-hud__btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  height: 34px;
+  padding: 0 0.76rem;
+  font-family: var(--font-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-primary, #f6f6fb);
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  border-radius: var(--radius-sm, 0px);
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  clip-path: var(--btn-clip, none);
+  box-shadow: var(--drive-shadow);
+  cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease, box-shadow 0.16s ease;
+}
+
+.drive-hud__btn:hover {
+  background: var(--bg-surface-hover, rgba(18, 18, 28, 0.9));
+  border-color: var(--border-accent, #fcee09);
+}
+
+.drive-hud__btn:active {
+  transform: scale(0.97);
+}
+
+.drive-hud__btn:focus-visible,
+.drive-hud__mode-btn:focus-visible,
+.drive-hud__touch-btn:focus-visible {
+  outline: 2px solid var(--accent-primary, #fcee09);
+  outline-offset: 2px;
+}
+
+.drive-hud__icon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+}
+
+.drive-hud__btn--sfx .drive-hud__icon-wave {
+  display: none;
+}
+
+.drive-hud__btn--sfx.is-enabled {
+  border-color: var(--accent-primary, #fcee09);
+  color: var(--accent-primary, #fcee09);
+  box-shadow: var(--drive-shadow), 0 0 12px var(--glow-primary, rgba(252, 238, 9, 0.22));
+}
+
+.drive-hud__btn--sfx.is-enabled .drive-hud__icon-wave {
+  display: block;
+}
+
+.drive-hud__btn--sfx.is-enabled .drive-hud__icon-mute {
+  display: none;
+}
+
+.drive-hud__btn--exit {
+  background: var(--accent-primary, #fcee09);
+  border-color: var(--accent-primary, #fcee09);
+  color: var(--accent-contrast, #08080c);
+  font-weight: 700;
+  box-shadow: var(--drive-shadow), 0 0 18px var(--glow-primary, rgba(252, 238, 9, 0.34));
+}
+
+.drive-hud__btn--exit kbd {
+  color: var(--accent-contrast, #08080c);
+  background: rgba(0, 0, 0, 0.16);
+  border-color: rgba(0, 0, 0, 0.25);
+}
+
+.drive-hud__btn--exit:hover {
+  background: #ffffff;
+  border-color: #ffffff;
+  color: #08080c;
+  box-shadow: var(--drive-shadow), 0 0 22px var(--glow-primary, rgba(252, 238, 9, 0.48));
+}
+
+/* ==========================================================================
+   Bottom-Left: Circular Rotating Radar Minimap
+   ========================================================================== */
+.drive-hud__minimap-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 5px;
+  border-radius: 50%;
+  background: rgba(4, 6, 12, 0.72);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  box-shadow:
+    var(--drive-shadow),
+    0 0 22px rgba(0, 0, 0, 0.6),
+    inset 0 0 18px rgba(0, 0, 0, 0.75);
+}
+
+.drive-hud__minimap-canvas {
+  display: block;
+  width: 184px;
+  height: 184px;
+  border-radius: 50%;
+}
+
+.drive-hud__minimap-ring {
+  position: absolute;
+  inset: 2px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  pointer-events: none;
+}
+
+.drive-hud__minimap-meta {
+  position: absolute;
+  bottom: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.48rem;
+  padding: 0.16rem 0.56rem;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  border-radius: var(--radius-sm, 0px);
+  box-shadow: var(--drive-shadow);
+}
+
+.drive-hud__compass {
+  color: var(--accent-primary, #fcee09);
+  font-weight: 700;
+}
+
+.drive-hud__coords {
+  color: var(--text-muted, #9393ad);
+}
+
+/* ==========================================================================
+   Bottom-Right: Radial Tachometer, Speedometer, Gear & Boost Bar
+   ========================================================================== */
+.drive-hud__tach {
+  width: 236px;
+  padding: 0.58rem 0.78rem 0.72rem;
+  border-right: 3px solid var(--accent-primary, #fcee09);
+  transition: border-color 0.18s ease, box-shadow 0.18s ease;
+}
+
+.drive-hud__tach.is-redline {
+  border-right-color: var(--accent-secondary, #ff003c);
+  box-shadow: var(--drive-shadow), 0 0 24px var(--glow-secondary, rgba(255, 0, 60, 0.34));
+}
+
+.drive-hud__tach.is-boosting {
+  box-shadow: var(--drive-shadow), 0 0 28px var(--glow-primary, rgba(252, 238, 9, 0.42));
+}
+
+.drive-hud__status-row {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  margin-bottom: -0.2rem;
+}
+
+.drive-hud__status-pill {
+  padding: 0.1rem 0.4rem;
+  font-size: 0.56rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 2px;
+  color: rgba(255, 255, 255, 0.28);
+  background: rgba(0, 0, 0, 0.28);
+  transition: color 0.12s ease, border-color 0.12s ease, background-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.drive-hud__status-pill--drift.is-on {
+  color: #08080c;
+  background: #ffb800;
+  border-color: #ffb800;
+  box-shadow: 0 0 12px rgba(255, 184, 0, 0.55);
+}
+
+.drive-hud__status-pill--brake.is-on {
+  color: #ffffff;
+  background: var(--accent-secondary, #ff003c);
+  border-color: var(--accent-secondary, #ff003c);
+  box-shadow: 0 0 12px var(--glow-secondary, rgba(255, 0, 60, 0.55));
+}
+
+.drive-hud__status-pill--boost.is-on {
+  color: var(--accent-contrast, #08080c);
+  background: var(--accent-primary, #fcee09);
+  border-color: var(--accent-primary, #fcee09);
+  box-shadow: 0 0 14px var(--glow-primary, rgba(252, 238, 9, 0.6));
+  animation: driveHudPulse 0.48s ease-in-out infinite alternate;
+}
+
+.drive-hud__gauge {
+  position: relative;
+  width: 210px;
+  height: 158px;
+  margin: 0 auto;
+}
+
+.drive-hud__gauge-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  overflow: visible;
+}
+
+.drive-hud__tach-track {
+  stroke: rgba(255, 255, 255, 0.14);
+  stroke-width: 10;
+  stroke-linecap: butt;
+}
+
+.drive-hud__tach-redline {
+  stroke: var(--accent-secondary, #ff003c);
+  stroke-opacity: 0.48;
+  stroke-width: 10;
+  stroke-linecap: butt;
+}
+
+.drive-hud__tach-arc {
+  stroke-width: 10;
+  stroke-linecap: butt;
+  filter: drop-shadow(0 0 6px var(--glow-primary, rgba(252, 238, 9, 0.45)));
+  transition: stroke-dashoffset 0.06s linear;
+}
+
+.drive-hud__tach-tick {
+  stroke: rgba(255, 255, 255, 0.28);
+  stroke-width: 1.2;
+}
+
+.drive-hud__tach-tick.is-major {
+  stroke: rgba(255, 255, 255, 0.68);
+  stroke-width: 1.8;
+}
+
+.drive-hud__tach-tick.is-red {
+  stroke: var(--accent-secondary, #ff003c);
+}
+
+.drive-hud__readout {
+  position: absolute;
+  left: 50%;
+  top: 56%;
+  transform: translate(-50%, -44%);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+}
+
+.drive-hud__speed {
+  font-family: var(--font-display);
+  font-size: 2.7rem;
+  font-weight: 700;
+  line-height: 0.92;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary, #f6f6fb);
+  text-shadow: 0 2px 14px rgba(0, 0, 0, 0.95), 0 0 18px var(--glow-primary, rgba(252, 238, 9, 0.22));
+}
+
+.drive-hud__unit-row {
+  margin-top: 0.34rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.46rem;
+}
+
+.drive-hud__unit {
+  font-size: 0.64rem;
+  letter-spacing: 0.16em;
+  color: var(--text-muted, #9393ad);
+}
+
+.drive-hud__gear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 22px;
+  padding: 0 0.35rem;
+  font-family: var(--font-display);
+  font-size: 0.88rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent-contrast, #08080c);
+  background: var(--accent-primary, #fcee09);
+  border-radius: 2px;
+  box-shadow: 0 0 10px var(--glow-primary, rgba(252, 238, 9, 0.35));
+}
+
+.drive-hud__gear.is-reverse {
+  background: var(--accent-secondary, #ff003c);
+  color: #ffffff;
+  box-shadow: 0 0 12px var(--glow-secondary, rgba(255, 0, 60, 0.48));
+}
+
+.drive-hud__boost {
+  display: flex;
+  align-items: center;
+  gap: 0.52rem;
+  margin-top: 0.1rem;
+}
+
+.drive-hud__boost-label {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  color: var(--text-secondary, #d0d0e0);
+}
+
+.drive-hud__boost-track {
+  flex: 1;
+  height: 7px;
+  background: rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 2px;
+  overflow: hidden;
+}
+
+.drive-hud__boost-fill {
+  width: 100%;
+  height: 100%;
+  transform-origin: left center;
+  background: linear-gradient(90deg, var(--accent-secondary, #ff003c), var(--accent-primary, #fcee09));
+  box-shadow: 0 0 12px var(--glow-primary, rgba(252, 238, 9, 0.45));
+  transition: transform 0.08s linear;
+}
+
+.drive-hud__tach.is-boosting .drive-hud__boost-fill {
+  animation: driveHudBoostFlash 0.34s ease-in-out infinite alternate;
+}
+
+/* ==========================================================================
+   Mobile Touch Controls (hidden on fine-pointer desktop >= 768px)
+   ========================================================================== */
+.drive-hud__touch {
+  display: none;
+  position: fixed;
+  inset-inline: 0.85rem;
+  bottom: 0.85rem;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 0.75rem;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.drive-hud__touch-group {
+  display: flex;
+  gap: 0.5rem;
+  pointer-events: auto;
+}
+
+.drive-hud__touch-group--right {
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.drive-hud__touch-subrow {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.drive-hud__touch-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 58px;
+  height: 54px;
+  padding: 0 0.7rem;
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: var(--text-primary, #f6f6fb);
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.38));
+  border-radius: 10px;
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  box-shadow: var(--drive-shadow);
+  touch-action: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.drive-hud__touch-btn--steer {
+  width: 62px;
+  height: 62px;
+  font-size: 1.15rem;
+}
+
+.drive-hud__touch-btn--gas {
+  min-width: 68px;
+  height: 62px;
+  border-color: var(--accent-primary, #fcee09);
+  color: var(--accent-primary, #fcee09);
+}
+
+.drive-hud__touch-btn--brake {
+  min-width: 58px;
+  height: 62px;
+  border-color: var(--accent-secondary, #ff003c);
+  color: var(--accent-secondary, #ff003c);
+}
+
+.drive-hud__touch-btn--aux,
+.drive-hud__touch-btn--boost {
+  height: 44px;
+  min-width: 60px;
+  font-size: 0.64rem;
+}
+
+.drive-hud__touch-btn.is-pressed {
+  background: var(--accent-primary, #fcee09);
+  border-color: var(--accent-primary, #fcee09);
+  color: var(--accent-contrast, #08080c);
+  transform: scale(0.95);
+}
+
+.drive-hud__touch-btn--brake.is-pressed {
+  background: var(--accent-secondary, #ff003c);
+  border-color: var(--accent-secondary, #ff003c);
+  color: #ffffff;
+}
+
+/* Theme subtle accents */
+:root[data-theme="nocturne"] .drive-hud__minimap-wrap {
+  box-shadow: var(--drive-shadow), 0 0 22px rgba(0, 240, 255, 0.16), inset 0 0 18px rgba(0, 0, 0, 0.78);
+}
+
+:root[data-theme="phosphor"] .drive-hud__district,
+:root[data-theme="phosphor"] .drive-hud__tach {
+  box-shadow: var(--drive-shadow), inset 0 0 22px rgba(0, 255, 156, 0.08);
+}
+
+:root[data-theme="legacy"] .drive-hud__district {
+  border-left-color: #38bdf8;
+}
+
+/* Show touch controls on coarse-pointer or narrow screens while driving */
+@media (pointer: coarse), (max-width: 767px) {
+  :root[data-drive="true"] .drive-hud__touch,
+  .drive-hud.is-active .drive-hud__touch {
+    display: flex;
+  }
+}
+
+@media (max-width: 767px) {
+  .drive-hud__hints {
+    display: none;
+  }
+
+  .drive-hud__district {
+    min-width: 0;
+    padding: 0.45rem 0.7rem;
+  }
+
+  .drive-hud__district-name {
+    font-size: 0.96rem;
+  }
+
+  .drive-hud__weather-pill {
+    font-size: 0.56rem;
+    padding: 0.24rem 0.52rem;
+  }
+
+  .drive-hud__btn {
+    height: 30px;
+    padding: 0 0.52rem;
+    font-size: 0.6rem;
+  }
+
+  .drive-hud__btn--respawn {
+    display: none;
+  }
+
+  .drive-hud__mode-btn {
+    min-width: 24px;
+    height: 24px;
+    padding: 0 0.3rem;
+    font-size: 0.62rem;
+  }
+
+  .drive-hud__bl {
+    bottom: 9.2rem;
+  }
+
+  .drive-hud__minimap-wrap {
+    padding: 3px;
+  }
+
+  .drive-hud__minimap-canvas {
+    width: 118px !important;
+    height: 118px !important;
+  }
+
+  .drive-hud__br {
+    bottom: 9.2rem;
+  }
+
+  .drive-hud__tach {
+    width: 162px;
+    padding: 0.4rem 0.5rem 0.5rem;
+  }
+
+  .drive-hud__gauge {
+    width: 140px;
+    height: 106px;
+  }
+
+  .drive-hud__speed {
+    font-size: 1.9rem;
+  }
+
+  .drive-hud__gear {
+    min-width: 20px;
+    height: 18px;
+    font-size: 0.74rem;
+  }
+}
+
+/* Animations */
+@keyframes driveHudPulse {
+  from {
+    opacity: 0.72;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes driveHudBoostFlash {
+  from {
+    filter: brightness(1);
+  }
+  to {
+    filter: brightness(1.38);
+  }
+}
+
+/* Reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .drive-hud,
+  .drive-hud__tach,
+  .drive-hud__tach-arc,
+  .drive-hud__boost-fill,
+  .drive-hud__btn,
+  .drive-hud__mode-btn,
+  .drive-hud__status-pill {
+    transition: none !important;
+  }
+
+  .drive-hud__live-dot,
+  .drive-hud__status-pill--boost.is-on,
+  .drive-hud__tach.is-boosting .drive-hud__boost-fill {
+    animation: none !important;
+  }
+}

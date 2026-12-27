@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="voltage" data-backend="pending" data-zen="false">
+<html lang="en" data-theme="voltage" data-backend="pending" data-zen="false" data-drive="false">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -102,7 +102,7 @@
                 class="mode-btn is-active"
                 data-theme-btn="voltage"
                 aria-pressed="true"
-                title="Night City Megastructure (key 1)"
+                title="Night City 3D Megastructure (key 1)"
               >
                 <span class="mode-code">01</span>
                 <span class="mode-label">NIGHT_CITY</span>
@@ -113,7 +113,7 @@
                 class="mode-btn"
                 data-theme-btn="nocturne"
                 aria-pressed="false"
-                title="Neo Tokyo Rain Glass (key 2)"
+                title="Neo Tokyo Rain-Lit Boulevard (key 2)"
               >
                 <span class="mode-code">02</span>
                 <span class="mode-label">NEO_TOKYO</span>
@@ -124,7 +124,7 @@
                 class="mode-btn"
                 data-theme-btn="phosphor"
                 aria-pressed="false"
-                title="Ghost Terminal 3D Dive (key 3)"
+                title="Ghost Terminal Cyberspace Grid (key 3)"
               >
                 <span class="mode-code">03</span>
                 <span class="mode-label">GHOST_TERM</span>
@@ -135,7 +135,7 @@
                 class="mode-btn"
                 data-theme-btn="legacy"
                 aria-pressed="false"
-                title="Original 2024 Plasma Silk (key 0)"
+                title="Original 2024 Plasma Silk Sky (key 0)"
               >
                 <span class="mode-code">00</span>
                 <span class="mode-label">OG_2024</span>
@@ -155,6 +155,17 @@
             <div class="utility-actions" role="group" aria-label="Experience controls">
               <button
                 type="button"
+                class="util-btn drive-btn"
+                data-drive-toggle
+                aria-pressed="false"
+                title="Drive the 3D cyber-coupe through the city (key E)"
+              >
+                <span class="drive-btn-dot" aria-hidden="true"></span>
+                <span class="drive-btn-label">FREE DRIVE</span>
+                <kbd>E</kbd>
+              </button>
+              <button
+                type="button"
                 class="util-btn"
                 data-audio-toggle
                 aria-pressed="false"
@@ -167,7 +178,7 @@
                 class="util-btn"
                 data-zen-toggle
                 aria-pressed="false"
-                title="Free-look full-screen shader mode (key H)"
+                title="Free-look full-screen 3D city mode (key H)"
               >
                 ZEN
               </button>
@@ -184,7 +195,7 @@
         </div>
       </header>
 
-      <main>
+      <main class="site-main">
         <section id="home" class="section hero">
           <div class="container">
             <div class="telemetry-bar" aria-label="Status">
@@ -193,7 +204,7 @@
               </span>
               <span class="telemetry-item telemetry-lock">
                 <span class="status-dot" aria-hidden="true"></span>
-                <span data-hud-pipeline>WEBGL2 // LIVE</span>
+                <span data-hud-pipeline>THREE.JS // LIVE</span>
               </span>
               <span class="telemetry-item telemetry-clock" data-hud-clock>00:00:00</span>
             </div>
@@ -204,6 +215,17 @@
 
               <div class="hero-actions">
                 <a href="#projects" class="btn btn-primary">View Projects</a>
+                <button
+                  type="button"
+                  class="btn btn-drive"
+                  data-drive-toggle
+                  aria-pressed="false"
+                  title="Drive the 3D cyber-coupe through the city (key E)"
+                >
+                  <span class="drive-btn-dot" aria-hidden="true"></span>
+                  <span>Free Drive</span>
+                  <kbd class="btn-kbd">E</kbd>
+                </button>
                 <a href="#about" class="btn btn-secondary">About Me</a>
                 <button type="button" class="btn btn-ghost" data-zen-toggle aria-pressed="false">
                   Explore World
@@ -239,15 +261,15 @@
               </div>
             </div>
 
-            <!-- Tactile Signal Deck for instant world hopping -->
-            <div class="signal-deck" role="group" aria-label="Shader worlds">
+            <!-- Tactile Signal Deck for instant 3D district hopping -->
+            <div class="signal-deck" role="group" aria-label="3D city districts">
               <button type="button" class="deck-card is-active" data-theme-btn="voltage" aria-pressed="true">
                 <span class="deck-card-head">
                   <span class="deck-code">01</span>
                   <span class="deck-key">KEY 1</span>
                 </span>
                 <span class="deck-name">NIGHT_CITY</span>
-                <span class="deck-desc">Megastructure HUD</span>
+                <span class="deck-desc">3D Megastructure</span>
               </button>
               <button type="button" class="deck-card" data-theme-btn="nocturne" aria-pressed="false">
                 <span class="deck-card-head">
@@ -255,7 +277,7 @@
                   <span class="deck-key">KEY 2</span>
                 </span>
                 <span class="deck-name">NEO_TOKYO</span>
-                <span class="deck-desc">Refractive Rain Glass</span>
+                <span class="deck-desc">Rain-Lit Boulevard</span>
               </button>
               <button type="button" class="deck-card" data-theme-btn="phosphor" aria-pressed="false">
                 <span class="deck-card-head">
@@ -263,7 +285,7 @@
                   <span class="deck-key">KEY 3</span>
                 </span>
                 <span class="deck-name">GHOST_TERM</span>
-                <span class="deck-desc">3D Cyberspace Dive</span>
+                <span class="deck-desc">Cyberspace Grid</span>
               </button>
               <button type="button" class="deck-card" data-theme-btn="legacy" aria-pressed="false">
                 <span class="deck-card-head">
@@ -271,7 +293,7 @@
                   <span class="deck-key">KEY 0</span>
                 </span>
                 <span class="deck-name">OG_2024</span>
-                <span class="deck-desc">Iridescent Plasma Silk</span>
+                <span class="deck-desc">Plasma Silk Sky</span>
               </button>
             </div>
           </div>
@@ -284,7 +306,7 @@
               <h2 class="section-title">Selected Work</h2>
             </div>
 
-            <div class="projects-grid" data-projects-grid></div>
+            <div id="projects-grid" class="projects-grid" data-projects-grid></div>
             <noscript>
               <p class="noscript-note">Enable JavaScript to display the project cards.</p>
             </noscript>
@@ -302,10 +324,11 @@
               <div class="dossier-bio">
                 <p class="dossier-lead">I'm a student at the Georgia Institute of Technology.</p>
                 <p class="dossier-note">
-                  Each visual mode runs a live procedural WebGL2 fragment shader paired with a
-                  dual-target GPU transition shader, procedural Web Audio synthesis, and live
-                  project simulations. Press <kbd>1</kbd>–<kbd>3</kbd> / <kbd>0</kbd> to shift
-                  worlds, <kbd>H</kbd> for free-look Zen mode, <kbd>M</kbd> for audio, or
+                  Each visual mode drives a live Three.js 3D open-world city with glowing
+                  skybridges, wet boulevard reflections, 3D project landmarks, procedural Web
+                  Audio synthesis, and live project visualizers. Press <kbd>E</kbd> to drive the
+                  cyber-coupe, <kbd>1</kbd>–<kbd>3</kbd> / <kbd>0</kbd> to shift worlds,
+                  <kbd>H</kbd> for free-look Zen mode, <kbd>M</kbd> for audio, or
                   <kbd>Ctrl+K</kbd> for the command deck.
                 </p>
               </div>
@@ -340,11 +363,13 @@
       <footer class="hud-footer">
         <div class="container footer-inner">
           <span>AMUHAK // PERSONAL NODE</span>
-          <span class="footer-hint">[1-3, 0] WORLD · [H] ZEN · [M] SFX · [CTRL+K] DECK</span>
+          <span class="footer-hint">[E] DRIVE · [1-3, 0] WORLD · [H] ZEN · [M] SFX · [CTRL+K] DECK</span>
           <span class="footer-mode" data-mode-code>MODE_01</span>
         </div>
       </footer>
     </div>
+
+    <div id="drive-hud-root" class="drive-hud" aria-hidden="true"></div>
 
     <script type="module" src="/src/js/main.js"></script>
   </body>

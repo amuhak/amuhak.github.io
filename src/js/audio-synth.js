@@ -1,6 +1,9 @@
 const MASTER_TARGET_GAIN = 0.22;
 const MASTER_RAMP_TC = 0.05; // ~95% settled in ~150ms
 const BED_CROSSFADE_TC = 0.16;
+const DRIVE_BUS_TARGET_GAIN = 0.42;
+const DRIVE_AMBIENT_DUCK_GAIN = 0.58;
+const DRIVE_RAMP_TC = 0.12;
 
 const BED_LEVELS = {
   voltage: 0.2,
@@ -60,6 +63,13 @@ export class CyberAudioEngine {
     this.pingTimer = null;
     this.suspendTimer = null;
 
+    this.driveActive = false;
+    this.driveRig = null;
+    this.driveNodes = [];
+    this._lastDriveGear = null;
+    this._lastDriveShiftAt = 0;
+    this._driveShiftDipUntil = 0;
+
     this._onVisibilityChange = this._handleVisibilityChange.bind(this);
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this._onVisibilityChange);
@@ -88,13 +98,16 @@ export class CyberAudioEngine {
         this._rampMaster(MASTER_TARGET_GAIN);
         this._syncBeds();
         this._syncPingScheduler();
+        this._syncDriveBus();
       } else {
         this._rampMaster(0);
         this._stopPingScheduler();
+        this._syncDriveBus(true);
       }
     } else {
       this._stopPingScheduler();
       if (this.ctx) {
+        this._syncDriveBus(true);
         this._rampMaster(0);
         this._scheduleSuspend(360);
       }
@@ -158,6 +171,116 @@ export class CyberAudioEngine {
     osc.stop(now + 0.022);
   }
 
+  setDriveActive(active) {
+    if (this.destroyed) return;
+    const next = Boolean(active);
+    if (next === this.driveActive) return;
+    this.driveActive = next;
+    this._lastDriveGear = null;
+    this._driveShiftDipUntil = 0;
+
+    if (next && this.enabled && !this._isDocumentHidden()) {
+      const ctx = this._ensureContext();
+      if (ctx) {
+        this._clearSuspendTimer();
+        this._resumeContext(ctx);
+        this._ensureDriveRig(ctx);
+        this._syncDriveBus();
+      }
+    } else {
+      this._syncDriveBus(!next);
+    }
+  }
+
+  updateDriveAudio({
+    speedKmh = 0,
+    rpmNorm = 0,
+    gear = 1,
+    boosting = false,
+    drifting = false,
+  } = {}) {
+    if (
+      this.destroyed ||
+      !this.enabled ||
+      !this.driveActive ||
+      this._isDocumentHidden()
+    ) {
+      return;
+    }
+
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+
+    const rig = this._ensureDriveRig(ctx);
+    if (!rig) return;
+
+    const now = ctx.currentTime;
+    const rpmRaw = Number(rpmNorm);
+    const rpm = Number.isFinite(rpmRaw) ? Math.max(0, Math.min(1, rpmRaw)) : 0;
+    const spdRaw = Number(speedKmh);
+    const spd = Number.isFinite(spdRaw) ? Math.max(0, spdRaw) : 0;
+    const isBoost = Boolean(boosting);
+    const isDrift = Boolean(drifting);
+
+    // Gear upshift harmonic pitch-dip blip
+    const gearNum =
+      gear === "R" || gear === "N" || gear === null || gear === undefined
+        ? 0
+        : Math.max(0, Math.round(Number(gear) || 0));
+
+    if (
+      this._lastDriveGear !== null &&
+      this._lastDriveGear > 0 &&
+      gearNum > this._lastDriveGear &&
+      now - this._lastDriveShiftAt > 0.18
+    ) {
+      this._lastDriveShiftAt = now;
+      this._driveShiftDipUntil = now + 0.13;
+      this._triggerShiftBlip(ctx, rig, now);
+    }
+    this._lastDriveGear = gearNum;
+
+    // Engine dual detuned sawtooth/triangle + sub oscillator tracking rpmNorm (55Hz -> 210Hz)
+    let baseFreq = 55 + rpm * 155;
+    if (now < this._driveShiftDipUntil) {
+      baseFreq *= 0.84;
+    }
+    const freqTc = now < this._driveShiftDipUntil ? 0.025 : 0.045;
+
+    rig.oscSaw.frequency.setTargetAtTime(baseFreq, now, freqTc);
+    rig.oscTri.frequency.setTargetAtTime(baseFreq, now, freqTc);
+    rig.oscSub.frequency.setTargetAtTime(baseFreq * 0.5, now, freqTc);
+
+    const filterFreq = 160 + rpm * 620 + (isBoost ? 340 : 0);
+    rig.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.055);
+    rig.engineFilter.Q.setTargetAtTime(isBoost ? 3.1 : 2.3, now, 0.06);
+
+    const engineLevel = 0.42 + rpm * 0.42 + (isBoost ? 0.14 : 0);
+    if (now >= this._driveShiftDipUntil) {
+      rig.engineGain.gain.setTargetAtTime(engineLevel, now, 0.06);
+    }
+
+    // Tire-screech filtered noise whisper when drifting at speed
+    const screechTarget =
+      isDrift && spd > 25 ? Math.min(0.24, 0.05 + ((spd - 25) / 140) * 0.19) : 0;
+    rig.screechFilter.frequency.setTargetAtTime(
+      1600 + Math.min(spd, 220) * 3.8,
+      now,
+      0.06
+    );
+    rig.screechGain.gain.setTargetAtTime(screechTarget, now, isDrift ? 0.05 : 0.09);
+
+    // Resonant high-pass turbine whoosh + whine when boosting
+    rig.boostFilter.frequency.setTargetAtTime(640 + rpm * 980, now, 0.05);
+    rig.boostOsc.frequency.setTargetAtTime(310 + rpm * 540, now, 0.055);
+    rig.boostGain.gain.setTargetAtTime(isBoost ? 0.22 : 0, now, isBoost ? 0.05 : 0.12);
+    rig.boostWhineGain.gain.setTargetAtTime(
+      isBoost ? 0.068 : 0,
+      now,
+      isBoost ? 0.06 : 0.14
+    );
+  }
+
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
@@ -185,6 +308,22 @@ export class CyberAudioEngine {
     this.bedNodes = [];
     this.beds = null;
 
+    for (const node of this.driveNodes) {
+      try {
+        if (typeof node.stop === "function") node.stop();
+      } catch {
+        // Ignore already-stopped nodes
+      }
+      try {
+        node.disconnect();
+      } catch {
+        // Ignore disconnect errors
+      }
+    }
+    this.driveNodes = [];
+    this.driveRig = null;
+    this.driveActive = false;
+
     if (this.ctx) {
       try {
         this.ctx.close().catch(() => {});
@@ -209,6 +348,7 @@ export class CyberAudioEngine {
 
     if (this._isDocumentHidden()) {
       this._stopPingScheduler();
+      this._syncDriveBus(true);
       this._rampMaster(0, 0.035);
       this._scheduleSuspend(240);
     } else if (this.enabled) {
@@ -217,6 +357,7 @@ export class CyberAudioEngine {
       this._rampMaster(MASTER_TARGET_GAIN, MASTER_RAMP_TC);
       this._syncBeds();
       this._syncPingScheduler();
+      this._syncDriveBus();
     }
   }
 
@@ -553,6 +694,201 @@ export class CyberAudioEngine {
     const param = this.masterGain.gain;
     param.cancelScheduledValues(now);
     param.setTargetAtTime(target, now, timeConstant);
+  }
+
+  _ensureDriveRig(ctx) {
+    if (this.driveRig) return this.driveRig;
+    if (!ctx || !this.masterGain || !this.noiseBuffer) return null;
+
+    const now = ctx.currentTime;
+
+    const bus = ctx.createGain();
+    bus.gain.setValueAtTime(0, now);
+    bus.connect(this.masterGain);
+
+    // Engine bus: dual detuned sawtooth/triangle + sub sine through low-pass filter
+    const engineFilter = ctx.createBiquadFilter();
+    engineFilter.type = "lowpass";
+    engineFilter.frequency.setValueAtTime(180, now);
+    engineFilter.Q.setValueAtTime(2.3, now);
+
+    const engineGain = ctx.createGain();
+    engineGain.gain.setValueAtTime(0.42, now);
+
+    engineFilter.connect(engineGain);
+    engineGain.connect(bus);
+
+    const oscSaw = ctx.createOscillator();
+    const sawGain = ctx.createGain();
+    oscSaw.type = "sawtooth";
+    oscSaw.frequency.setValueAtTime(55, now);
+    oscSaw.detune.setValueAtTime(-7, now);
+    sawGain.gain.setValueAtTime(0.24, now);
+    oscSaw.connect(sawGain);
+    sawGain.connect(engineFilter);
+
+    const oscTri = ctx.createOscillator();
+    const triGain = ctx.createGain();
+    oscTri.type = "triangle";
+    oscTri.frequency.setValueAtTime(55, now);
+    oscTri.detune.setValueAtTime(7, now);
+    triGain.gain.setValueAtTime(0.36, now);
+    oscTri.connect(triGain);
+    triGain.connect(engineFilter);
+
+    const oscSub = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    oscSub.type = "sine";
+    oscSub.frequency.setValueAtTime(27.5, now);
+    subGain.gain.setValueAtTime(0.32, now);
+    oscSub.connect(subGain);
+    subGain.connect(engineFilter);
+
+    // Filtered noise tire-screech layer
+    const screechSrc = ctx.createBufferSource();
+    screechSrc.buffer = this.noiseBuffer;
+    screechSrc.loop = true;
+
+    const screechFilter = ctx.createBiquadFilter();
+    screechFilter.type = "bandpass";
+    screechFilter.frequency.setValueAtTime(1850, now);
+    screechFilter.Q.setValueAtTime(4.8, now);
+
+    const screechGain = ctx.createGain();
+    screechGain.gain.setValueAtTime(0, now);
+
+    screechSrc.connect(screechFilter);
+    screechFilter.connect(screechGain);
+    screechGain.connect(bus);
+
+    // Resonant high-pass boost turbine whoosh + subtle sine whine
+    const boostSrc = ctx.createBufferSource();
+    boostSrc.buffer = this.noiseBuffer;
+    boostSrc.loop = true;
+
+    const boostFilter = ctx.createBiquadFilter();
+    boostFilter.type = "highpass";
+    boostFilter.frequency.setValueAtTime(720, now);
+    boostFilter.Q.setValueAtTime(3.6, now);
+
+    const boostGain = ctx.createGain();
+    boostGain.gain.setValueAtTime(0, now);
+
+    boostSrc.connect(boostFilter);
+    boostFilter.connect(boostGain);
+    boostGain.connect(bus);
+
+    const boostOsc = ctx.createOscillator();
+    const boostWhineGain = ctx.createGain();
+    boostOsc.type = "sine";
+    boostOsc.frequency.setValueAtTime(360, now);
+    boostWhineGain.gain.setValueAtTime(0, now);
+    boostOsc.connect(boostWhineGain);
+    boostWhineGain.connect(bus);
+
+    oscSaw.start(now);
+    oscTri.start(now);
+    oscSub.start(now);
+    screechSrc.start(now);
+    boostSrc.start(now);
+    boostOsc.start(now);
+
+    this.driveNodes.push(
+      bus,
+      engineFilter,
+      engineGain,
+      oscSaw,
+      sawGain,
+      oscTri,
+      triGain,
+      oscSub,
+      subGain,
+      screechSrc,
+      screechFilter,
+      screechGain,
+      boostSrc,
+      boostFilter,
+      boostGain,
+      boostOsc,
+      boostWhineGain
+    );
+
+    this.driveRig = {
+      bus,
+      engineFilter,
+      engineGain,
+      oscSaw,
+      oscTri,
+      oscSub,
+      screechFilter,
+      screechGain,
+      boostFilter,
+      boostGain,
+      boostOsc,
+      boostWhineGain,
+    };
+    return this.driveRig;
+  }
+
+  _syncDriveBus(forceOff = false) {
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    const shouldPlay =
+      !forceOff &&
+      this.enabled &&
+      this.driveActive &&
+      !this._isDocumentHidden() &&
+      !this.destroyed;
+
+    if (this.driveRig) {
+      const busParam = this.driveRig.bus.gain;
+      busParam.cancelScheduledValues(now);
+      busParam.setTargetAtTime(shouldPlay ? DRIVE_BUS_TARGET_GAIN : 0, now, DRIVE_RAMP_TC);
+
+      if (!shouldPlay) {
+        this.driveRig.screechGain.gain.cancelScheduledValues(now);
+        this.driveRig.screechGain.gain.setTargetAtTime(0, now, 0.06);
+        this.driveRig.boostGain.gain.cancelScheduledValues(now);
+        this.driveRig.boostGain.gain.setTargetAtTime(0, now, 0.08);
+        this.driveRig.boostWhineGain.gain.cancelScheduledValues(now);
+        this.driveRig.boostWhineGain.gain.setTargetAtTime(0, now, 0.08);
+      }
+    }
+
+    if (this.ambientBus) {
+      const ambParam = this.ambientBus.gain;
+      ambParam.cancelScheduledValues(now);
+      ambParam.setTargetAtTime(shouldPlay ? DRIVE_AMBIENT_DUCK_GAIN : 1, now, 0.18);
+    }
+  }
+
+  _triggerShiftBlip(ctx, rig, now) {
+    // Brief dip in engine gain + subtle turbo flutter harmonic
+    const eg = rig.engineGain.gain;
+    eg.cancelScheduledValues(now);
+    eg.setValueAtTime(Math.max(0.18, eg.value), now);
+    eg.linearRampToValueAtTime(0.24, now + 0.032);
+    eg.setTargetAtTime(0.62, now + 0.045, 0.065);
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(420, now);
+    osc.frequency.exponentialRampToValueAtTime(195, now + 0.085);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.09, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.095);
+
+    osc.connect(gain);
+    gain.connect(rig.bus);
+
+    osc.onended = () => {
+      osc.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.105);
   }
 
   _syncBeds() {

@@ -68,12 +68,26 @@
 }
 
 :root[data-theme="voltage"] .ambient-overlay {
-  background: linear-gradient(
-    90deg,
-    rgba(6, 6, 11, 0.64) 0%,
-    rgba(6, 6, 11, 0.28) 52%,
-    rgba(6, 6, 11, 0.18) 100%
-  );
+  background:
+    linear-gradient(
+      90deg,
+      rgba(6, 6, 11, 0.58) 0%,
+      rgba(6, 6, 11, 0.24) 44%,
+      rgba(6, 6, 11, 0.08) 76%,
+      rgba(6, 6, 11, 0.22) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(6, 6, 11, 0.28) 0%,
+      transparent 18%,
+      transparent 78%,
+      rgba(6, 6, 11, 0.42) 100%
+    );
+}
+
+:root[data-theme="voltage"] [data-drive-toggle] {
+  border-color: var(--accent-primary);
+  box-shadow: inset 2px 0 0 var(--accent-secondary), 0 0 14px rgba(252, 238, 9, 0.16);
 }
 
 /* ==========================================================================
@@ -135,12 +149,26 @@
 }
 
 :root[data-theme="nocturne"] .ambient-overlay {
-  background: linear-gradient(
-    90deg,
-    rgba(3, 6, 16, 0.58) 0%,
-    rgba(3, 6, 16, 0.22) 55%,
-    rgba(3, 6, 16, 0.14) 100%
-  );
+  background:
+    linear-gradient(
+      90deg,
+      rgba(3, 6, 16, 0.54) 0%,
+      rgba(3, 6, 16, 0.2) 45%,
+      rgba(3, 6, 16, 0.08) 78%,
+      rgba(3, 6, 16, 0.2) 100%
+    ),
+    linear-gradient(
+      180deg,
+      rgba(3, 6, 16, 0.26) 0%,
+      transparent 18%,
+      transparent 78%,
+      rgba(3, 6, 16, 0.4) 100%
+    );
+}
+
+:root[data-theme="nocturne"] [data-drive-toggle] {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 16px rgba(0, 240, 255, 0.18), inset 0 -1px 0 rgba(255, 42, 133, 0.42);
 }
 
 /* ==========================================================================
@@ -221,11 +249,23 @@
   background:
     linear-gradient(
       90deg,
-      rgba(2, 8, 5, 0.56) 0%,
-      rgba(2, 8, 5, 0.2) 55%,
-      rgba(2, 8, 5, 0.18) 100%
+      rgba(2, 8, 5, 0.54) 0%,
+      rgba(2, 8, 5, 0.18) 46%,
+      rgba(2, 8, 5, 0.12) 100%
     ),
-    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.42) 100%);
+    linear-gradient(
+      180deg,
+      rgba(2, 8, 5, 0.24) 0%,
+      transparent 18%,
+      transparent 80%,
+      rgba(2, 8, 5, 0.36) 100%
+    ),
+    radial-gradient(ellipse at center, transparent 58%, rgba(0, 0, 0, 0.38) 100%);
+}
+
+:root[data-theme="phosphor"] [data-drive-toggle] {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 14px rgba(0, 255, 156, 0.18), inset 0 0 12px rgba(0, 255, 156, 0.08);
 }
 
 /* ==========================================================================
@@ -281,7 +321,19 @@
 }
 
 :root[data-theme="legacy"] .ambient-overlay {
-  background: radial-gradient(ellipse at 30% 40%, rgba(0, 0, 0, 0.14) 0%, rgba(0, 0, 0, 0.44) 100%);
+  background:
+    linear-gradient(
+      90deg,
+      rgba(8, 8, 16, 0.44) 0%,
+      rgba(8, 8, 16, 0.12) 52%,
+      rgba(8, 8, 16, 0.18) 100%
+    ),
+    radial-gradient(ellipse at 30% 40%, rgba(0, 0, 0, 0.12) 0%, rgba(0, 0, 0, 0.42) 100%);
+}
+
+:root[data-theme="legacy"] [data-drive-toggle] {
+  border-color: var(--accent-primary);
+  box-shadow: 0 0 16px rgba(56, 189, 248, 0.2);
 }
 
 /* Fallback CSS GPU gradient layer — active ONLY when WebGL2 is unavailable */
@@ -345,8 +397,20 @@
   }
 }
 
-/* In Zen Mode, strip heavy dark text veil so the shader world shines completely unobstructed */
+/* In Zen Mode, strip heavy dark text veil so the 3D city world shines unobstructed */
 :root[data-zen="true"] .ambient-overlay {
   opacity: 0.12;
   transition: opacity 0.35s ease;
+}
+
+/* In Free Drive Mode, remove overlay completely for razor-sharp driving visuals */
+:root[data-drive="true"] .ambient-overlay {
+  opacity: 0;
+  transition: opacity 0.28s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="phosphor"] .hero-title::after {
+    animation: none;
+  }
 }

@@ -4,15 +4,17 @@ import "../styles/themes.css";
 import "../styles/layout.css";
 import "../styles/transitions.css";
 import "../styles/command-deck.css";
+import "../styles/drive-hud.css";
 
+import { WorldEngine } from "../scene/world-engine.js";
 import { AtmosphereEngine } from "./atmosphere.js";
 import { CyberAudioEngine } from "./audio-synth.js";
 import { CommandDeck } from "./command-deck.js";
+import { DriveHud } from "./drive-hud.js";
 import { DEFAULT_MODE, isValidMode } from "./modes.js";
 import { renderProjects } from "./projects.js";
 import { ThemeController } from "./theme-controller.js";
 import { TransitionEngine } from "./transitions.js";
-import { WebGLEngine } from "./webgl-engine.js";
 
 const initClock = () => {
   const clockEl = document.querySelector("[data-hud-clock]");
@@ -68,13 +70,13 @@ const initScrollSpy = () => {
   sections.forEach((section) => observer.observe(section));
 };
 
-const createRenderer = (canvas, startMode) => {
+const createRenderer = (canvas, startMode, options) => {
   try {
-    const glEngine = new WebGLEngine(canvas, startMode);
+    const worldEngine = new WorldEngine(canvas, startMode, options);
     document.documentElement.dataset.backend = "webgl2";
-    return { engine: glEngine, backend: "WEBGL2" };
+    return { engine: worldEngine, backend: "THREE_WEBGL2" };
   } catch (err) {
-    console.warn("WebGL2 unavailable, falling back to Canvas2D:", err);
+    console.warn("Three.js WebGL2 unavailable, falling back to Canvas2D:", err);
     const fallback = new AtmosphereEngine(canvas, startMode);
     document.documentElement.dataset.backend = "canvas2d";
     return { engine: fallback, backend: "CANVAS2D" };
@@ -89,9 +91,20 @@ const boot = () => {
   const initialTheme = root.dataset.theme;
   const startMode = isValidMode(initialTheme) ? initialTheme : DEFAULT_MODE;
 
-  const { engine: renderer, backend } = createRenderer(canvas, startMode);
+  let driveActive = false;
+  let driveHud = null;
+  const audio = new CyberAudioEngine(startMode);
   const transitions = new TransitionEngine();
-  const audio = new CyberAudioEngine();
+
+  const { engine: renderer, backend } = createRenderer(canvas, startMode, {
+    onDriveTelemetry: (telemetry) => {
+      if (!driveActive) return;
+      driveHud?.update(telemetry);
+      audio.updateDriveAudio?.(telemetry);
+    },
+  });
+
+  const supportsDrive = typeof renderer.setDriveMode === "function";
 
   const backendEl = document.querySelector("[data-hud-backend]");
   const pipelineEl = document.querySelector("[data-hud-pipeline]");
@@ -100,19 +113,29 @@ const boot = () => {
   const depthEl = document.querySelector("[data-hud-depth]");
   const audioButtons = Array.from(document.querySelectorAll("[data-audio-toggle]"));
   const zenButtons = Array.from(document.querySelectorAll("[data-zen-toggle]"));
+  const driveButtons = Array.from(document.querySelectorAll("[data-drive-toggle]"));
   const cmdOpenButtons = Array.from(document.querySelectorAll("[data-cmd-open]"));
+  const driveHudRoot = document.getElementById("drive-hud-root");
 
   if (backendEl) backendEl.textContent = `GPU // ${backend}`;
   if (pipelineEl) pipelineEl.textContent = `${backend} // LIVE`;
 
+  if (!supportsDrive) {
+    driveButtons.forEach((btn) => {
+      btn.disabled = true;
+      btn.setAttribute("aria-disabled", "true");
+      btn.title = "Free Drive requires WebGL2 3D mode";
+    });
+  }
+
   let zenEnabled = false;
-  const setZen = (next) => {
+  const setZen = (next, { silent = false } = {}) => {
     zenEnabled = Boolean(next);
     root.dataset.zen = String(zenEnabled);
     zenButtons.forEach((btn) => {
       btn.setAttribute("aria-pressed", String(zenEnabled));
     });
-    audio.playTick();
+    if (!silent) audio.playTick();
   };
 
   const syncAudioButtons = (enabled) => {
@@ -120,15 +143,40 @@ const boot = () => {
       btn.setAttribute("aria-pressed", String(enabled));
       btn.textContent = enabled ? "SFX: ON" : "SFX";
     });
+    driveHud?.setAudioEnabled(enabled);
   };
 
   const toggleAudio = () => {
     const enabled = audio.toggle();
     if (enabled) {
       audio.setMode(controller.currentMode);
+      audio.setDriveActive?.(driveActive);
       audio.playTick();
     }
     syncAudioButtons(enabled);
+  };
+
+  const setDrive = (next) => {
+    if (!supportsDrive) return false;
+    const target = Boolean(next);
+    if (target === driveActive) return driveActive;
+
+    driveActive = target;
+    if (driveActive && zenEnabled) {
+      setZen(false, { silent: true });
+    }
+
+    root.dataset.drive = String(driveActive);
+    driveButtons.forEach((btn) => {
+      btn.setAttribute("aria-pressed", String(driveActive));
+    });
+
+    driveHud?.setActive(driveActive);
+    renderer.setDriveMode?.(driveActive);
+    audio.setDriveActive?.(driveActive);
+    audio.playTick();
+
+    return driveActive;
   };
 
   const controller = new ThemeController({
@@ -138,17 +186,38 @@ const boot = () => {
       projectViz?.refreshColors?.();
       audio.setMode(nextMode);
       audio.playTransition(fromMode, nextMode);
+      driveHud?.setMode(nextMode);
     },
   });
 
+  driveHud = new DriveHud({
+    container: driveHudRoot,
+    onExitDrive: () => setDrive(false),
+    onSelectMode: (mode) => controller.setMode(mode, { manual: true }),
+    onToggleAudio: toggleAudio,
+    onRespawn: () => renderer.respawnCar?.(),
+    onTouchControl: (control, pressed) => renderer.setTouchControl?.(control, pressed),
+  });
+  driveHud.setMode(controller.currentMode);
+  driveHud.setAudioEnabled(audio.enabled);
+
   const deck = new CommandDeck({
     onSelectMode: (mode) => controller.setMode(mode, { manual: true }),
-    onToggleZen: () => setZen(!zenEnabled),
+    onToggleDrive: () => setDrive(!driveActive),
+    onRespawnCar: () => renderer.respawnCar?.(),
+    onToggleZen: () => {
+      if (driveActive) return;
+      setZen(!zenEnabled);
+    },
     onToggleAudio: toggleAudio,
     onToggleAuto: () => controller.setAuto(!controller.autoEnabled),
-    onNavigate: (hash) => {
-      if (zenEnabled) setZen(false);
-      const target = document.querySelector(hash);
+    onNavigate: (sectionId) => {
+      if (driveActive) setDrive(false);
+      if (zenEnabled) setZen(false, { silent: true });
+      const cleanId = String(sectionId || "").replace(/^#/, "");
+      const target =
+        (cleanId && document.getElementById(cleanId)) ||
+        (sectionId ? document.querySelector(sectionId) : null);
       target?.scrollIntoView({ behavior: "smooth" });
     },
     getState: () => ({
@@ -156,12 +225,24 @@ const boot = () => {
       zen: zenEnabled,
       audio: audio.enabled,
       auto: controller.autoEnabled,
+      drive: driveActive,
     }),
     onTick: () => audio.playTick(),
   });
 
   audioButtons.forEach((btn) => btn.addEventListener("click", toggleAudio));
-  zenButtons.forEach((btn) => btn.addEventListener("click", () => setZen(!zenEnabled)));
+  zenButtons.forEach((btn) =>
+    btn.addEventListener("click", () => {
+      if (driveActive) return;
+      setZen(!zenEnabled);
+    })
+  );
+  driveButtons.forEach((btn) =>
+    btn.addEventListener("click", () => {
+      if (!supportsDrive) return;
+      setDrive(!driveActive);
+    })
+  );
   cmdOpenButtons.forEach((btn) => btn.addEventListener("click", () => deck.open()));
 
   // Global keyboard shortcuts (ignore when typing or when Command Deck is open)
@@ -173,14 +254,44 @@ const boot = () => {
       return;
     }
 
+    if (e.key === "Escape") {
+      if (driveActive) {
+        e.preventDefault();
+        setDrive(false);
+      }
+      return;
+    }
+
     if (e.key === "1") controller.setMode("voltage", { manual: true });
     else if (e.key === "2") controller.setMode("nocturne", { manual: true });
     else if (e.key === "3") controller.setMode("phosphor", { manual: true });
     else if (e.key === "0") controller.setMode("legacy", { manual: true });
-    else if (e.key === "a" || e.key === "A") controller.setAuto(!controller.autoEnabled);
-    else if (e.key === "h" || e.key === "H") setZen(!zenEnabled);
-    else if (e.key === "m" || e.key === "M") toggleAudio();
+    else if (e.key === "e" || e.key === "E") {
+      if (!e.repeat && supportsDrive) {
+        e.preventDefault();
+        setDrive(!driveActive);
+      }
+    } else if (e.key === "r" || e.key === "R") {
+      if (driveActive && !e.repeat) {
+        renderer.respawnCar?.();
+      }
+    } else if (e.key === "a" || e.key === "A") {
+      if (!driveActive) controller.setAuto(!controller.autoEnabled);
+    } else if (e.key === "h" || e.key === "H") {
+      if (!driveActive) setZen(!zenEnabled);
+    } else if (e.key === "m" || e.key === "M") {
+      toggleAudio();
+    }
   });
+
+  // Expose lightweight diagnostics & control handle
+  window.__AMUHAK_WORLD__ = {
+    getTelemetry: () => renderer.getTelemetry?.(),
+    setDrive: (v) => setDrive(v),
+    setMode: (m) => controller.setMode(m, { manual: true }),
+    respawnCar: () => renderer.respawnCar?.(),
+    isDriving: () => driveActive,
+  };
 
   // Live optical frame telemetry updater (~4Hz to keep DOM churn tiny)
   window.setInterval(() => {
@@ -190,10 +301,10 @@ const boot = () => {
       if (tel && Number.isFinite(tel.fps) && tel.fps > 0) {
         fpsEl.textContent = `${Math.round(tel.fps)} FPS`;
       } else {
-        fpsEl.textContent = backend === "WEBGL2" ? "60 FPS" : "2D IDLE";
+        fpsEl.textContent = backend === "THREE_WEBGL2" ? "60 FPS" : "2D IDLE";
       }
       if (azimuthEl && tel && Number.isFinite(tel.pointerX)) {
-        const azm = Math.round(((tel.pointerX % 1) + 1) % 1 * 360) % 360;
+        const azm = Math.round((((tel.pointerX % 1) + 1) % 1) * 360) % 360;
         azimuthEl.textContent = `AZM ${String(azm).padStart(3, "0")}°`;
       }
     }

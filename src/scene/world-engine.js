@@ -1,0 +1,972 @@
+/**
+ * @fileoverview Master Three.js r188 3D Open-World Cyberpunk City Engine (`WorldEngine`).
+ * Orchestrates procedural textures, 6x6 neon metropolis + Eden Falls cascade, planar wet-road
+ * reflections, playable cyber-coupe + arcade drift physics, AI ground/aerial traffic, dynamic
+ * sky/rain/searchlights, HDR bloom + cyber post-processing, scroll-choreographed boulevard
+ * camera tour, true 3D spherical lidar scan-wave mode transitions, and adaptive quality safeguards.
+ */
+
+import * as THREE from "three";
+import {
+  WORLD,
+  getModePreset,
+  createSharedUniforms,
+} from "./contracts.js";
+import { createTexturePack } from "./textures.js";
+import { createCity } from "./city.js";
+import { createRoadReflector } from "./road-reflector.js";
+import { createPlayerCar } from "./car.js";
+import { DriveController } from "./drive-controller.js";
+import { createTrafficAndSpinners } from "./traffic.js";
+import { createWeatherAndSky } from "./weather.js";
+import { createPostPipeline } from "./postprocessing.js";
+
+const MAX_DT = 0.05;
+const BASE_FOV = 58;
+const CAMERA_EXIT_BLEND_SEC = 0.45;
+const WATCHDOG_MIN_SECONDS = 6.0;
+const WATCHDOG_MIN_FRAMES = 180;
+const SCAN_MAX_RADIUS = 260;
+
+function clamp(v, min, max) {
+  return v < min ? min : v > max ? max : v;
+}
+
+function smoothstep(edge0, edge1, x) {
+  const t = clamp((x - edge0) / (edge1 - edge0), 0, 1);
+  return t * t * (3 - 2 * t);
+}
+
+function easeOutCubic(t) {
+  const inv = 1 - clamp(t, 0, 1);
+  return 1 - inv * inv * inv;
+}
+
+function getDprCapForTier(tier) {
+  if (tier === "low") return 1.0;
+  if (tier === "medium") return 1.5;
+  return 2.0;
+}
+
+function isQualityLockedHigh() {
+  if (typeof navigator !== "undefined" && navigator.webdriver === true) {
+    return true;
+  }
+  if (typeof document !== "undefined" && document.documentElement?.dataset?.quality === "high") {
+    return true;
+  }
+  return false;
+}
+
+export class WorldEngine {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {string} [initialMode='voltage']
+   * @param {{ onDriveTelemetry?: (telemetry: import('./contracts.js').DriveTelemetry) => void }} [options={}]
+   */
+  constructor(canvas, initialMode = "voltage", options = {}) {
+    if (!canvas) {
+      throw new Error("WorldEngine requires a valid HTMLCanvasElement.");
+    }
+
+    this.canvas = canvas;
+    this.options = options || {};
+    this.onDriveTelemetry =
+      typeof this.options.onDriveTelemetry === "function"
+        ? this.options.onDriveTelemetry
+        : null;
+
+    this.disposed = false;
+    this.driveActive = false;
+    this.qualityTier = "high";
+    this.qualityLockedHigh = isQualityLockedHigh();
+
+    const initialPreset = getModePreset(initialMode);
+    this.mode = initialPreset.id;
+    this.activePreset = initialPreset;
+
+    this.width = Math.max(1, window.innerWidth || canvas.clientWidth || 1280);
+    this.height = Math.max(1, window.innerHeight || canvas.clientHeight || 720);
+    this.dpr = Math.min(window.devicePixelRatio || 1, getDprCapForTier(this.qualityTier));
+
+    // 1. WebGL2 Three.js Renderer (single-pass ACES Filmic + sRGB handled by OutputPass)
+    this.renderer = new THREE.WebGLRenderer({
+      canvas: this.canvas,
+      antialias: false,
+      alpha: false,
+      depth: true,
+      stencil: false,
+      powerPreference: "high-performance",
+    });
+
+    if (!this.renderer.capabilities?.isWebGL2) {
+      this.renderer.dispose();
+      throw new Error("WebGL2 is required for WorldEngine.");
+    }
+
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.setPixelRatio(this.dpr);
+    this.renderer.setSize(this.width, this.height, false);
+    this.canvas.style.width = `${this.width}px`;
+    this.canvas.style.height = `${this.height}px`;
+
+    // 2. Scene, FogExp2, PerspectiveCamera & 3-Point Atmospheric Lighting
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(initialPreset.fogColor);
+    this.fog = new THREE.FogExp2(initialPreset.fogColor, initialPreset.fogDensity);
+    this.scene.fog = this.fog;
+
+    this.camera = new THREE.PerspectiveCamera(
+      BASE_FOV,
+      this.width / Math.max(1, this.height),
+      0.25,
+      650
+    );
+
+    this.ambientLight = new THREE.AmbientLight(
+      initialPreset.ambientColor,
+      initialPreset.ambientIntensity
+    );
+    this.hemiLight = new THREE.HemisphereLight(
+      initialPreset.hemiSky,
+      initialPreset.hemiGround,
+      initialPreset.hemiIntensity
+    );
+    this.dirLight = new THREE.DirectionalLight(
+      initialPreset.dirColor,
+      initialPreset.dirIntensity
+    );
+    this.dirLight.position.set(42, 74, 32);
+
+    this.scene.add(this.ambientLight, this.hemiLight, this.dirLight);
+
+    // 3. Shared GPU Uniforms initialized to initialMode
+    this.sharedUniforms = createSharedUniforms();
+    this._applySharedPresetImmediate(initialPreset);
+
+    // 4. Wave 1 3D Subsystems
+    this.texturePack = createTexturePack(THREE);
+    this.city = createCity(THREE, this.texturePack, this.sharedUniforms);
+    this.roadReflector = createRoadReflector(THREE, this.texturePack, this.sharedUniforms, {
+      qualityScale: 0.5,
+    });
+    this.playerCar = createPlayerCar(THREE, this.sharedUniforms);
+    this.driveController = new DriveController({
+      car: this.playerCar,
+      colliders: this.city.colliders,
+      districts: this.city.districts,
+      camera: this.camera,
+      domElement: this.canvas,
+    });
+    this.traffic = createTrafficAndSpinners(THREE, this.sharedUniforms);
+    this.weather = createWeatherAndSky(THREE, this.sharedUniforms);
+
+    this.scene.add(
+      this.weather.group,
+      this.roadReflector.group,
+      this.city.group,
+      this.playerCar.group,
+      this.traffic.group
+    );
+
+    this.postPipeline = createPostPipeline(
+      THREE,
+      this.renderer,
+      this.scene,
+      this.camera,
+      this.sharedUniforms
+    );
+    this.postPipeline.setSize(this.width, this.height, this.dpr);
+
+    // 5. Scroll-Choreographed Boulevard Tour Camera Splines
+    //    Scroll 0.0 (#home): dramatic low-mid hero framing behind/offset from cyber-coupe
+    //    Scroll ~0.45 (#projects): north boulevard sweep past 5 project billboards & Eden Falls
+    //    Scroll 1.0 (#about): elevated vista near Sector 04 skybridge across Eden Falls & arcology
+    this._tourPosCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(-2.6, 3.4, 51.5),
+        new THREE.Vector3(-3.8, 5.1, 28.0),
+        new THREE.Vector3(-3.2, 6.4, 2.0),
+        new THREE.Vector3(-4.6, 7.6, -20.0),
+        new THREE.Vector3(-6.2, 11.4, -34.0),
+      ],
+      false,
+      "catmullrom",
+      0.45
+    );
+
+    this._tourLookCurve = new THREE.CatmullRomCurve3(
+      [
+        new THREE.Vector3(2.8, 4.4, -22.0),
+        new THREE.Vector3(4.2, 6.2, -16.0),
+        new THREE.Vector3(8.2, 7.6, -24.0),
+        new THREE.Vector3(7.5, 8.8, -56.0),
+        new THREE.Vector3(6.8, 9.8, -112.0),
+      ],
+      false,
+      "catmullrom",
+      0.45
+    );
+
+    // Scratch vectors & colors for zero per-frame GC allocation
+    this._tmpTourPos = new THREE.Vector3();
+    this._tmpTourLook = new THREE.Vector3();
+    this._tmpForward = new THREE.Vector3();
+    this._tmpCamBlendPos = new THREE.Vector3();
+    this._tmpCamBlendLook = new THREE.Vector3();
+    this._tmpColorA = new THREE.Color();
+    this._tmpColorB = new THREE.Color();
+
+    // Smooth camera exit blend (Free Drive -> Scroll Tour)
+    this._exitBlendElapsed = CAMERA_EXIT_BLEND_SEC;
+    this._exitFromPos = new THREE.Vector3();
+    this._exitFromLook = new THREE.Vector3();
+    this._exitFromFov = BASE_FOV;
+
+    // Interactive pointer & scroll state
+    this.pointerX = 0;
+    this.pointerY = 0;
+    this.targetPointerX = 0;
+    this.targetPointerY = 0;
+    this.scrollRatio = this._readScrollRatio();
+    this.smoothedScroll = this.scrollRatio;
+
+    // 3D Mode Transition & Spherical Lidar Scan-Wave State
+    this._tx = {
+      active: false,
+      elapsedMs: 0,
+      durationMs: 780,
+      fromPreset: initialPreset,
+      toPreset: initialPreset,
+      startFogColor: new THREE.Color(initialPreset.fogColor),
+      startFogDensity: initialPreset.fogDensity,
+      startAmbientColor: new THREE.Color(initialPreset.ambientColor),
+      startAmbientIntensity: initialPreset.ambientIntensity,
+      startHemiSky: new THREE.Color(initialPreset.hemiSky),
+      startHemiGround: new THREE.Color(initialPreset.hemiGround),
+      startHemiIntensity: initialPreset.hemiIntensity,
+      startDirColor: new THREE.Color(initialPreset.dirColor),
+      startDirIntensity: initialPreset.dirIntensity,
+      startWireframeMix: initialPreset.wireframeMix,
+      startIridescentMix: initialPreset.iridescentMix,
+      startWetness: initialPreset.wetness,
+      startAccentPrimary: new THREE.Color(initialPreset.accentPrimary),
+      startAccentSecondary: new THREE.Color(initialPreset.accentSecondary),
+      targetFogColor: new THREE.Color(initialPreset.fogColor),
+      targetAmbientColor: new THREE.Color(initialPreset.ambientColor),
+      targetHemiSky: new THREE.Color(initialPreset.hemiSky),
+      targetHemiGround: new THREE.Color(initialPreset.hemiGround),
+      targetDirColor: new THREE.Color(initialPreset.dirColor),
+      targetAccentPrimary: new THREE.Color(initialPreset.accentPrimary),
+      targetAccentSecondary: new THREE.Color(initialPreset.accentSecondary),
+    };
+
+    // Frame timing, reduced-motion, visibility & FPS watchdog state
+    this.reducedMotionQuery =
+      typeof window !== "undefined" && typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-reduced-motion: reduce)")
+        : null;
+    this.reducedMotion = Boolean(this.reducedMotionQuery?.matches);
+    this.isHidden = typeof document !== "undefined" ? Boolean(document.hidden) : false;
+
+    this.rafId = null;
+    this._staticRafId = null;
+    this.lastTimestamp = 0;
+    this.elapsed = 0;
+    this.fps = 60;
+    this._watchdogElapsed = 0;
+    this._watchdogFrames = 0;
+    this._watchdogFpsAvg = 60;
+
+    // Pre-allocated enriched telemetry payload forwarded to DriveHud & CyberAudioEngine
+    this._hudTelemetry = {
+      active: false,
+      mode: this.mode,
+      speedKmh: 0,
+      rpmNorm: 0.18,
+      gear: 1,
+      boost: 1,
+      boosting: false,
+      drifting: false,
+      braking: false,
+      x: WORLD.CAR_SPAWN.x,
+      z: WORLD.CAR_SPAWN.z,
+      heading: WORLD.CAR_SPAWN.heading,
+      district: this.city.districts[1] || WORLD.DISTRICTS[0],
+      weatherLabel: `FREE DRIVE // ${initialPreset.weatherLabel}`,
+      cityHalfSize: WORLD.CITY_HALF_SIZE,
+      roads: {
+        verticalXs: WORLD.VERTICAL_ROADS,
+        horizontalZs: WORLD.HORIZONTAL_ROADS,
+      },
+      landmarks: this.city.landmarks,
+      waterfallZone: this.city.waterfallZone,
+      traffic: this.traffic.getTrafficPositions(),
+    };
+
+    this._bindEvents();
+
+    // Position initial hero camera and settle subsystems cleanly to initialMode for crisp frame 0
+    this._updateTourCamera(0, true);
+    this._snapSubsystemsToPreset(initialPreset);
+    this._stepAndRender(0);
+    this._syncLoop();
+  }
+
+  // ==========================================================================
+  // PUBLIC API
+  // ==========================================================================
+
+  /**
+   * Immediately sets the active 3D world mode without a scan-wave sweep.
+   *
+   * @param {string} modeId
+   */
+  setMode(modeId) {
+    if (this.disposed) return;
+    const preset = getModePreset(modeId);
+    this.mode = preset.id;
+    this.activePreset = preset;
+
+    this._tx.active = false;
+    this._tx.fromPreset = preset;
+    this._tx.toPreset = preset;
+
+    this._applyLightingAndFogImmediate(preset);
+    this._applySharedPresetImmediate(preset);
+    this.sharedUniforms.uScanActive.value = 0;
+    this.sharedUniforms.uScanRadius.value = 0;
+    this.sharedUniforms.uTransition.value = 1;
+
+    this._snapSubsystemsToPreset(preset);
+
+    if (!this._shouldAnimate()) {
+      this._scheduleStaticRender();
+    }
+  }
+
+  /**
+   * Launches a true 3D spherical lidar scan-wave transition between world modes,
+   * sweeping `uScanRadius` from 0 to 260m while smoothly lerping atmosphere, lighting,
+   * wireframe/iridescent mixes, and bloom/optic post pulses.
+   *
+   * @param {string} fromMode
+   * @param {string} toMode
+   * @param {number} [durationMs=780]
+   */
+  startTransition(fromMode, toMode, durationMs = 780) {
+    if (this.disposed) return;
+    const targetPreset = getModePreset(toMode);
+    const sourcePreset = getModePreset(fromMode || this.mode);
+
+    if (this.reducedMotion && !this.driveActive) {
+      this.setMode(targetPreset.id);
+      return;
+    }
+
+    const tx = this._tx;
+    tx.active = true;
+    tx.elapsedMs = 0;
+    tx.durationMs = Math.max(180, Number.isFinite(durationMs) ? durationMs : 780);
+    tx.fromPreset = sourcePreset;
+    tx.toPreset = targetPreset;
+
+    // Snapshot current live values so rapid mid-transition switches never pop
+    tx.startFogColor.copy(this.fog.color);
+    tx.startFogDensity = this.fog.density;
+    tx.startAmbientColor.copy(this.ambientLight.color);
+    tx.startAmbientIntensity = this.ambientLight.intensity;
+    tx.startHemiSky.copy(this.hemiLight.color);
+    tx.startHemiGround.copy(this.hemiLight.groundColor);
+    tx.startHemiIntensity = this.hemiLight.intensity;
+    tx.startDirColor.copy(this.dirLight.color);
+    tx.startDirIntensity = this.dirLight.intensity;
+    tx.startWireframeMix = this.sharedUniforms.uWireframeMix.value;
+    tx.startIridescentMix = this.sharedUniforms.uIridescentMix.value;
+    tx.startWetness = this.sharedUniforms.uWetness.value;
+    tx.startAccentPrimary.copy(this.sharedUniforms.uAccentPrimary.value);
+    tx.startAccentSecondary.copy(this.sharedUniforms.uAccentSecondary.value);
+
+    tx.targetFogColor.set(targetPreset.fogColor);
+    tx.targetAmbientColor.set(targetPreset.ambientColor);
+    tx.targetHemiSky.set(targetPreset.hemiSky);
+    tx.targetHemiGround.set(targetPreset.hemiGround);
+    tx.targetDirColor.set(targetPreset.dirColor);
+    tx.targetAccentPrimary.set(targetPreset.accentPrimary);
+    tx.targetAccentSecondary.set(targetPreset.accentSecondary);
+
+    this.mode = targetPreset.id;
+    this.activePreset = targetPreset;
+
+    this.sharedUniforms.uPrevModeIndex.value = sourcePreset.index;
+    this.sharedUniforms.uModeIndex.value = targetPreset.index;
+    this.sharedUniforms.uTransition.value = 0;
+
+    // Anchor expanding spherical lidar wave at player car or camera boulevard focus
+    if (this.driveActive || this.smoothedScroll < 0.22) {
+      this.sharedUniforms.uScanOrigin.value.set(
+        this.driveController.x,
+        this.driveController.y + 1.1,
+        this.driveController.z
+      );
+    } else {
+      this.camera.getWorldDirection(this._tmpForward);
+      this.sharedUniforms.uScanOrigin.value
+        .copy(this.camera.position)
+        .addScaledVector(this._tmpForward, 18);
+      this.sharedUniforms.uScanOrigin.value.y = Math.max(1.2, this.sharedUniforms.uScanOrigin.value.y * 0.45);
+    }
+
+    this.sharedUniforms.uScanRadius.value = 0;
+    this.sharedUniforms.uScanActive.value = 0.05;
+
+    this._syncLoop();
+  }
+
+  /**
+   * Compatibility alias for `ThemeController` / fallback interfaces.
+   *
+   * @param {string} nextMode
+   * @param {number} [durationMs=780]
+   */
+  transitionTo(nextMode, durationMs = 780) {
+    this.startTransition(this.mode, nextMode, durationMs);
+  }
+
+  /**
+   * Toggles between the scroll-choreographed boulevard camera tour and interactive
+   * Free Drive cyber-coupe gameplay, blending camera pose smoothly (~0.45s).
+   *
+   * @param {boolean} active
+   * @returns {boolean}
+   */
+  setDriveMode(active) {
+    if (this.disposed) return false;
+    const next = Boolean(active);
+    if (next === this.driveActive) return this.driveActive;
+
+    this.driveActive = next;
+
+    if (next) {
+      this._exitBlendElapsed = CAMERA_EXIT_BLEND_SEC;
+      this.driveController.setActive(true);
+      this._hudTelemetry.active = true;
+      this._hudTelemetry.mode = this.mode;
+      this._hudTelemetry.weatherLabel = `FREE DRIVE // ${this.activePreset.weatherLabel}`;
+      this._hudTelemetry.traffic = this.traffic.getTrafficPositions();
+      this.onDriveTelemetry?.(this._hudTelemetry);
+      this._syncLoop();
+    } else {
+      // Capture current chase-camera pose & look target for silky 0.45s blend back to boulevard tour
+      this._exitFromPos.copy(this.camera.position);
+      this.camera.getWorldDirection(this._tmpForward);
+      this._exitFromLook.copy(this.camera.position).addScaledVector(this._tmpForward, 24);
+      this._exitFromFov = this.camera.fov;
+      this._exitBlendElapsed = 0;
+
+      this.sharedUniforms.uBoostIntensity.value = 0;
+      this.driveController.setActive(false);
+
+      this.scrollRatio = this._readScrollRatio();
+      this.smoothedScroll = this.scrollRatio;
+
+      if (!this._shouldAnimate()) {
+        this._exitBlendElapsed = CAMERA_EXIT_BLEND_SEC;
+        this._scheduleStaticRender();
+      } else {
+        this._syncLoop();
+      }
+    }
+
+    return this.driveActive;
+  }
+
+  /**
+   * Forwards mobile/touch driving button presses into `DriveController`.
+   *
+   * @param {'throttle'|'brake'|'left'|'right'|'drift'|'boost'} control
+   * @param {boolean} pressed
+   */
+  setTouchControl(control, pressed) {
+    if (this.disposed) return;
+    this.driveController.setTouchInput(control, pressed);
+  }
+
+  /**
+   * Resets the cyber-coupe cleanly back to `WORLD.CAR_SPAWN` on the main boulevard.
+   */
+  respawnCar() {
+    if (this.disposed) return;
+    this.driveController.respawn();
+    if (!this._shouldAnimate()) {
+      this._scheduleStaticRender();
+    }
+  }
+
+  /**
+   * Returns lightweight runtime diagnostics & live vehicle state for HUD and verification.
+   */
+  getTelemetry() {
+    return {
+      fps: Math.round(this.fps),
+      pointerX: this.pointerX,
+      pointerY: this.pointerY,
+      backend: "THREE_WEBGL2",
+      qualityTier: this.qualityTier,
+      driveActive: this.driveActive,
+      speedKmh: Math.round(this._hudTelemetry.speedKmh || 0),
+      district: this._hudTelemetry.district?.name || "SHUTO-09 NEON BOULEVARD",
+      carX: Number((this._hudTelemetry.x ?? WORLD.CAR_SPAWN.x).toFixed(2)),
+      carZ: Number((this._hudTelemetry.z ?? WORLD.CAR_SPAWN.z).toFixed(2)),
+    };
+  }
+
+  /**
+   * Resizes renderer, camera, post-processing composer, and road reflector cleanly.
+   */
+  resize() {
+    if (this.disposed) return;
+    this.width = Math.max(1, window.innerWidth || this.canvas.clientWidth || 1280);
+    this.height = Math.max(1, window.innerHeight || this.canvas.clientHeight || 720);
+    this.dpr = Math.min(window.devicePixelRatio || 1, getDprCapForTier(this.qualityTier));
+
+    this.camera.aspect = this.width / Math.max(1, this.height);
+    this.camera.updateProjectionMatrix();
+
+    this.renderer.setPixelRatio(this.dpr);
+    this.renderer.setSize(this.width, this.height, false);
+    this.canvas.style.width = `${this.width}px`;
+    this.canvas.style.height = `${this.height}px`;
+
+    this.postPipeline.setSize(this.width, this.height, this.dpr);
+    this.roadReflector.setQuality(this.qualityTier);
+
+    if (!this._shouldAnimate()) {
+      this._scheduleStaticRender();
+    }
+  }
+
+  /**
+   * Frees all Three.js GPU resources, geometries, materials, textures, and DOM listeners.
+   */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+    if (this._staticRafId !== null) {
+      window.cancelAnimationFrame(this._staticRafId);
+      this._staticRafId = null;
+    }
+
+    this._unbindEvents();
+
+    this.driveController?.dispose?.();
+    this.postPipeline?.dispose?.();
+    this.weather?.dispose?.();
+    this.traffic?.dispose?.();
+    this.playerCar?.dispose?.();
+    this.roadReflector?.dispose?.();
+    this.city?.dispose?.();
+    this.texturePack?.dispose?.();
+    this.renderer?.dispose?.();
+  }
+
+  destroy() {
+    this.dispose();
+  }
+
+  // ==========================================================================
+  // INTERNAL LIFECYCLE, CAMERA, TRANSITIONS & QUALITY WATCHDOG
+  // ==========================================================================
+
+  _bindEvents() {
+    this._onResize = () => this.resize();
+    this._onVisibility = () => {
+      this.isHidden = Boolean(document.hidden);
+      if (!this.isHidden) {
+        this.lastTimestamp = 0;
+      }
+      this._syncLoop();
+    };
+    this._onMotionChange = (ev) => {
+      this.reducedMotion = Boolean(ev.matches);
+      if (this.reducedMotion && !this.driveActive) {
+        this._tx.active = false;
+        this.setMode(this.mode);
+      }
+      this._syncLoop();
+    };
+    this._onPointerMove = (ev) => {
+      if (this.width <= 0 || this.height <= 0) return;
+      this.targetPointerX = clamp((ev.clientX / this.width) * 2 - 1, -1, 1);
+      this.targetPointerY = clamp((ev.clientY / this.height) * 2 - 1, -1, 1);
+    };
+    this._onPointerLeave = () => {
+      this.targetPointerX = 0;
+      this.targetPointerY = 0;
+    };
+    this._onScroll = () => {
+      this.scrollRatio = this._readScrollRatio();
+      if (!this._shouldAnimate()) {
+        this.smoothedScroll = this.scrollRatio;
+        this._scheduleStaticRender();
+      }
+    };
+    this._onContextLost = (ev) => {
+      ev.preventDefault();
+      if (this.rafId !== null) {
+        window.cancelAnimationFrame(this.rafId);
+        this.rafId = null;
+      }
+    };
+    this._onContextRestored = () => {
+      this.lastTimestamp = 0;
+      this._syncLoop();
+    };
+
+    window.addEventListener("resize", this._onResize, { passive: true });
+    document.addEventListener("visibilitychange", this._onVisibility);
+    this.reducedMotionQuery?.addEventListener?.("change", this._onMotionChange);
+    window.addEventListener("pointermove", this._onPointerMove, { passive: true });
+    document.addEventListener("pointerleave", this._onPointerLeave, { passive: true });
+    window.addEventListener("scroll", this._onScroll, { passive: true });
+    this.canvas.addEventListener("webglcontextlost", this._onContextLost, false);
+    this.canvas.addEventListener("webglcontextrestored", this._onContextRestored, false);
+  }
+
+  _unbindEvents() {
+    window.removeEventListener("resize", this._onResize);
+    document.removeEventListener("visibilitychange", this._onVisibility);
+    this.reducedMotionQuery?.removeEventListener?.("change", this._onMotionChange);
+    window.removeEventListener("pointermove", this._onPointerMove);
+    document.removeEventListener("pointerleave", this._onPointerLeave);
+    window.removeEventListener("scroll", this._onScroll);
+    this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
+    this.canvas.removeEventListener("webglcontextrestored", this._onContextRestored);
+  }
+
+  _readScrollRatio() {
+    if (typeof window === "undefined" || typeof document === "undefined") return 0;
+    const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+    return clamp((window.scrollY || 0) / maxScroll, 0, 1);
+  }
+
+  _shouldAnimate() {
+    if (this.disposed || this.isHidden) return false;
+    if (this.driveActive) return true;
+    if (this.reducedMotion) return false;
+    return true;
+  }
+
+  _syncLoop() {
+    if (this._shouldAnimate()) {
+      if (this.rafId === null) {
+        this.lastTimestamp = 0;
+        this.rafId = window.requestAnimationFrame((ts) => this._tick(ts));
+      }
+      return;
+    }
+
+    if (this.rafId !== null) {
+      window.cancelAnimationFrame(this.rafId);
+      this.rafId = null;
+    }
+
+    if (!this.isHidden && !this.disposed) {
+      this._scheduleStaticRender();
+    }
+  }
+
+  _scheduleStaticRender() {
+    if (this.disposed || this.isHidden || this._staticRafId !== null) return;
+    this._staticRafId = window.requestAnimationFrame(() => {
+      this._staticRafId = null;
+      if (this.disposed || this.isHidden) return;
+      this._stepAndRender(0);
+    });
+  }
+
+  _applyLightingAndFogImmediate(preset) {
+    this.scene.background.set(preset.fogColor);
+    this.fog.color.set(preset.fogColor);
+    this.fog.density = preset.fogDensity;
+
+    this.ambientLight.color.set(preset.ambientColor);
+    this.ambientLight.intensity = preset.ambientIntensity;
+
+    this.hemiLight.color.set(preset.hemiSky);
+    this.hemiLight.groundColor.set(preset.hemiGround);
+    this.hemiLight.intensity = preset.hemiIntensity;
+
+    this.dirLight.color.set(preset.dirColor);
+    this.dirLight.intensity = preset.dirIntensity;
+  }
+
+  _applySharedPresetImmediate(preset) {
+    const u = this.sharedUniforms;
+    u.uModeIndex.value = preset.index;
+    u.uPrevModeIndex.value = preset.index;
+    u.uTransition.value = 1;
+    u.uWireframeMix.value = preset.wireframeMix;
+    u.uIridescentMix.value = preset.iridescentMix;
+    u.uWetness.value = preset.wetness;
+    u.uAccentPrimary.value.set(preset.accentPrimary);
+    u.uAccentSecondary.value.set(preset.accentSecondary);
+  }
+
+  _snapSubsystemsToPreset(preset) {
+    // Run several lightweight convergence ticks so exponentially-damped subsystem uniforms
+    // settle cleanly to the initial/snapped mode even on static reduced-motion frames.
+    for (let i = 0; i < 10; i += 1) {
+      this.city.update(0.1, this.elapsed, preset);
+      this.roadReflector.update(0.1, this.elapsed, preset);
+      this.weather.update(0.1, this.elapsed, preset, this.camera.position);
+      this.postPipeline.update(0.1, this.elapsed, preset, 0, 0);
+    }
+  }
+
+  _updateTransition(dt) {
+    const tx = this._tx;
+    if (!tx.active) {
+      return 0;
+    }
+
+    tx.elapsedMs += dt * 1000;
+    const rawT = clamp(tx.elapsedMs / tx.durationMs, 0, 1);
+    const eased = smoothstep(0, 1, rawT);
+    const target = tx.toPreset;
+
+    this.fog.color.copy(tx.startFogColor).lerp(tx.targetFogColor, eased);
+    this.scene.background.copy(this.fog.color);
+    this.fog.density = tx.startFogDensity + (target.fogDensity - tx.startFogDensity) * eased;
+
+    this.ambientLight.color.copy(tx.startAmbientColor).lerp(tx.targetAmbientColor, eased);
+    this.ambientLight.intensity =
+      tx.startAmbientIntensity + (target.ambientIntensity - tx.startAmbientIntensity) * eased;
+
+    this.hemiLight.color.copy(tx.startHemiSky).lerp(tx.targetHemiSky, eased);
+    this.hemiLight.groundColor.copy(tx.startHemiGround).lerp(tx.targetHemiGround, eased);
+    this.hemiLight.intensity =
+      tx.startHemiIntensity + (target.hemiIntensity - tx.startHemiIntensity) * eased;
+
+    this.dirLight.color.copy(tx.startDirColor).lerp(tx.targetDirColor, eased);
+    this.dirLight.intensity =
+      tx.startDirIntensity + (target.dirIntensity - tx.startDirIntensity) * eased;
+
+    const u = this.sharedUniforms;
+    u.uTransition.value = eased;
+    u.uWireframeMix.value =
+      tx.startWireframeMix + (target.wireframeMix - tx.startWireframeMix) * eased;
+    u.uIridescentMix.value =
+      tx.startIridescentMix + (target.iridescentMix - tx.startIridescentMix) * eased;
+    u.uWetness.value = tx.startWetness + (target.wetness - tx.startWetness) * eased;
+    u.uAccentPrimary.value.copy(tx.startAccentPrimary).lerp(tx.targetAccentPrimary, eased);
+    u.uAccentSecondary.value.copy(tx.startAccentSecondary).lerp(tx.targetAccentSecondary, eased);
+
+    // Expanding 3D spherical lidar scan wave: 0 -> 260m with smooth 0 -> 1 -> 0 envelope
+    u.uScanRadius.value = rawT * SCAN_MAX_RADIUS;
+    const attack = smoothstep(0.0, 0.08, rawT);
+    const decay = 1.0 - smoothstep(0.72, 1.0, rawT);
+    u.uScanActive.value = attack * decay;
+
+    const txPulse = Math.sin(Math.PI * rawT) * 0.92;
+
+    if (rawT >= 1) {
+      tx.active = false;
+      u.uScanActive.value = 0;
+      u.uScanRadius.value = 0;
+      u.uTransition.value = 1;
+      u.uPrevModeIndex.value = target.index;
+      this._applyLightingAndFogImmediate(target);
+      this._applySharedPresetImmediate(target);
+      return 0;
+    }
+
+    return txPulse;
+  }
+
+  _updateTourCamera(dt, snap = false) {
+    const pointerAlpha = snap ? 1 : 1 - Math.exp(-6.5 * dt);
+    const scrollAlpha = snap ? 1 : 1 - Math.exp(-7.5 * dt);
+
+    this.pointerX += (this.targetPointerX - this.pointerX) * pointerAlpha;
+    this.pointerY += (this.targetPointerY - this.pointerY) * pointerAlpha;
+    this.smoothedScroll += (this.scrollRatio - this.smoothedScroll) * scrollAlpha;
+
+    const s = clamp(this.smoothedScroll, 0, 1);
+    this._tourPosCurve.getPoint(s, this._tmpTourPos);
+    this._tourLookCurve.getPoint(s, this._tmpTourLook);
+
+    // Subtle organic breathing sway + damped pointer parallax
+    const swayX = this.reducedMotion ? 0 : Math.sin(this.elapsed * 0.42) * 0.16;
+    const swayY = this.reducedMotion ? 0 : Math.cos(this.elapsed * 0.34) * 0.08;
+
+    this._tmpTourPos.x += this.pointerX * 1.45 + swayX;
+    this._tmpTourPos.y += -this.pointerY * 0.62 + swayY;
+
+    this._tmpTourLook.x += this.pointerX * 3.8;
+    this._tmpTourLook.y += -this.pointerY * 1.85;
+
+    // Smooth ~0.45s blend when transitioning back from Free Drive chase cam to Scroll Tour
+    if (!snap && this._exitBlendElapsed < CAMERA_EXIT_BLEND_SEC) {
+      this._exitBlendElapsed = Math.min(CAMERA_EXIT_BLEND_SEC, this._exitBlendElapsed + dt);
+      const t = easeOutCubic(this._exitBlendElapsed / CAMERA_EXIT_BLEND_SEC);
+
+      this._tmpCamBlendPos.lerpVectors(this._exitFromPos, this._tmpTourPos, t);
+      this._tmpCamBlendLook.lerpVectors(this._exitFromLook, this._tmpTourLook, t);
+      this.camera.position.copy(this._tmpCamBlendPos);
+      this.camera.lookAt(this._tmpCamBlendLook);
+
+      const nextFov = this._exitFromFov + (BASE_FOV - this._exitFromFov) * t;
+      if (Math.abs(nextFov - this.camera.fov) > 0.02) {
+        this.camera.fov = nextFov;
+        this.camera.updateProjectionMatrix();
+      }
+      return;
+    }
+
+    this.camera.position.copy(this._tmpTourPos);
+    this.camera.lookAt(this._tmpTourLook);
+
+    if (Math.abs(this.camera.fov - BASE_FOV) > 0.02) {
+      this.camera.fov = BASE_FOV;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  _updateQualityWatchdog(rawDtSec) {
+    if (rawDtSec <= 0 || rawDtSec > 0.5) return;
+
+    const instFps = 1 / rawDtSec;
+    this.fps = this.fps * 0.9 + instFps * 0.1;
+
+    if (this.qualityLockedHigh || this.qualityTier === "low") {
+      return;
+    }
+    if (isQualityLockedHigh()) {
+      this.qualityLockedHigh = true;
+      return;
+    }
+
+    this._watchdogElapsed += rawDtSec;
+    this._watchdogFrames += 1;
+    this._watchdogFpsAvg = this._watchdogFpsAvg * 0.94 + instFps * 0.06;
+
+    if (
+      this._watchdogElapsed < WATCHDOG_MIN_SECONDS ||
+      this._watchdogFrames < WATCHDOG_MIN_FRAMES
+    ) {
+      return;
+    }
+
+    if (this.qualityTier === "high" && this._watchdogFpsAvg < 34) {
+      this._applyQualityTier("medium");
+    } else if (this.qualityTier === "medium" && this._watchdogFpsAvg < 24) {
+      this._applyQualityTier("low");
+    }
+  }
+
+  _applyQualityTier(nextTier) {
+    if (nextTier === this.qualityTier) return;
+    this.qualityTier = nextTier;
+    this._watchdogElapsed = 0;
+    this._watchdogFrames = 0;
+    this._watchdogFpsAvg = 60;
+
+    this.dpr = Math.min(window.devicePixelRatio || 1, getDprCapForTier(nextTier));
+    this.renderer.setPixelRatio(this.dpr);
+    this.renderer.setSize(this.width, this.height, false);
+    this.postPipeline.setQuality(nextTier);
+    this.postPipeline.setSize(this.width, this.height, this.dpr);
+    this.roadReflector.setQuality(nextTier);
+  }
+
+  _stepAndRender(dt) {
+    this.elapsed += dt;
+    this.sharedUniforms.uTime.value = this.elapsed;
+
+    // 1. Update 3D mode transition & spherical scan-wave
+    const txPulse = this._updateTransition(dt);
+
+    // 2. Step vehicle physics & camera (Free Drive owns camera; Scroll Tour owns camera otherwise)
+    const driveTel = this.driveController.update(dt, this.elapsed);
+
+    if (!this.driveActive) {
+      this._updateTourCamera(dt, dt === 0);
+    }
+
+    const boostAmount = this.driveActive && driveTel.boosting ? 1.0 : 0.0;
+    this.sharedUniforms.uBoostIntensity.value +=
+      (boostAmount - this.sharedUniforms.uBoostIntensity.value) * (dt > 0 ? Math.min(1, dt * 10) : 1);
+
+    // 3. Update city, wet road reflector, traffic/spinners, weather/sky & HDR post pipeline
+    const preset = this.activePreset;
+    this.city.update(dt, this.elapsed, preset);
+    this.roadReflector.update(dt, this.elapsed, preset);
+    this.traffic.update(dt, this.elapsed, preset);
+    this.weather.update(dt, this.elapsed, preset, this.camera.position);
+    this.postPipeline.update(
+      dt,
+      this.elapsed,
+      preset,
+      this.sharedUniforms.uBoostIntensity.value,
+      txPulse
+    );
+
+    // 4. Populate & forward live Free Drive HUD + Audio telemetry
+    const ht = this._hudTelemetry;
+    ht.active = this.driveActive;
+    ht.mode = this.mode;
+    ht.speedKmh = driveTel.speedKmh;
+    ht.rpmNorm = driveTel.rpmNorm;
+    ht.gear = driveTel.gear;
+    ht.boost = driveTel.boost;
+    ht.boosting = driveTel.boosting;
+    ht.drifting = driveTel.drifting;
+    ht.braking = driveTel.braking;
+    ht.x = driveTel.x;
+    ht.z = driveTel.z;
+    ht.heading = driveTel.heading;
+    ht.district = driveTel.district;
+    ht.weatherLabel = `FREE DRIVE // ${preset.weatherLabel}`;
+    ht.traffic = this.traffic.getTrafficPositions();
+
+    if (this.driveActive && this.onDriveTelemetry) {
+      this.onDriveTelemetry(ht);
+    }
+
+    // 5. Render full HDR post-processed frame
+    this.postPipeline.render();
+  }
+
+  _tick(ts) {
+    if (!this._shouldAnimate()) {
+      this.rafId = null;
+      return;
+    }
+
+    if (this.lastTimestamp === 0) {
+      this.lastTimestamp = ts;
+    }
+
+    const rawDt = Math.max(0, (ts - this.lastTimestamp) / 1000);
+    this.lastTimestamp = ts;
+
+    this._updateQualityWatchdog(rawDt);
+
+    const dt = Math.min(rawDt, MAX_DT);
+    this._stepAndRender(dt);
+
+    if (this._shouldAnimate()) {
+      this.rafId = window.requestAnimationFrame((nextTs) => this._tick(nextTs));
+    } else {
+      this.rafId = null;
+    }
+  }
+}
