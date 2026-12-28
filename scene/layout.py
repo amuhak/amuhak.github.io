@@ -17,8 +17,8 @@ PORT = {      # stacked up both walls, nearest highest, all inside the narrow fr
     'jobs':     (-1, -86, 16.4, .6, 6.0, 15.2, 33, '求人情報', 'box', 'amber', 'HELP WANTED', 'ink'),
 }
 LINKS = {     # small signs over the shop fronts: side, from, to, facade |lat|, z from/to, words, style, color
-    'raytracing':  (1, -36.5, -30.5, 17.5, 4.0, 5.1, '霞光学 KASUMI OPTICS', 'box', 'cool'),
-    'onebrc':      (1, -43.5, -37.5, 17.5, 4.25, 5.45, '十億行 1BRC', 'box', 'teal'),
+    'raytracing':  (1, -39.1, -33.1, 17.5, 4.0, 5.1, '霞光学 KASUMI OPTICS', 'box', 'cool'),
+    'onebrc':      (1, -45.3, -39.3, 17.5, 4.25, 5.45, '十億行 1BRC', 'box', 'teal'),
     'ghostwriter': (-1, -44, -36, 17.6, 4.2, 5.5, '代筆屋 GHOSTWRITER', 'neon', 'amber'),
     'bridge':      (-1, -34.5, -28.5, 16.8, 4.2, 5.4, '橋 ONE-SUIT', 'neon', 'cyan'),
 }
