@@ -4,7 +4,7 @@ const HAND = "46px 'Klee One', YuKyokasho, 'Yu Kyokasho', 'Hiragino Mincho ProN'
 export const LINES = 7, SEAL = { x: 922, y: 676, r: 60 };
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), make = (w = W, h = H) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 let seed = 7; const rnd = () => (seed = seed * 48271 % 2147483647) / 2147483647, wob = i => Math.sin(i * 12.9898) * 43758.5453 % 1;
-const split = globalThis.Intl?.Segmenter ? s => Array.from(new Intl.Segmenter().segment(s), x => x.segment) : s => [...s];
+export const split = globalThis.Intl?.Segmenter ? s => Array.from(new Intl.Segmenter().segment(s), x => x.segment) : s => [...s];
 
 function fibres(g, n, dark, light) { for (let i = 0; i < n; i++) { const x = rnd() * W, y = rnd() * H, a = rnd() * TAU, l = 6 + rnd() * 26; g.strokeStyle = i & 1 ? dark : light; g.lineWidth = .6 + rnd(); g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + Math.cos(a) * l, y + Math.sin(a) * l, x + Math.cos(a + .7) * l * 1.6, y + Math.sin(a + .7) * l * 1.6); g.stroke(); } }
 const say = (g, s, x, y, size, color, font = 'Oboro', align = 'left', gap = 0, w = 500) => { g.font = `${w} ${size}px '${font}', 'Oboro JP', sans-serif`; g.fillStyle = color; g.textAlign = align; g.letterSpacing = gap + 'px'; g.fillText(s, x, y); g.letterSpacing = '0px'; };
@@ -39,18 +39,20 @@ function envelope() {
 export async function makeLetter(reduced, sound) {
     const pen = await (await fetch(new URL('./pen.json', import.meta.url))).json();
     const canvas = make(), g = canvas.getContext('2d', { alpha: false }), sheet = drawSheet(), ink = make(), k = ink.getContext('2d'), env = envelope(), wax = sealStamp();
-    let glyphs = [], done = 0, part = 0, dirty = true, nib = false, beat = 0, act = null, front = null, post = null, got = null, slide = 1, seen = 0;
+    let glyphs = layout(''), done = 0, part = 0, dirty = true, nib = false, from = 0, to = 0, beat = 0, act = null, front = null, post = null, got = null, slide = 1, seen = 0;
     k.lineCap = k.lineJoin = 'round';
 
-    /** Where every character goes: [glyph, x, y, tilt]. Null when it does not fit on the sheet. */
+    /** The width of one character as it is drawn. Emoji and the like come from the system's own fonts, wide or narrow, and may paint past their own box. */
+    const wide = new Map(), width = c => { if (pen[c]) return pen[c][0] * K; let w = wide.get(c); if (w === undefined) { k.font = HAND; k.textAlign = 'left'; const m = k.measureText(c); wide.set(c, w = Math.max(m.width, m.actualBoundingBoxRight) + 3); } return w; };
+    /** Where every character goes: [glyph, x, y, tilt], and in `stops` where the caret stands before each index of the text. Null when it does not fit on the sheet. */
     function layout(text) {
-        const out = []; let x = 0, y = 0;
-        const put = word => { for (const c of word) { const p = pen[c], i = out.length; if (!p) k.font = HAND; const w = p ? p[0] * K : k.measureText(c).width + 3; if (x + w > WIDE - (y > LINES - 3 ? 126 : 0)) { if (c === ' ') continue; x = 0; y++; } out.push({ c, p, x: LEFT + x, y: TOP + y * LINE + wob(i) * 1.8, a: wob(i + 50) * .018 }); x += w; } };
+        const out = [], stops = out.stops = []; let x = 0, y = 0, n = 0; const stop = () => { stops[n] = { x: LEFT + x, y }; };
+        const put = word => { for (const c of word) { const p = pen[c], i = out.length, w = width(c); if (x + w > WIDE - (y > LINES - 3 ? 126 : 0)) { if (c === ' ') { stop(); n++; continue; } x = 0; y++; } stop(); out.push({ c, p, n, w, x: LEFT + x, y: TOP + y * LINE + wob(i) * 1.8, a: wob(i + 50) * .018 }); x += w; n += c.length; } };
         for (const [i, para] of text.split('\n').entries()) {
-            if (i) { x = 0; y++; }
-            for (const word of para.split(/(?<= )/)) { const cs = split(word), w = cs.reduce((n, c) => n + (pen[c] ? pen[c][0] * K : 49), 0) - (word.endsWith(' ') ? pen[' '][0] * K : 0); if (x && x + w > WIDE - (y > LINES - 3 ? 126 : 0) && w < WIDE * .7) { x = 0; y++; } put(cs); }
+            if (i) { stop(); n++; x = 0; y++; }
+            for (const word of para.split(/(?<= )/)) { if (y >= LINES) return null; const cs = split(word), w = cs.reduce((n, c) => n + width(c), 0) - (word.endsWith(' ') ? pen[' '][0] * K : 0); if (x && x + w > WIDE - (y > LINES - 3 ? 126 : 0) && w < WIDE * .7) { x = 0; y++; } put(cs); }
         }
-        return y < LINES ? out : null;
+        stop(); return y < LINES ? out : null;
     }
     /** Strokes of one character from point `a` to `b` (counted over all its strokes). A slanted nib: thin along the slant, wide across it. */
     function write(q, a, b) {
@@ -64,6 +66,10 @@ export async function makeLetter(reduced, sound) {
         }
         k.restore();
     }
+    const stopAt = i => { while (!glyphs.stops[i]) i--; return glyphs.stops[i]; };
+    /** The index nearest to `x` on line `y` of the sheet. */
+    function near(x, y) { const all = glyphs.stops, l = Math.max(0, Math.min(all.at(-1).y, y)); let best = 0, d = Infinity; all.forEach((s, i) => { if (s.y === l && Math.abs(s.x - x) < d) { d = Math.abs(s.x - x); best = i; } }); return best; }
+    function drawSelection() { const rows = []; for (const q of glyphs) if (q.n >= from && q.n < to) { const y = glyphs.stops[q.n].y, r = rows[y] ??= [q.x, 0]; r[1] = q.x + q.w; } g.fillStyle = 'rgba(192,57,43,.2)'; rows.forEach((r, y) => g.fillRect(r[0], TOP + y * LINE - 42, r[1] - r[0], 56)); }
     const points = q => q.p ? q.p.slice(1).reduce((n, s) => n + s.length / 2, 0) : 1;
     function rewrite(list, upto) { k.clearRect(0, 0, W, H); for (let i = 0; i < upto; i++) write(list[i], 0, 1e9); }
     function drawEnvelope(rise, drop, shut) { // rise: pocket up. drop: sheet pushed in. shut: flap closed
@@ -77,7 +83,7 @@ export async function makeLetter(reduced, sound) {
     }
     const beats = { seal: [.55, .95, 1.4, 1.75, 2.15], open: [.45, .95, 1.5] };
     function draw() {
-        if (!act) { g.drawImage(sheet, 0, 0); g.drawImage(ink, 0, 0); if (nib && !got && done === glyphs.length && slide >= 1 && beat % 1.1 < .6) { const q = glyphs.at(-1), x = q ? q.x + (q.p ? q.p[0] * K : 46) + 5 : LEFT + 2, y = q ? q.y : TOP; g.fillStyle = RED; g.fillRect(x, y - 38, 3, 48); } if (got) { cover(); thump(got.mark, 868, 652, 1, -.16); } if (slide < 1) { const y = H * ease(slide); g.drawImage(old, 0, y); g.fillStyle = 'rgba(110,80,40,.35)'; g.fillRect(0, y - 2, W, 2); } return; }
+        if (!act) { const at = nib && !got && slide >= 1; g.drawImage(sheet, 0, 0); if (at && from < to) drawSelection(); g.drawImage(ink, 0, 0); if (at && from === to && beat % 1.1 < .6) { const s = stopAt(from), y = TOP + s.y * LINE; g.strokeStyle = RED; g.lineWidth = 3; g.beginPath(); g.moveTo(s.x - 4, y + 11); g.lineTo(s.x + 5, y - 38); g.stroke(); } if (got) { cover(); thump(got.mark, 868, 652, 1, -.16); } if (slide < 1) { const y = H * ease(slide); g.drawImage(old, 0, y); g.fillStyle = 'rgba(110,80,40,.35)'; g.fillRect(0, y - 2, W, 2); } return; }
         const t = act.t, b = beats[act.kind];
         if (act.kind === 'seal') {
             drawEnvelope(ease(t / b[0]), ease((t - b[0]) / (b[1] - b[0])), ease((t - b[1]) / (b[2] - b[1]))); thump(wax, 512, 432, t - b[2], .07);
@@ -95,20 +101,23 @@ export async function makeLetter(reduced, sound) {
             const next = layout(t) ?? glyphs; let same = 0; while (same < next.length && same < glyphs.length && next[same].c === glyphs[same].c && next[same].x === glyphs[same].x && Math.abs(next[same].y - glyphs[same].y) < .01) same++;
             if (same < glyphs.length || now) { if (same < done || part || now) { done = now ? next.length : Math.min(same, done); part = 0; rewrite(next, done); } dirty = true; } glyphs = next;
         },
-        fresh() { if (!reduced) { old = make(); old.getContext('2d').drawImage(canvas, 0, 0); slide = 0; sound('paper'); } act = null; got = null; front = null; post = null; glyphs = []; done = part = 0; k.clearRect(0, 0, W, H); dirty = true; },
+        fresh() { if (!reduced) { old = make(); old.getContext('2d').drawImage(canvas, 0, 0); slide = 0; sound('paper'); } act = null; got = null; front = null; post = null; glyphs = layout(''); done = part = 0; k.clearRect(0, 0, W, H); dirty = true; },
         seal() { front = make(); const f = front.getContext('2d'); if (done < glyphs.length) { done = glyphs.length; part = 0; rewrite(glyphs, done); } f.drawImage(sheet, 0, 0); f.drawImage(ink, 0, 0); play('seal', [[0, 'paper'], [beats.seal[2], 'stamp'], [beats.seal[4], 'stamp']]); },
         /** The office's side of the envelope: who it goes to and when it came. */
         posted(to, date) { post = { to, mark: mark('引受', clock(date)) }; dirty = true; },
         /** The far end: the text here came out of the recipient's decryption. */
         opened(text, date) {
-            glyphs = layout(text) ?? []; done = glyphs.length; part = 0; rewrite(glyphs, done); got = { mark: mark('配達', clock(date)) };
+            glyphs = layout(text) ?? layout(''); done = glyphs.length; part = 0; rewrite(glyphs, done); got = { mark: mark('配達', clock(date)) };
             act = null; draw(); front = make(); front.getContext('2d').drawImage(canvas, 0, 0); if (reduced) { dirty = true; return Promise.resolve(); }
             play('open', [[0, 'tear'], [beats.open[0], 'paper']]); return new Promise(r => { end = r; });
         },
         /** True once the envelope is shut, then once it is postmarked. */
         get shut() { return act?.kind === 'seal' && act.t > beats.seal[2]; }, get marked() { return act?.kind === 'seal' && act.t > beats.seal[4]; },
-        /** Where the pen will go on writing. */
-        caret(on) { nib = on; beat = 0; dirty = true; },
+        /** The caret, or what is selected, between two indices of the text. */
+        caret(on, a, b) { nib = on; from = a; to = b; beat = 0; dirty = true; },
+        /** The index under a point of the sheet, and the one a key leads to from index `i`; `x` is the column that Up and Down keep to. */
+        index: (x, y) => near(x, Math.round((y + 16 - TOP) / LINE)), column: i => stopAt(i).x,
+        step(i, key, x) { const { y } = stopAt(i), last = glyphs.stops.at(-1).y; return key === 'Home' ? near(-1e9, y) : key === 'End' ? near(1e9, y) : key === 'ArrowUp' ? (y ? near(x, y - 1) : 0) : y < last ? near(x, y + 1) : glyphs.stops.length - 1; },
         tick(dt) {
             if (nib && !act && !got && !reduced) { const a = beat % 1.1 < .6; beat += dt; if (a !== beat % 1.1 < .6) dirty = true; }
             if (slide < 1) { slide += dt / .4; dirty = true; if (slide >= 1) old = null; }
