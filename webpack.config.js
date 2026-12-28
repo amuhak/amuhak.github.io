@@ -5,9 +5,11 @@ const MiniCssExtractPlugin = require('mini-css-extract-plugin');
 const HtmlWebpackPlugin = require('html-webpack-plugin');
 const HtmlMinimizerPlugin = require('html-minimizer-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
+const InlineCss = require('html-inline-css-webpack-plugin').default;
 
 module.exports = {
     mode: 'production', // or 'development' or 'none'
+    performance: { hints: false },
     entry: {
         index: './src/index.js',
         projects: './src/projects.js',
@@ -23,6 +25,12 @@ module.exports = {
             {
                 test: /\.css$/i,
                 use: [MiniCssExtractPlugin.loader, 'css-loader'],
+            },
+            {
+                // art never changes under the same name, so it can be cached for a year (see _headers)
+                test: /\.(avif|webp|jpg|bin|woff2|webm|mp4|opus|m4a)$/,
+                type: 'asset/resource',
+                generator: { filename: 'art/[name].[contenthash:10][ext]' },
             },
         ],
     },
@@ -46,9 +54,11 @@ module.exports = {
             chunks: ['about'],
             minify: true,
         }),
+        new InlineCss({ filter: f => f.endsWith('index.html') || f.includes('index.css') }),
         new CopyWebpackPlugin({
             patterns: [
                 { from: 'robots.txt', to: '.' },
+                { from: '_headers', to: '.' },
                 { from: 'src/data', to: 'data' },
             ],
         }),

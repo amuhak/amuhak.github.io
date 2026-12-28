@@ -10,10 +10,11 @@ export const surfaces = { screen: { w: 1024, h: 768 } };   // px; aspect ratio m
 export async function open(ctx) -> shop
 ```
 
-`ctx`: `{ phone, reduced, sound(name), say(text), signal }`
+`ctx`: `{ phone, reduced, sound(name), say(text), visit(url), signal }`
 - `reduced`: prefers-reduced-motion. No flicker, no looping motion; results appear at once.
 - `sound(name)`: names listed in the module's `export const sounds = [...]`. Never beeps.
 - `say(text)`: screen-reader announcement (polite). Meaningful events only.
+- `visit(url)`: opens a link in a new tab; call it from `up` only, on an object that would plausibly lead there.
 - `signal`: AbortSignal, aborted when the visitor leaves.
 
 `shop`:

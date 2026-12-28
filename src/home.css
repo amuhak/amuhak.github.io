@@ -1,0 +1,24 @@
+:root { color-scheme: dark; --warm: #ffe4bf; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #050404; color: var(--warm); font-family: 'Oboro', 'Inter', system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+#street { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(60% 9% at 50% 43%, #6b5a45, #0000), radial-gradient(70% 12% at 50% 84%, #2e261d, #0000), linear-gradient(#070606, #14100d 45%, #0a0807 65%, #0c0a08); }
+#still img, #live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+#still img { opacity: 0; transition: opacity .5s; }
+#still.in img { opacity: 1; }
+#live { opacity: 0; transition: opacity .7s; touch-action: none; }
+#live.on { opacity: 1; }
+/* the name reads before any picture has arrived, where the sign will be */
+h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(-50%, -50%); font-size: max(3.1vw, 5.6vh); font-weight: 400; letter-spacing: .1em; text-transform: uppercase; white-space: nowrap; color: #0000; -webkit-text-stroke: .035em var(--warm); text-shadow: 0 0 .5em #ffb86e90; transition: opacity .5s; pointer-events: none; }
+@media (max-aspect-ratio: 17/20) { h1 { top: 54.5%; font-size: min(9.4vw, 5vh); } }
+.pictured h1 { opacity: 0; }
+#signs a { position: absolute; display: block; border-radius: 2px; }
+#signs a:focus-visible { outline: 2px solid var(--warm); outline-offset: 4px; }
+#signs span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+#caption { position: absolute; left: 50%; bottom: calc(max(11vh, 84px) + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: 88vw; margin: 0; text-align: center; font-size: clamp(15px, 1.15vw, 21px); line-height: 1.45; text-wrap: balance; color: #f6e9d6; text-shadow: 0 0 2px #000, 0 1px 10px #000, 0 0 26px #000; opacity: 0; transition: opacity .25s; pointer-events: none; }
+#caption.on { opacity: 1; }
+#caption b { font-weight: 600; margin-right: .6em; }
+#bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 18px 26px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: clamp(18px, 3vw, 40px); font-size: 15px; background: linear-gradient(#0000, #000a); }
+#bar a, #bar button { color: #e9d9c2; text-decoration: none; padding: 8px 2px; opacity: .82; background: none; border: 0; font: inherit; cursor: pointer; }
+#bar a:hover, #bar button:hover, #bar :focus-visible { opacity: 1; text-decoration: underline; text-underline-offset: 6px; }
+@media (max-width: 480px) { #bar { gap: 0; justify-content: space-between; padding-left: 20px; padding-right: 20px; } #bar a, #bar button { padding: 12px 2px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

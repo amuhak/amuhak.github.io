@@ -1,0 +1,32 @@
+"""Where every sign stands. Plain data, shared by the scene and the packer."""
+# key: side (+1 = left of the picture), distance down the street, facade |lat|, metres out from/to, z from/to, words, style, color, latin, latin color
+LAND = {
+    'post':     (1, -34.5, 16.8, .5, 2.9, 5.2, 12.4, '郵便局', 'neon', 'red', 'SEALED POST', 'amber'),
+    'arcade':   (-1, -36.5, 16.9, .9, 3.6, 5.7, 14.0, '遊技場', 'neon', 'mag', 'ARCADE', 'cool'),
+    'station':  (1, -47.5, 17.5, .75, 3.6, 5.6, 16.0, '環状線', 'neon', 'cyan', 'LOOP LINE', 'cool'),
+    'workshop': (-1, -52, 17.4, .3, 3.3, 6.0, 16.6, '電脳工房', 'box', 'warm', 'BACKPROP', 'ink'),
+    'school':   (1, -64, 16.8, .95, 3.3, 6.1, 17.0, '夜間学校', 'neon', 'teal', 'NIGHT SCHOOL', 'cool'),
+    'jobs':     (-1, -72, 16.4, .2, 2.9, 5.4, 17.0, '職業案内', 'box', 'amber', 'HELP WANTED', 'ink'),
+}
+PORT = {      # stacked up both walls, nearest highest, all inside the narrow frame
+    'post':     (1, -49, 16.8, 1.2, 4.9, 26, 38, '郵便局', 'neon', 'red', 'SEALED POST', 'amber'),
+    'arcade':   (-1, -47, 16.9, 1.2, 5.0, 22.5, 34.5, '遊技場', 'neon', 'mag', 'ARCADE', 'cool'),
+    'station':  (1, -56, 17.5, 1.0, 4.4, 12.6, 24.4, '環状線', 'neon', 'cyan', 'LOOP LINE', 'cool'),
+    'workshop': (-1, -59, 17.4, 1.2, 4.6, 10.6, 22, '電脳工房', 'box', 'warm', 'BACKPROP', 'ink'),
+    'school':   (1, -74, 16.8, .6, 4.2, 12.4, 25, '夜間学校', 'neon', 'teal', 'NIGHT SCHOOL', 'cool'),
+    'jobs':     (-1, -86, 16.4, .6, 6.0, 14.4, 33, '職業案内', 'box', 'amber', 'HELP WANTED', 'ink'),
+}
+LINKS = {     # small signs over the shop fronts: side, from, to, facade |lat|, z from/to, words, style, color
+    'raytracing':  (1, -36.5, -30.5, 17.5, 4.0, 5.1, '霞光学 KASUMI OPTICS', 'box', 'cool'),
+    'onebrc':      (1, -43.5, -37.5, 17.5, 4.25, 5.45, '十億行 1BRC', 'box', 'teal'),
+    'ghostwriter': (-1, -44, -36, 17.6, 4.2, 5.5, '代筆屋 GHOSTWRITER', 'neon', 'amber'),
+    'bridge':      (-1, -34.5, -28.5, 16.8, 4.2, 5.4, '橋 ONE-SUIT', 'neon', 'cyan'),
+}
+POWER = {'post': 1900, 'arcade': 2100, 'station': 1900, 'workshop': 1500, 'school': 1500, 'jobs': 1500, 'name': 1500}
+KEEP = ('珈琲水鏡', '義肢工房', '夢ノ宿', '電氣鯉', '記憶買取', '天外', '雷電', '水鏡')      # the film's own signs further down the street
+NAME = {'land': dict(y=-60.0, z=8.0, size=3.15), 'port': dict(y=-44.0, z=5.7, size=3.5)}
+# cameras: position, aim, field of view in degrees across the whole rendered picture
+CAMS = {
+    'land': dict(loc=(-2.5, 1.0, .125), aim=(.3, -60, 5.6), hfov=58.7),
+    'port': dict(loc=(-1.2, 2.5, .14), aim=(0, -60, 12.5), vfov=74),
+}

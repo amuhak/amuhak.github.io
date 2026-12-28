@@ -1,0 +1,68 @@
+// A light layer, stored as log(1 + 80x) / log(1 + 960), added to the frame. `box` is where it lands in the picture, `src` where it sits in its file.
+export const LAYER_V = `#version 300 es
+precision highp float; uniform vec4 box, src; out vec2 v, q;
+void main() { vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); q = mix(box.xy, box.zw, c); v = mix(src.xy, src.zw, c); gl_Position = vec4(q * 2. - 1., 0., 1.); }`;
+export const LAYER_F = `#version 300 es
+precision highp float; in vec2 v, q; out vec4 o; uniform sampler2D tex; uniform float gain; uniform vec4 hole;
+void main() {
+    if (q.x > hole.x && q.x < hole.z && q.y > hole.y && q.y < hole.w) discard;      // the sharp crop goes here
+    o = vec4((exp(texture(tex, v).rgb * 6.867974) - 1.) / 80. * gain, 1.);
+}`;
+export const DOWN = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D tex; uniform vec2 px; uniform float first;
+vec3 s(float x, float y) { vec3 c = texture(tex, v + px * vec2(x, y)).rgb; return first > 0. ? c / (1. + .25 * max(c.r, max(c.g, c.b))) : c; }
+void main() { o = vec4(s(0., 0.) * .25 + (s(-1., -1.) + s(1., -1.) + s(-1., 1.) + s(1., 1.)) * .125 + (s(-2., 0.) + s(2., 0.) + s(0., -2.) + s(0., 2.)) * .0625, 1.); }`;
+export const UP = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D tex; uniform vec2 px; uniform float gain;
+void main() { vec3 c = texture(tex, v).rgb * 4.; for (int i = 0; i < 4; i++) { vec2 d = vec2(i & 1, i >> 1) * 2. - 1.; c += texture(tex, v + px * d).rgb * 1.5 + texture(tex, v + px * 1.7 * (i < 2 ? vec2(d.x, 0.) : vec2(0., d.x))).rgb * 1.5; } o = vec4(c / 16. * gain, 1.); }`;
+// Everything that moves. `v` is the screen, `map` takes it to the picture (which is a little wider than the screen).
+export const FRAME = `#version 300 es
+precision highp float; precision highp sampler3D;
+in vec2 v; out vec4 o;
+uniform sampler2D scene, glow, wide, aux; uniform sampler3D tone;
+uniform vec4 map; uniform vec2 size; uniform float t, wet, rain, grain, fade; uniform vec3 cam, F, R, U; uniform vec2 tanv, sway; uniform vec4 rip[10];
+float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+vec3 h3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
+float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + 1.), f.x), f.y); }
+vec3 ray(vec2 p) { return normalize(F + R * (p.x * 2. - 1.) * tanv.x + U * (1. - p.y * 2.) * tanv.y); }
+vec2 unray(vec3 d) { float z = max(dot(d, F), 1e-3); return vec2(dot(d, R) / z / tanv.x * .5 + .5, .5 - dot(d, U) / z / tanv.y * .5); }
+// rings from falling drops: one drop per cell and period, always inside its cell
+vec2 drops(vec2 p, float cell, float rate, float seed) {
+    vec2 i = floor(p / cell); vec3 h = h3(i + seed); float T = t * rate + h.z, k = floor(T), a = T - k; h = h3(i + seed + k * 17.); vec2 d = p - (i + .5 + (h.xy - .5) * .3) * cell; float r = length(d) + 1e-4, c = a * cell * .36;
+    float x = (r - c) / (.012 + .02 * a); return d / r * sin(x * 2.6) * exp(-x * x * .5) * (1. - a) * (1. - a) * smoothstep(0., .04, a) * step(h.z, rain);
+}
+vec2 slope(vec2 p, float d) {       // slope of the water at a road point, d metres away
+    float near = exp(-d * .30); vec2 s = vec2(0.);
+    if (near > .02) { s += (drops(p, .34, 1.1, 1.) + drops(p + .17, .47, .9, 7.) + drops(p + .31, .27, 1.4, 13.)) * .055 * near; }
+    s += (vec2(noise(p * 3.1 + t * .35), noise(p * 3.1 + 9. - t * .3)) - .5) * .010 + (vec2(noise(p * 11. + t * .9), noise(p * 11. + 5. - t)) - .5) * .010 * exp(-d * .12);
+    for (int i = 0; i < 10; i++) {
+        float a = t - rip[i].z; if (a < 0. || a > 4. || rip[i].w <= 0.) continue;
+        vec2 q = p - rip[i].xy; float r = length(q) + 1e-3, x = (r - .42 * a) / (.05 + .10 * a); s += q / r * sin(x * 3.4) * exp(-x * x * .6) * rip[i].w * exp(-a * 1.1) / (1. + r * 2.2) * .13;
+    }
+    return s;
+}
+float streaks(vec2 p, float D, float seed) {      // rain at D metres; p in picture heights
+    float f = .5 / tanv.y, len = .20 * f / D, w = .030 * f / D * 6.; p.x += p.y * .045; float c = floor(p.x / w), h = h1(vec2(c, seed)); float y = p.y / (len * 7.) - t * 8.5 / D * f / (len * 7.) - h * 31., k = floor(y); vec3 q = h3(vec2(c, k + seed));
+    if (q.z > rain) return 0.; float x = abs(p.x / w - c - .2 - .6 * q.x) * w, a = max(.0011 * f / D, .55 / size.y); float s = (fract(y) - q.y * .8) * 7.;
+    return smoothstep(a, a * .2, x) * smoothstep(0., .5, s) * smoothstep(1.1, .7, s) * min(1., .0011 * f / D / a * 1.6);
+}
+void main() {
+    vec2 p = v * map.xy + map.zw, p0 = p; vec3 A = texture(aux, p).rgb; float Z = exp2((A.g - .2) * 10.);
+    p += sway / vec2(tanv.x, tanv.y) * .5 / max(Z, 6.); A = texture(aux, p).rgb; float road = A.r; Z = exp2((A.g - .2) * 10.); p = p0 + sway / tanv * .5 / max(Z, 6.);
+    vec2 g = p;
+    if (road > .01) {
+        vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); vec2 w = cam.xy + d.xy * k; vec2 s = slope(w, k) * wet;
+        // beyond a few metres single waves are smaller than a pixel: what is left is a restless vertical smear
+        float far = smoothstep(2., 14., k); s.y += (noise(vec2(p.x * 260., p.y * 900. - t * 1.6)) - .5) * .010 * far * wet;
+        vec3 n = normalize(vec3(-s, 1.)), r = reflect(d, n); r.z = max(r.z, 2e-3); g = mix(p, unray(vec3(r.xy, -r.z)), road); g = clamp(g, vec2(.002), vec2(.998));
+    }
+    vec3 c = texture(scene, g).rgb; if (texture(aux, g).r < .5 * road) c = texture(scene, p).rgb;
+    vec3 b = texture(glow, p).rgb, W = texture(wide, p).rgb;
+    c += b * .045 + W * .010;
+    float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * smoothstep(8., 60., Z) * .11 * (1. - road);
+    if (rain > 0.) { vec2 q = vec2(p0.x * tanv.x / tanv.y, p0.y); vec3 L = W * .55 + b * .35 + .0015; c += L * (streaks(q, 1.6, 3.) * .5 + streaks(q, 3.2, 5.) * .8 + streaks(q, 6., 9.) + (streaks(q, 11., 11.) + streaks(q, 11., 23.)) * .8); }
+    vec2 e = v - .5; c *= 1. - dot(e, e) * .8;
+    vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb;
+    float n = h1(gl_FragCoord.xy + fract(t * 7.13) * 911.) + h1(gl_FragCoord.xy + fract(t * 5.31) * 577. + 31.) - 1.;
+    o = vec4((x + n * (.0035 + grain * sqrt(x) * (1. - x * .5))) * fade, 1.);
+}`;
