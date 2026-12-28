@@ -25,9 +25,9 @@ export function upload(gl, image) {
     const t = texture(gl); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, image); image.close?.(); return t;
 }
-/** A canvas that changes, read back in linear light with every smaller size ready (the smallest ones colour the room). */
+/** A canvas that changes, with every smaller size ready (the smallest ones colour the room). Not an sRGB texture: Chrome copies a canvas into one 12 times slower, so ROOM does the conversion. */
 export function mirror(gl, canvas) {
-    const t = texture(gl), n = Math.floor(Math.log2(Math.max(canvas.width, canvas.height))) + 1; gl.texStorage2D(gl.TEXTURE_2D, n, gl.SRGB8_ALPHA8, canvas.width, canvas.height); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    const t = texture(gl), n = Math.floor(Math.log2(Math.max(canvas.width, canvas.height))) + 1; gl.texStorage2D(gl.TEXTURE_2D, n, gl.RGBA8, canvas.width, canvas.height); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
     const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameteri(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return { t, refresh() { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas); gl.generateMipmap(gl.TEXTURE_2D); }, free() { gl.deleteTexture(t); } };
 }

@@ -71,11 +71,12 @@ void main() {
 export const ROOM = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D base, live, s0, s1, s2, s3; uniform mat3 h0, h1, h2, h3; uniform vec4 kind; uniform float gain, spill;
 vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; }
+vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 void main() {
     vec3 b = dec(texture(base, v).rgb), l = dec(texture(live, v).rgb) * gain, tint = vec3(0.); float sum = 1e-5, hit = 0.; vec3 on = vec3(0.);
 #define SURFACE(S, M, K) if (K > 0.) { vec3 q = M * vec3(v, 1.); vec2 u = q.xy / q.z, c = clamp(u, 0., 1.), dx = dFdx(u), dy = dFdy(u); float d = distance(u, c); \\
-        if (d == 0.) { vec3 x = textureGrad(S, u, dx, dy).rgb; hit = 1.; if (K > 1.5) { b *= x; on = l * .0; } else on = l * x; } \\
-        else if (K < 1.5) { float w = 1. / (.03 + d * d); tint += textureLod(S, mix(c, vec2(.5), .25), 6.5).rgb * w; sum += w; } }
+        if (d == 0.) { vec3 x = lin(textureGrad(S, u, dx, dy).rgb); hit = 1.; if (K > 1.5) { b *= x; on = l * .0; } else on = l * x; } \\
+        else if (K < 1.5) { float w = 1. / (.03 + d * d); tint += lin(textureLod(S, mix(c, vec2(.5), .25), 6.5).rgb) * w; sum += w; } }
     SURFACE(s0, h0, kind.x) SURFACE(s1, h1, kind.y) SURFACE(s2, h2, kind.z) SURFACE(s3, h3, kind.w)
     o = vec4(b + (hit > 0. ? on : l * tint / sum * spill), 1.);
 }`;
