@@ -75,11 +75,11 @@ def mat():
     nc = g.n('Bump', {'Distance': 1.0, 'Strength': 1.0, 'Height': lerp(pud, film, X(wob, 1.0)), 'Normal': up}).outputs[0]
     far = g.rng(g.n('CameraData').outputs['View Distance'], 3.0, 16.0); cr = lerp(thin, ROUGH[0], ROUGH[1]); cr = M('POWER', add(M('POWER', cr, 4.0), X(far, X(lerp(thin, FAR[0], FAR[1]), lerp(thin, FAR[0], FAR[1])))), .25); cr = lerp(pud, cr, .010)      # stones smaller than a pixel count as roughness
     road = g.n('BsdfPrincipled', {'Base Color': col, 'Roughness': lerp(iron, .60, .38), 'Normal': nb, 'Coat Weight': X(SHINE, lerp(pa, 1.0, .35)), 'Coat IOR': 1.36, 'Coat Roughness': cr, 'Coat Normal': nc}).outputs[0]
-    # ---- oil: a film 200 to 760 nm thick, drawn out into swirls. Its color is worked out per wavelength and tints the reflection, because at this low angle the plain film shows no color.
+    # ---- oil: a film 200 to 760 nm thick, drawn out into swirls. Its color is worked out per wavelength and tints the reflection, because at this low angle the plain film shows no color. Only on standing water: on bare stones it reads as color noise.
     f = warp(warp(g.vm('MULTIPLY', p, (1.0, .6, 1.0)), .9, 1.3), 2.6, .40); th = g.noise(f, 1.3, 3, .5); spots = g.rng(g.noise(p, .42, 2), .54, .64, smooth=True)
     for cx, cy, w in SPILLS: spots = mx(spots, g.rng(add(g.vm('LENGTH', g.comb(sub(x, cx), X(sub(y, cy), .6), 0.0)), X(sub(g.noise(p, 1.6, 4), .5), 1.1)), w, w * .55, smooth=True))
     nm = g.rng(th, .30, .72, 200.0, 760.0); wave = [M('MULTIPLY_ADD', M('COSINE', M('DIVIDE', X(nm, 4 * math.pi * 1.45), l)), -.5, .5) for l in (650.0, 540.0, 450.0)]
-    tint = g.mix(OIL, (.8, .8, .8), g.vm('SCALE', g.comb(*wave), scale=1.15)); oil = X(X(spots, mx(pud, X(damp, .30))), g.n('Fresnel', {'IOR': 1.6, 'Normal': nc}).outputs[0])
+    tint = g.mix(OIL, (.8, .8, .8), g.vm('SCALE', g.comb(*wave), scale=1.15)); oil = X(X(spots, pud), g.n('Fresnel', {'IOR': 1.6, 'Normal': nc}).outputs[0])
     film = g.n('BsdfPrincipled', {'Base Color': tint, 'Metallic': 1.0, 'Roughness': g.m('ADD', cr, .012), 'Normal': nc}).outputs[0]
     g.out(g.n('MixShader', {0: oil, 1: road, 2: film}).outputs[0], disp=ground); a = g.n('OutputAOV', {'Value': pud}); a.aov_name = 'Water'; return m
 def relief(o, px=1.5):

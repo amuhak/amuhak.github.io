@@ -15,17 +15,10 @@ void main() { o = vec4(s(0., 0.) * .25 + (s(-1., -1.) + s(1., -1.) + s(-1., 1.) 
 export const UP = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D tex; uniform vec2 px; uniform float gain;
 void main() { vec3 c = texture(tex, v).rgb * 4.; for (int i = 0; i < 4; i++) { vec2 d = vec2(i & 1, i >> 1) * 2. - 1.; c += texture(tex, v + px * d).rgb * 1.5 + texture(tex, v + px * 1.7 * (i < 2 ? vec2(d.x, 0.) : vec2(0., d.x))).rgb * 1.5; } o = vec4(c / 16. * gain, 1.); }`;
-// Everything that moves. `v` is the screen, `map` takes it to the picture (which is a little wider than the screen).
-export const FRAME = `#version 300 es
-precision highp float; precision highp sampler3D;
-in vec2 v; out vec4 o;
-uniform sampler2D scene, glow, wide, aux; uniform sampler3D tone;
-uniform vec4 map; uniform vec2 size; uniform float t, near, wet, rain, grain, fade, veil; uniform vec3 cam, F, R, U; uniform vec2 tanv, sway; uniform vec4 rip[10];
-float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+// Rain on water: needs the uniforms t, rain and rip.
+export const WAVES = `float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 h3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + 1.), f.x), f.y); }
-vec3 ray(vec2 p) { return normalize(F + R * (p.x * 2. - 1.) * tanv.x + U * (1. - p.y * 2.) * tanv.y); }
-vec2 unray(vec3 d) { float z = max(dot(d, F), 1e-3); return vec2(dot(d, R) / z / tanv.x * .5 + .5, .5 - dot(d, U) / z / tanv.y * .5); }
 // rings from falling drops: one drop per cell and period, always inside its cell
 vec2 drops(vec2 p, float cell, float rate, float seed) {
     vec2 i = floor(p / cell); vec3 h = h3(i + seed); float T = t * rate + h.z, k = floor(T), a = T - k; h = h3(i + seed + k * 17.); vec2 d = p - (i + .5 + (h.xy - .5) * .3) * cell; float r = length(d) + 1e-4, c = a * cell * .36;
@@ -41,6 +34,15 @@ vec2 slope(vec2 p, float d) {       // slope of the water at a road point, d met
     }
     return s;
 }
+`;
+// Everything that moves. `v` is the screen, `map` takes it to the picture (which is a little wider than the screen).
+export const FRAME = `#version 300 es
+precision highp float; precision highp sampler3D;
+in vec2 v; out vec4 o;
+uniform sampler2D scene, glow, wide, aux; uniform sampler3D tone;
+uniform vec4 map; uniform vec2 size; uniform float t, near, wet, rain, grain, fade, veil; uniform vec3 cam, F, R, U; uniform vec2 tanv, sway; uniform vec4 rip[10];
+${WAVES}vec3 ray(vec2 p) { return normalize(F + R * (p.x * 2. - 1.) * tanv.x + U * (1. - p.y * 2.) * tanv.y); }
+vec2 unray(vec3 d) { float z = max(dot(d, F), 1e-3); return vec2(dot(d, R) / z / tanv.x * .5 + .5, .5 - dot(d, U) / z / tanv.y * .5); }
 // where drops hit the asphalt: a short bright fleck, squeezed flat by the low view
 float splash(vec2 p, float water) {
     vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); if (k > 16.) return 0.; vec2 w = cam.xy + d.xy * k; float s = 0.;
@@ -66,7 +68,7 @@ vec2 aside(vec2 p) {
     if (g < 0.) return p; float a = g, b = max(g - e, 0.); for (int i = 0; i < 4; i++) { float m = (a + b) * .5; if (at(p + s * m) < m) a = m; else b = m; } return p + s * a;
 }
 void main() {
-    vec2 p0 = v * map.xy + map.zw, p = aside(p0); vec3 A = texture(aux, p).rgb; float dry = A.b, road = veil > 0. ? 0. : max(A.r, .10 * dry), Z = exp2((A.g - .2) * 10.);
+    vec2 p0 = v * map.xy + map.zw, p = aside(p0); vec4 A = texture(aux, p); float dry = A.b, road = veil > 0. ? 0. : max(A.r, .10 * dry), Z = exp2((A.g - .2) * 10.);
     vec2 g = p;
     if (road > .01) {
         vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); vec2 w = cam.xy + d.xy * k; vec2 s = slope(w, k) * wet;
@@ -75,7 +77,7 @@ void main() {
         vec3 n = normalize(vec3(-s, 1.)), r = reflect(d, n); r.z = max(r.z, 2e-3); g = mix(p, unray(vec3(r.xy, -r.z)), road); g = clamp(g, vec2(.002), vec2(.998));
     }
     vec3 c = texture(scene, g).rgb; if (texture(aux, g).b < .5 * dry) c = texture(scene, p).rgb;
-    if (dry > .5 && rain > 0.) c += splash(p, A.r) * (texture(wide, p).rgb * .9 + .004);
+    if (dry > .5 && rain > 0.) c += splash(p, veil > 0. ? A.a : A.r) * (texture(wide, p).rgb * .9 + .004);
     vec3 b = texture(glow, p).rgb, W = texture(wide, p).rgb;
     c += b * .045 + W * .010;
     float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * (veil > 0. ? A.r : smoothstep(8., 60., Z) * (1. - dry)) * .11;

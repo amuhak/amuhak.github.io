@@ -75,16 +75,21 @@ export class Street {
         const { gl } = this; let s = this.main; this.chain.forEach((c, i) => { this.to(c); this.use(this.pg.down, { tex: s.t, px: [1 / s.w, 1 / s.h], first: i ? 0 : 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3); s = c; });
         gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); for (let i = this.chain.length - 2; i >= 1; i--) { const a = this.chain[i + 1], b = this.chain[i]; this.to(b); this.use(this.pg.up, { tex: a.t, px: [1 / a.w, 1 / a.h], gain: .9 }); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.disable(gl.BLEND);
     }
-    frame(t, dt) {
-        const { gl } = this; this.t = t; if (!this.layers.depth || gl.isContextLost()) return; this.now ??= {}; let move = this.dirty;
+    /** Every sign's light a moment later. True when something changed. */
+    power(t, dt) {
+        this.t = t; this.now ??= {}; let move = false;
         for (const k in this.goal) {
             const g = this.goal[k], l = this.level[k] ?? 0; let v = Math.abs(g - l) < .002 ? g : l + (g - l) * (1 - Math.exp(-dt * 5)), out = v; const f = this.flick[k];
             if (f) { const hit = f.n.find(q => t >= q[0] && t < q[1]); if (t > f.end) { delete this.flick[k]; v = out = g; } else { v = l; out = hit ? g * hit[2] : g * .03; } }
             this.level[k] = v; if (Math.abs((this.now[k] ?? -1) - out) > .0004) { this.now[k] = out; move = true; }
         }
-        if (move) { this.compose(); this.dirty = false; }
+        const rip = this.ripBuf ??= new Float32Array(40); rip.fill(0); this.rips.forEach((r, i) => rip.set(r, i * 4)); return move;
+    }
+    frame(t, dt) {
+        const { gl } = this; if (!this.layers.depth || gl.isContextLost()) return;
+        if (this.power(t, dt) || this.dirty) { this.compose(); this.dirty = false; }
         const q = 1 - Math.exp(-dt * 3), idle = this.opt.reduced ? 0 : 1; for (const i of [0, 1]) this.sway[i] += ((this.mouse[i] + idle * Math.sin(t * (i ? .31 : .23)) * .25) * (i ? .06 : .17) - this.sway[i]) * q;
-        const rip = this.ripBuf ??= new Float32Array(40); rip.fill(0); this.rips.forEach((r, i) => rip.set(r, i * 4)); const c = this.view; this.to(null); const map = this.zoom ? this.closer(this.zoom) : this.map;
+        const rip = this.ripBuf, c = this.view; this.to(null); const map = this.zoom ? this.closer(this.zoom) : this.map;
         this.use(this.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.layers.depth, veil: 0, tone: this.tone, map, near: 6, size: [this.w, this.h], t: t % 1000, wet: 1, rain: this.opt.reduced ? 0 : this.opt.rain ?? .55, grain: .022, fade: this.fade, cam: this.meta.cam.loc, F: c.F, R: c.R, U: c.U, tanv: c.tan, sway: this.sway, rip });
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
