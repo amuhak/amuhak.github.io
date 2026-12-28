@@ -29,4 +29,8 @@ NAME = {'land': dict(y=-60.0, z=8.0, size=3.15), 'port': dict(y=-44.0, z=5.7, si
 CAMS = {
     'land': dict(loc=(-2.5, 1.0, .125), aim=(.3, -60, 5.6), hfov=58.7),
     'port': dict(loc=(-1.2, 2.5, .14), aim=(0, -60, 12.5), vfov=74),
+    'arcade_land': dict(loc=(-22.35, -38.1, 2.02), aim=(-24.1, -38.1, 1.62), hfov=62),
+    'arcade_port': dict(loc=(-22.45, -38.1, 2.02), aim=(-24.1, -38.1, 1.55), vfov=74),
+    'arcade_door': dict(loc=(-11.5, -36.0, 1.6), aim=(-22, -38.1, 1.7), hfov=62),
+    'arcade_in': dict(loc=(-18.2, -37.7, 1.62), aim=(-25, -38.1, 1.55), hfov=62),
 }
