@@ -2,7 +2,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: #050404; color: var(--warm); font-family: 'Oboro', 'Inter', system-ui, sans-serif; overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; -webkit-user-select: none; user-select: none; }
 input, textarea { -webkit-user-select: text; user-select: text; }
-#street { position: fixed; inset: 0; overflow: hidden; background: radial-gradient(60% 9% at 50% 43%, #6b5a45, #0000), radial-gradient(70% 12% at 50% 84%, #2e261d, #0000), linear-gradient(#070606, #14100d 45%, #0a0807 65%, #0c0a08); }
+#street { touch-action: pinch-zoom; position: fixed; inset: 0; overflow: hidden; background: radial-gradient(60% 9% at 50% 43%, #6b5a45, #0000), radial-gradient(70% 12% at 50% 84%, #2e261d, #0000), linear-gradient(#070606, #14100d 45%, #0a0807 65%, #0c0a08); }
 #still img, #live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 #still img { opacity: 0; transition: opacity .5s; }
 #still.in img { opacity: 1; }
@@ -21,10 +21,13 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #caption b { font-weight: 600; margin-right: .6em; }
 #said, #under { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 #hands { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
-#out, #skip, #xray { display: none; }
-.strolling :is(#skip, #xray) { display: block; }
+#out, #skip, #goin, #xray { display: none; }
+.strolling.led #skip, .strolling.near:not(.led) #goin, .strolling #xray { display: block; }
+#hint { position: absolute; left: 50%; transform: translateX(-50%); bottom: calc(66px + env(safe-area-inset-bottom)); margin: 0; padding: 5px 14px 9px; background: #050404b3; text-align: center; font-size: 15px; color: #f6e9d6; text-shadow: 0 0 2px #000, 0 1px 10px #000, 0 0 22px #000; opacity: 0; transition: opacity .8s; pointer-events: none; }
+#hint.on { opacity: .9; }
+#hint::after { content: ''; display: block; width: 8px; height: 8px; margin: 2px auto 0; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 #bar #xray { touch-action: none; }
-.strolling #full, .inside.homeward #out { display: none; }
+.strolling #full { display: none; }
 /* the bare model is bright: dark words on it */
 .strolling:has(#xray[aria-pressed=true]) #bar :is(a, button) { color: #06080f !important; text-shadow: 0 0 6px rgb(255 255 255 / .35); transition: color .3s .15s; }
 #bar #xray[aria-pressed=true] { opacity: 1; color: #7fe3ee; }
