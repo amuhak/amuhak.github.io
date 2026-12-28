@@ -109,6 +109,8 @@ export class DriveHud {
     onRespawn = null,
     onTouchControl = null,
     onOpenLandmark = null,
+    onCycleCamera = null,
+    onToggleRadio = null,
   } = {}) {
     this.container = container || null;
     this.onExitDrive = typeof onExitDrive === "function" ? onExitDrive : null;
@@ -117,10 +119,16 @@ export class DriveHud {
     this.onRespawn = typeof onRespawn === "function" ? onRespawn : null;
     this.onTouchControl = typeof onTouchControl === "function" ? onTouchControl : null;
     this.onOpenLandmark = typeof onOpenLandmark === "function" ? onOpenLandmark : null;
+    this.onCycleCamera = typeof onCycleCamera === "function" ? onCycleCamera : null;
+    this.onToggleRadio = typeof onToggleRadio === "function" ? onToggleRadio : null;
 
     this.active = false;
     this.mode = "voltage";
     this.audioEnabled = false;
+    this.radioEnabled = false;
+    this.cameraMode = "chase";
+    this._gateFlashUntil = 0;
+    this._gateFlashText = "";
     this.speedUnit = "MPH";
     try {
       const savedUnit = typeof window !== "undefined" ? window.localStorage?.getItem("driveSpeedUnit") : null;
@@ -161,6 +169,8 @@ export class DriveHud {
       compassText: "",
       coordsText: "",
       landmarkId: "",
+      circuitText: "",
+      driftText: "",
     };
 
     this._nearbyLandmark = null;
@@ -227,6 +237,10 @@ export class DriveHud {
           <div class="drive-hud__district-name" data-ref="districtName">EDEN FALLS</div>
           <div class="drive-hud__district-sub" data-ref="districtSub">CASCADE BOULEVARD</div>
         </div>
+        <div class="drive-hud__circuit" data-ref="circuitPill">
+          <span class="drive-hud__circuit-gate" data-ref="circuitText">GATE 0/6</span>
+          <span class="drive-hud__circuit-drift" data-ref="driftText" hidden></span>
+        </div>
         <div class="drive-hud__hints" aria-label="Driving controls">
           <span><kbd>WASD</kbd> Drive</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
@@ -234,9 +248,13 @@ export class DriveHud {
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>SHIFT</kbd> Boost</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
-          <span><kbd>R</kbd> Respawn</span>
+          <span><kbd>C</kbd> Cam</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
-          <span><kbd>F</kbd> Open Billboard</span>
+          <span><kbd>V</kbd> Radio</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>H</kbd> Horn</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>F</kbd> Billboard</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>1-3/0</kbd> World</span>
         </div>
@@ -258,6 +276,12 @@ export class DriveHud {
           <div class="drive-hud__mode-group" role="group" aria-label="World mode">
             ${modeBtnsMarkup}
           </div>
+          <button type="button" class="drive-hud__btn drive-hud__btn--cam" data-action="camera" title="Cycle camera view (C)">
+            <span data-ref="cameraLabel">CAM: CHASE</span>
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--radio" data-action="radio" aria-pressed="false" title="Toggle Synthwave Radio (V)">
+            <span data-ref="radioLabel">RADIO</span>
+          </button>
           <button type="button" class="drive-hud__btn drive-hud__btn--sfx" data-action="audio" aria-pressed="false" title="Toggle audio synthesis">
             <svg class="drive-hud__icon" viewBox="0 0 16 16" aria-hidden="true">
               <path d="M2.5 6.2H5.2L8.6 3.2V12.8L5.2 9.8H2.5V6.2Z" fill="currentColor"></path>
@@ -361,6 +385,8 @@ export class DriveHud {
 
     this.refs.exitBtn = root.querySelector('[data-action="exit"]');
     this.refs.audioBtn = root.querySelector('[data-action="audio"]');
+    this.refs.cameraBtn = root.querySelector('[data-action="camera"]');
+    this.refs.radioBtn = root.querySelector('[data-action="radio"]');
     this.refs.respawnBtn = root.querySelector('[data-action="respawn"]');
     this.refs.speedUnitBtn = root.querySelector('[data-action="unit"]');
     this.refs.steerGroup = root.querySelector(".drive-hud__touch-group--left");
@@ -384,6 +410,12 @@ export class DriveHud {
     }
     if (this.refs.audioBtn) {
       addListener(this.refs.audioBtn, "click", () => this.onToggleAudio?.());
+    }
+    if (this.refs.cameraBtn) {
+      addListener(this.refs.cameraBtn, "click", () => this.onCycleCamera?.());
+    }
+    if (this.refs.radioBtn) {
+      addListener(this.refs.radioBtn, "click", () => this.onToggleRadio?.());
     }
     if (this.refs.respawnBtn) {
       addListener(this.refs.respawnBtn, "click", () => this.onRespawn?.());
@@ -656,6 +688,38 @@ export class DriveHud {
     }
   }
 
+  setRadioEnabled(enabled) {
+    if (this.disposed || !this.root) return;
+    const next = Boolean(enabled);
+    this.radioEnabled = next;
+    if (this.refs.radioBtn) {
+      this.refs.radioBtn.classList.toggle("is-on", next);
+      this.refs.radioBtn.setAttribute("aria-pressed", next ? "true" : "false");
+    }
+    if (this.refs.radioLabel) {
+      this.refs.radioLabel.textContent = next ? "RADIO ON" : "RADIO";
+    }
+  }
+
+  setCameraMode(mode) {
+    if (this.disposed || !this.root) return;
+    const clean = mode === "bumper" || mode === "orbit" ? mode : "chase";
+    this.cameraMode = clean;
+    if (this.refs.cameraLabel) {
+      this.refs.cameraLabel.textContent = `CAM: ${clean.toUpperCase()}`;
+    }
+  }
+
+  flashGatePass(ev) {
+    if (this.disposed || !ev) return;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    this._gateFlashUntil = now + 1800;
+    this._gateFlashText = ev.lapCompleted
+      ? `LAP ${Number(ev.bestLapSec || ev.lapTimeSec || 0).toFixed(1)}S · +NITRO`
+      : `GATE ${ev.gatesCleared}/${ev.totalGates} · +NITRO`;
+    this.refs.circuitPill?.classList.add("is-flash");
+  }
+
   update(telemetry) {
     if (this.disposed || !this.root || !telemetry) return;
 
@@ -760,6 +824,52 @@ export class DriveHud {
 
     // Proximity interactive billboard prompt
     this._setNearbyLandmark(telemetry.nearbyLandmark || null);
+
+    // Sync camera label if changed externally
+    if (telemetry.cameraMode && telemetry.cameraMode !== this.cameraMode) {
+      this.setCameraMode(telemetry.cameraMode);
+    }
+
+    // Circuit & drift telemetry pill
+    const circuit = telemetry.circuit;
+    if (circuit && this.refs.circuitPill) {
+      const nowMs = typeof performance !== "undefined" ? performance.now() : Date.now();
+      let gateText;
+      if (nowMs < this._gateFlashUntil && this._gateFlashText) {
+        gateText = this._gateFlashText;
+      } else {
+        this.refs.circuitPill.classList.remove("is-flash");
+        const cleared = circuit.gatesCleared ?? 0;
+        const total = circuit.totalGates ?? 6;
+        if (circuit.activeRun) {
+          gateText = `GATE ${cleared}/${total} · ${(circuit.lapTimeSec || 0).toFixed(1)}s`;
+        } else if (circuit.bestLapSec !== null && circuit.bestLapSec !== undefined) {
+          gateText = `BEST ${circuit.bestLapSec.toFixed(1)}s · GATE ${cleared}/${total}`;
+        } else {
+          gateText = `GATE ${cleared}/${total} · ${circuit.activeGate?.name || "CIRCUIT"}`;
+        }
+      }
+      if (gateText !== this.cache.circuitText) {
+        this.cache.circuitText = gateText;
+        if (this.refs.circuitText) this.refs.circuitText.textContent = gateText;
+      }
+
+      const liveDrift = circuit.currentDriftPts || 0;
+      const totalDrift = circuit.totalDriftScore || 0;
+      const driftText =
+        liveDrift > 10
+          ? `DRIFT +${liveDrift}`
+          : totalDrift > 0
+            ? `DRIFT ${totalDrift}`
+            : "";
+      if (driftText !== this.cache.driftText) {
+        this.cache.driftText = driftText;
+        if (this.refs.driftText) {
+          this.refs.driftText.textContent = driftText;
+          this.refs.driftText.hidden = !driftText;
+        }
+      }
+    }
 
     this._drawMinimap(telemetry, px, pz, heading);
   }
@@ -978,6 +1088,37 @@ export class DriveHud {
         ctx.strokeRect(-size / 2, -size / 2, size, size);
         ctx.restore();
       }
+    }
+
+    // Active next Speed Gate pulsing target ring (clamped to radar edge when far away)
+    const ag = telemetry.circuit?.activeGate;
+    if (ag && Number.isFinite(ag.x) && Number.isFinite(ag.z)) {
+      const p = worldToMap(ag.x, ag.z);
+      let gx = p.x;
+      let gy = p.y;
+      const dx = gx - MINIMAP_HALF;
+      const dy = gy - MINIMAP_HALF;
+      const dist = Math.hypot(dx, dy);
+      const maxDist = r - 11;
+      if (dist > maxDist && dist > 0.001) {
+        gx = MINIMAP_HALF + (dx / dist) * maxDist;
+        gy = MINIMAP_HALF + (dy / dist) * maxDist;
+      }
+      const pulse = this.reducedMotion ? 0.5 : 0.5 + 0.5 * Math.sin(this._radarPhase * 4.5);
+      ctx.save();
+      ctx.strokeStyle = "#38f4ff";
+      ctx.lineWidth = 1.8;
+      ctx.globalAlpha = 0.65 + 0.35 * pulse;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 5.2 + pulse * 3.0, 0, Math.PI * 2);
+      ctx.stroke();
+
+      ctx.fillStyle = accent;
+      ctx.globalAlpha = 0.95;
+      ctx.beginPath();
+      ctx.arc(gx, gy, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
 
     // Center player chevron (always pointing up)

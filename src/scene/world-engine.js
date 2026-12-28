@@ -22,6 +22,9 @@ import { createTrafficAndSpinners } from "./traffic.js";
 import { createWeatherAndSky } from "./weather.js";
 import { createPostPipeline } from "./postprocessing.js";
 import { createEnvironmentSystem } from "./env-map.js";
+import { createCitySpectacle } from "./spectacle.js";
+import { createCarEffects } from "./car-fx.js";
+import { createSpeedGates } from "./gates.js";
 
 const MAX_DT = 0.05;
 const BASE_FOV = 58;
@@ -119,6 +122,10 @@ export class WorldEngine {
       typeof this.options.onDriveTelemetry === "function"
         ? this.options.onDriveTelemetry
         : null;
+    this.onGatePass =
+      typeof this.options.onGatePass === "function"
+        ? this.options.onGatePass
+        : null;
 
     this.disposed = false;
     this.driveActive = false;
@@ -210,12 +217,18 @@ export class WorldEngine {
     });
     this.traffic = createTrafficAndSpinners(THREE, this.sharedUniforms);
     this.weather = createWeatherAndSky(THREE, this.sharedUniforms);
+    this.spectacle = createCitySpectacle(THREE, this.sharedUniforms);
+    this.carFx = createCarEffects(THREE, this.sharedUniforms);
+    this.speedGates = createSpeedGates(THREE, this.sharedUniforms);
 
     this.scene.add(
       this.weather.group,
       this.roadReflector.group,
       this.city.group,
+      this.spectacle.group,
+      this.speedGates.group,
       this.playerCar.group,
+      this.carFx.group,
       this.traffic.group
     );
 
@@ -357,6 +370,8 @@ export class WorldEngine {
       x: WORLD.CAR_SPAWN.x,
       z: WORLD.CAR_SPAWN.z,
       heading: WORLD.CAR_SPAWN.heading,
+      cameraMode: this.driveController.cameraMode,
+      circuit: this.speedGates.getState(),
       district: this.city.districts[1] || WORLD.DISTRICTS[0],
       weatherLabel: `FREE DRIVE // ${initialPreset.weatherLabel}`,
       cityHalfSize: WORLD.CITY_HALF_SIZE,
@@ -576,6 +591,51 @@ export class WorldEngine {
   respawnCar() {
     if (this.disposed) return;
     this.driveController.respawn();
+    this.carFx?.reset?.();
+    if (!this._shouldAnimate()) {
+      this._scheduleStaticRender();
+    }
+  }
+
+  /**
+   * Cycles Free Drive camera view (`chase` -> `bumper` -> `orbit`).
+   *
+   * @returns {'chase'|'bumper'|'orbit'}
+   */
+  cycleCameraMode() {
+    if (this.disposed) return "chase";
+    return this.driveController.cycleCameraMode();
+  }
+
+  /**
+   * Returns active Free Drive camera mode.
+   *
+   * @returns {'chase'|'bumper'|'orbit'}
+   */
+  getCameraMode() {
+    return this.driveController.cameraMode;
+  }
+
+  /**
+   * Triggers futuristic high-beam headlight flash linked to cyber-coupe horn (`H`).
+   */
+  triggerHorn() {
+    if (this.disposed) return false;
+    this.carFx?.triggerHornFlash?.();
+    return true;
+  }
+
+  /**
+   * Teleports player car cleanly to `(x, z)` with `heading` and collapses FX trails.
+   *
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [heading=0]
+   */
+  teleportCar(x, z, heading = 0) {
+    if (this.disposed) return;
+    this.driveController.teleportTo(x, z, heading);
+    this.carFx?.reset?.();
     if (!this._shouldAnimate()) {
       this._scheduleStaticRender();
     }
@@ -649,6 +709,9 @@ export class WorldEngine {
 
     this.driveController?.dispose?.();
     this.postPipeline?.dispose?.();
+    this.speedGates?.dispose?.();
+    this.carFx?.dispose?.();
+    this.spectacle?.dispose?.();
     this.weather?.dispose?.();
     this.traffic?.dispose?.();
     this.playerCar?.dispose?.();
@@ -1098,12 +1161,40 @@ export class WorldEngine {
     this.sharedUniforms.uBoostIntensity.value +=
       (boostAmount - this.sharedUniforms.uBoostIntensity.value) * (dt > 0 ? Math.min(1, dt * 10) : 1);
 
-    // 3. Update city, wet road reflector, traffic/spinners, weather/sky & HDR post pipeline
+    // 3. Update city, spectacle, wet road reflector, traffic/spinners, weather/sky, car FX, gates & HDR post pipeline
     const preset = this.activePreset;
     this.city.update(dt, this.elapsed, preset);
+    this.spectacle.update(dt, this.elapsed, preset);
     this.roadReflector.update(dt, this.elapsed, preset);
     this.traffic.update(dt, this.elapsed, preset);
     this.weather.update(dt, this.elapsed, preset, this.camera.position);
+
+    // Subtle distant storm sheet-lightning lift strictly in `nocturne` (0 in other modes)
+    const lightningFlash = this.spectacle.getLightningFlash();
+    if (!this._tx.active && lightningFlash > 0.001) {
+      this.hemiLight.intensity = preset.hemiIntensity + lightningFlash;
+    } else if (!this._tx.active) {
+      this.hemiLight.intensity = preset.hemiIntensity;
+    }
+
+    // Update car world-space FX (taillight ribbons, spray/sparks, horn flash)
+    this.playerCar.group.updateMatrixWorld(true);
+    this.carFx.update(dt, this.elapsed, driveTel, this.playerCar.group.matrixWorld);
+
+    // Update interactive Speed Gates circuit & drift scoring
+    const gateEvent = this.speedGates.update(
+      dt,
+      this.elapsed,
+      preset,
+      driveTel,
+      this.driveActive
+    );
+    if (gateEvent && gateEvent.gatePassed) {
+      this.driveController.addBoost(gateEvent.boostReward);
+      this.driveController.addCameraShake(0.16);
+      this.onGatePass?.(gateEvent);
+    }
+
     this.postPipeline.update(
       dt,
       this.elapsed,
@@ -1126,6 +1217,8 @@ export class WorldEngine {
     ht.x = driveTel.x;
     ht.z = driveTel.z;
     ht.heading = driveTel.heading;
+    ht.cameraMode = driveTel.cameraMode;
+    ht.circuit = this.speedGates.getState();
     ht.district = driveTel.district;
     ht.weatherLabel = `FREE DRIVE // ${preset.weatherLabel}`;
     ht.traffic = this.traffic.getTrafficPositions();

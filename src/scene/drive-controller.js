@@ -9,6 +9,15 @@ import { WORLD, resolveDistrictAt } from "./contracts.js";
 const WHEEL_RADIUS = 0.34;
 const CAR_COLLISION_RADIUS = 1.18;
 const MAX_DT = 0.05;
+const CAMERA_MODES = ["chase", "bumper", "orbit"];
+
+function isReducedMotionPreferred() {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
 
 // Speed limits in m/s (155 km/h normal, 195 km/h nitro boost, 42 km/h reverse)
 const TOP_SPEED_NORMAL = 155 / 3.6; // ~43.06 m/s
@@ -141,6 +150,9 @@ export class DriveController {
     this._prevVFwd = 0;
 
     // Chase camera state (spring-damped in world space)
+    this.cameraMode = "chase";
+    this._orbitAngle = 0;
+    this._shakeMag = 0;
     this._camPos = new THREE.Vector3();
     this._camLookAt = new THREE.Vector3();
     this._camDesiredPos = new THREE.Vector3();
@@ -184,6 +196,7 @@ export class DriveController {
       x: this.x,
       z: this.z,
       heading: this.heading,
+      cameraMode: this.cameraMode,
       district: resolveDistrictAt(this.x, this.z, this.districts),
       cityHalfSize: WORLD.CITY_HALF_SIZE,
       roads: this._roadsMeta,
@@ -244,6 +257,87 @@ export class DriveController {
   setTouchInput(control, pressed) {
     if (!TOUCH_CONTROL_SET.has(control)) return;
     this._touch[control] = Boolean(pressed);
+  }
+
+  /**
+   * Cycles camera perspective: `chase` -> `bumper` -> `orbit` -> `chase`.
+   *
+   * @returns {'chase'|'bumper'|'orbit'}
+   */
+  cycleCameraMode() {
+    const idx = CAMERA_MODES.indexOf(this.cameraMode);
+    const next = CAMERA_MODES[(idx + 1) % CAMERA_MODES.length];
+    this.setCameraMode(next);
+    return this.cameraMode;
+  }
+
+  /**
+   * Sets Free Drive camera mode (`'chase' | 'bumper' | 'orbit'`).
+   *
+   * @param {'chase'|'bumper'|'orbit'} mode
+   */
+  setCameraMode(mode) {
+    if (!CAMERA_MODES.includes(mode)) return;
+    this.cameraMode = mode;
+    if (mode === "orbit") {
+      this._orbitAngle = 0.65;
+    }
+    if (this.active && this.camera) {
+      this._camInitialized = false;
+    }
+  }
+
+  /**
+   * Adds nitro boost reward (e.g. from passing a Speed Gate).
+   *
+   * @param {number} amount
+   */
+  addBoost(amount) {
+    const amt = Number(amount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    this.boost = clamp(this.boost + amt, 0, 1);
+    if (this.boost > 0.25) {
+      this._boostLockout = false;
+    }
+  }
+
+  /**
+   * Triggers subtle camera micro-shake (disabled under `prefers-reduced-motion`).
+   *
+   * @param {number} amount
+   */
+  addCameraShake(amount) {
+    if (isReducedMotionPreferred()) return;
+    const amt = Number(amount);
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    this._shakeMag = Math.min(0.35, this._shakeMag + amt);
+  }
+
+  /**
+   * Teleports vehicle cleanly to `(x, z)` with `heading` and zeroed velocity.
+   *
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [heading=0]
+   */
+  teleportTo(x, z, heading = 0) {
+    this.x = Number.isFinite(x) ? x : WORLD.CAR_SPAWN.x;
+    this.y = WORLD.CAR_SPAWN.y;
+    this.z = Number.isFinite(z) ? z : WORLD.CAR_SPAWN.z;
+    this.heading = Number.isFinite(heading) ? heading : 0;
+    this.vx = 0;
+    this.vz = 0;
+    this.steer = 0;
+    this.pitch = 0;
+    this.roll = 0;
+    this.slipAngle = 0;
+    this._prevVFwd = 0;
+    this._camDriftOffset = 0;
+
+    this._syncCarTransform();
+    if (this.active && this.camera) {
+      this._snapChaseCamera();
+    }
   }
 
   /**
@@ -518,6 +612,7 @@ export class DriveController {
     t.x = this.x;
     t.z = this.z;
     t.heading = this.heading;
+    t.cameraMode = this.cameraMode;
     t.district = resolveDistrictAt(this.x, this.z, this.districts);
 
     return t;
@@ -647,6 +742,9 @@ export class DriveController {
         // Slide velocity tangentially along wall with gentle scrape damping
         const vn = this.vx * nx + this.vz * nz;
         if (vn < 0) {
+          if (-vn > 10) {
+            this.addCameraShake(0.08);
+          }
           this.vx -= nx * vn * 1.1;
           this.vz -= nz * vn * 1.1;
           this.vx *= 0.94;
@@ -708,49 +806,102 @@ export class DriveController {
     const rightZ = -Math.sin(this.heading);
     const { baseFov, extraDist, extraHeight } = getPortraitChaseMetrics(this.camera);
 
-    // Subtle swing-out during drifts to show rear-3/4 sculpted flank
-    const driftSwingTarget = drifting ? -this.slipAngle * 2.1 : -this.slipAngle * 0.85;
-    this._camDriftOffset = expDamp(this._camDriftOffset, driftSwingTarget, 5.5, dt);
-
     const speedFrac = clamp(speedKmh / 160, 0, 1.25);
-    const followDist = 6.35 + extraDist + speedFrac * 0.35 + (boosting ? 0.55 : 0);
-    const followHeight = 2.45 + extraHeight - (boosting ? 0.14 : 0);
 
-    this._camDesiredPos.set(
-      this.x - fwdX * followDist + rightX * this._camDriftOffset,
-      this.y + followHeight,
-      this.z - fwdZ * followDist + rightZ * this._camDriftOffset
-    );
+    // Decay subtle camera shake (shockwave / impact / boost rumble)
+    this._shakeMag = expDamp(this._shakeMag, 0, 9.0, dt);
+    const reduced = isReducedMotionPreferred();
+    const boostRumble = !reduced && boosting ? 0.025 : 0;
+    const totalShake = reduced ? 0 : Math.min(0.06, this._shakeMag * 0.25 + boostRumble);
+    const shakeX = totalShake > 0.001 ? (Math.random() - 0.5) * 2 * totalShake : 0;
+    const shakeY = totalShake > 0.001 ? (Math.random() - 0.5) * 2 * totalShake : 0;
 
-    // Look down the boulevard ahead so the car, wet taillight reflections, billboards & Eden Falls frame together
-    this._camDesiredLook.set(
-      this.x + fwdX * 8.2 + rightX * (this._camDriftOffset * 0.25),
-      this.y + 1.45,
-      this.z + fwdZ * 8.2 + rightZ * (this._camDriftOffset * 0.25)
-    );
+    let targetFov = baseFov + speedFrac * 5.2 + (boosting ? 6.5 : 0);
 
-    if (!this._camInitialized) {
+    if (this.cameraMode === "bumper") {
+      // Thrilling low wet-asphalt hood/bumper cam
+      this._camDesiredPos.set(
+        this.x + fwdX * 1.35 + shakeX * 0.5,
+        this.y + 0.92 + shakeY * 0.5,
+        this.z + fwdZ * 1.35
+      );
+      this._camDesiredLook.set(
+        this.x + fwdX * 22.0,
+        this.y + 0.85,
+        this.z + fwdZ * 22.0
+      );
       this._camPos.copy(this._camDesiredPos);
       this._camLookAt.copy(this._camDesiredLook);
       this._camInitialized = true;
+      targetFov += 4.0;
+    } else if (this.cameraMode === "orbit") {
+      // Smooth cinematic heli-tracking orbit around the cyber-coupe
+      this._orbitAngle += dt * 0.28;
+      const orbitHeading = this.heading + this._orbitAngle;
+      const ox = Math.sin(orbitHeading) * 8.4;
+      const oz = Math.cos(orbitHeading) * 8.4;
+      this._camDesiredPos.set(
+        this.x + ox + shakeX,
+        this.y + 3.6 + shakeY,
+        this.z + oz
+      );
+      this._camDesiredLook.set(
+        this.x + fwdX * 2.2,
+        this.y + 1.15,
+        this.z + fwdZ * 2.2
+      );
+      if (!this._camInitialized) {
+        this._camPos.copy(this._camDesiredPos);
+        this._camLookAt.copy(this._camDesiredLook);
+        this._camInitialized = true;
+      } else {
+        const posAlpha = 1 - Math.exp(-6.2 * dt);
+        const lookAlpha = 1 - Math.exp(-9.0 * dt);
+        this._camPos.lerp(this._camDesiredPos, posAlpha);
+        this._camLookAt.lerp(this._camDesiredLook, lookAlpha);
+      }
     } else {
-      const posAlpha = 1 - Math.exp(-7.8 * dt);
-      const lookAlpha = 1 - Math.exp(-10.5 * dt);
-      this._camPos.lerp(this._camDesiredPos, posAlpha);
-      this._camLookAt.lerp(this._camDesiredLook, lookAlpha);
+      // Default rear-3/4 chase camera
+      const driftSwingTarget = drifting ? -this.slipAngle * 2.1 : -this.slipAngle * 0.85;
+      this._camDriftOffset = expDamp(this._camDriftOffset, driftSwingTarget, 5.5, dt);
+
+      const followDist = 6.35 + extraDist + speedFrac * 0.35 + (boosting ? 0.55 : 0);
+      const followHeight = 2.45 + extraHeight - (boosting ? 0.14 : 0);
+
+      this._camDesiredPos.set(
+        this.x - fwdX * followDist + rightX * this._camDriftOffset + shakeX,
+        this.y + followHeight + shakeY,
+        this.z - fwdZ * followDist + rightZ * this._camDriftOffset
+      );
+
+      this._camDesiredLook.set(
+        this.x + fwdX * 8.2 + rightX * (this._camDriftOffset * 0.25),
+        this.y + 1.45,
+        this.z + fwdZ * 8.2 + rightZ * (this._camDriftOffset * 0.25)
+      );
+
+      if (!this._camInitialized) {
+        this._camPos.copy(this._camDesiredPos);
+        this._camLookAt.copy(this._camDesiredLook);
+        this._camInitialized = true;
+      } else {
+        const posAlpha = 1 - Math.exp(-7.8 * dt);
+        const lookAlpha = 1 - Math.exp(-10.5 * dt);
+        this._camPos.lerp(this._camDesiredPos, posAlpha);
+        this._camLookAt.lerp(this._camDesiredLook, lookAlpha);
+      }
     }
 
     // Clamp camera height cleanly above asphalt
-    if (this._camPos.y < this.y + 1.2) {
-      this._camPos.y = this.y + 1.2;
+    if (this._camPos.y < this.y + 0.82) {
+      this._camPos.y = this.y + 0.82;
     }
 
     this.camera.position.copy(this._camPos);
     this.camera.lookAt(this._camLookAt);
 
-    // Dynamic FOV kick: baseFov idle -> +5.2 deg cruise -> +11.7 deg under nitro boost (portrait-adapted!)
-    const targetFov = baseFov + speedFrac * 5.2 + (boosting ? 6.5 : 0);
-    const nextFov = expDamp(this.camera.fov, clamp(targetFov, baseFov, baseFov + 12.5), 5.5, dt);
+    // Dynamic FOV kick: baseFov idle -> +5.2 deg cruise -> +11.7 deg under nitro boost (+4 deg in bumper)
+    const nextFov = expDamp(this.camera.fov, clamp(targetFov, baseFov, baseFov + 16.5), 5.5, dt);
     if (Math.abs(nextFov - this.camera.fov) > 0.02) {
       this.camera.fov = nextFov;
       this.camera.updateProjectionMatrix();

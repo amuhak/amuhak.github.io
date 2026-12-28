@@ -7,6 +7,7 @@ import "../styles/command-deck.css";
 import "../styles/drive-hud.css";
 
 import { WorldEngine } from "../scene/world-engine.js";
+import { getBoulevardCenterX, getBoulevardSlope } from "../scene/contracts.js";
 import { AtmosphereEngine } from "./atmosphere.js";
 import { CyberAudioEngine } from "./audio-synth.js";
 import { CommandDeck } from "./command-deck.js";
@@ -102,6 +103,10 @@ const boot = () => {
       driveHud?.update(telemetry);
       audio.updateDriveAudio?.(telemetry);
     },
+    onGatePass: (gateEvent) => {
+      audio.playGateChime?.(gateEvent.gatesCleared, gateEvent.lapCompleted);
+      driveHud?.flashGatePass?.(gateEvent);
+    },
   });
 
   const supportsDrive = typeof renderer.setDriveMode === "function";
@@ -144,6 +149,7 @@ const boot = () => {
       btn.textContent = enabled ? "SFX: ON" : "SFX";
     });
     driveHud?.setAudioEnabled(enabled);
+    driveHud?.setRadioEnabled?.(audio.radioEnabled);
   };
 
   const toggleAudio = () => {
@@ -154,6 +160,30 @@ const boot = () => {
       audio.playTick();
     }
     syncAudioButtons(enabled);
+  };
+
+  const toggleRadio = () => {
+    const playing = audio.toggleRadio?.();
+    if (playing) {
+      audio.setMode(controller.currentMode);
+      audio.setDriveActive?.(driveActive);
+    }
+    syncAudioButtons(audio.enabled);
+    driveHud?.setRadioEnabled?.(Boolean(playing));
+    return Boolean(playing);
+  };
+
+  const cycleCamera = () => {
+    const next = renderer.cycleCameraMode?.() || "chase";
+    driveHud?.setCameraMode?.(next);
+    audio.playTick();
+    return next;
+  };
+
+  const honkHorn = () => {
+    const ok = Boolean(renderer.triggerHorn?.());
+    audio.playHorn?.();
+    return ok;
   };
 
   const setDrive = (next) => {
@@ -197,14 +227,30 @@ const boot = () => {
     onToggleAudio: toggleAudio,
     onRespawn: () => renderer.respawnCar?.(),
     onTouchControl: (control, pressed) => renderer.setTouchControl?.(control, pressed),
+    onCycleCamera: cycleCamera,
+    onToggleRadio: toggleRadio,
   });
   driveHud.setMode(controller.currentMode);
   driveHud.setAudioEnabled(audio.enabled);
+  driveHud.setRadioEnabled?.(Boolean(audio.radioEnabled));
+  driveHud.setCameraMode?.(renderer.getCameraMode?.() || "chase");
 
   const deck = new CommandDeck({
     onSelectMode: (mode) => controller.setMode(mode, { manual: true }),
     onToggleDrive: () => setDrive(!driveActive),
     onRespawnCar: () => renderer.respawnCar?.(),
+    onToggleRadio: toggleRadio,
+    onCycleCamera: cycleCamera,
+    onTeleportEdenFalls: () => {
+      if (!supportsDrive) return;
+      if (!driveActive) setDrive(true);
+      renderer.teleportCar?.(-1.5, 14, -0.62);
+    },
+    onTeleportSkybridge: () => {
+      if (!supportsDrive) return;
+      if (!driveActive) setDrive(true);
+      renderer.teleportCar?.(getBoulevardCenterX(-18), -18, Math.atan(getBoulevardSlope(-18)));
+    },
     onToggleZen: () => {
       if (driveActive) return;
       setZen(!zenEnabled);
@@ -224,6 +270,7 @@ const boot = () => {
       mode: controller.currentMode,
       zen: zenEnabled,
       audio: audio.enabled,
+      radio: Boolean(audio.radioEnabled),
       auto: controller.autoEnabled,
       drive: driveActive,
     }),
@@ -277,8 +324,16 @@ const boot = () => {
       }
     } else if (e.key === "a" || e.key === "A") {
       if (!driveActive) controller.setAuto(!controller.autoEnabled);
+    } else if (e.key === "c" || e.key === "C") {
+      if (driveActive && !e.repeat) cycleCamera();
+    } else if (e.key === "v" || e.key === "V") {
+      if (!e.repeat) toggleRadio();
     } else if (e.key === "h" || e.key === "H") {
-      if (!driveActive) setZen(!zenEnabled);
+      if (driveActive) {
+        if (!e.repeat) honkHorn();
+      } else {
+        setZen(!zenEnabled);
+      }
     } else if (e.key === "m" || e.key === "M") {
       toggleAudio();
     }
@@ -290,6 +345,10 @@ const boot = () => {
     setDrive: (v) => setDrive(v),
     setMode: (m) => controller.setMode(m, { manual: true }),
     respawnCar: () => renderer.respawnCar?.(),
+    cycleCamera: () => cycleCamera(),
+    toggleRadio: () => toggleRadio(),
+    honkHorn: () => honkHorn(),
+    teleportCar: (x, z, h) => renderer.teleportCar?.(x, z, h),
     isDriving: () => driveActive,
   };
 

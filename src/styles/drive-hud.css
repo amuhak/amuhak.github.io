@@ -138,6 +138,49 @@
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
 }
 
+.drive-hud__circuit {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.52rem;
+  padding: 0.28rem 0.68rem;
+  font-size: 0.64rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-primary, #f6f6fb);
+  background: var(--drive-panel-bg);
+  border: 1px solid var(--border-subtle, rgba(252, 238, 9, 0.28));
+  border-left: 2px solid #38f4ff;
+  border-radius: var(--radius-sm, 0px);
+  backdrop-filter: blur(var(--drive-blur, 4px));
+  -webkit-backdrop-filter: blur(var(--drive-blur, 4px));
+  box-shadow: var(--drive-shadow);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.88);
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, color 0.16s ease;
+}
+
+.drive-hud__circuit.is-flash {
+  border-color: var(--accent-primary, #fcee09);
+  border-left-color: var(--accent-primary, #fcee09);
+  color: var(--accent-primary, #fcee09);
+  box-shadow: var(--drive-shadow), 0 0 18px var(--glow-primary, rgba(252, 238, 9, 0.38));
+}
+
+.drive-hud__circuit-drift {
+  padding: 0.08rem 0.38rem;
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: #08080c;
+  background: #ffb800;
+  border-radius: 2px;
+  text-shadow: none;
+}
+
+.drive-hud__circuit-drift[hidden] {
+  display: none;
+}
+
 .drive-hud__hints {
   display: inline-flex;
   flex-wrap: wrap;
@@ -384,6 +427,12 @@
 
 .drive-hud__btn--sfx.is-enabled .drive-hud__icon-mute {
   display: none;
+}
+
+.drive-hud__btn--radio.is-on {
+  border-color: #38f4ff;
+  color: #38f4ff;
+  box-shadow: var(--drive-shadow), 0 0 14px rgba(56, 244, 255, 0.28);
 }
 
 .drive-hud__btn--exit {
@@ -890,8 +939,11 @@
 
   .drive-hud__hints,
   .drive-hud__weather-pill,
+  .drive-hud__circuit,
   .drive-hud__btn kbd,
   .drive-hud__landmark-prompt kbd,
+  .drive-hud__btn--cam,
+  .drive-hud__btn--radio,
   .drive-hud__btn--respawn {
     display: none;
   }

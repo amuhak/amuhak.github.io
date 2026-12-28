@@ -61,6 +61,10 @@ export class CommandDeck {
     onToggleAuto,
     onToggleDrive,
     onRespawnCar,
+    onToggleRadio,
+    onCycleCamera,
+    onTeleportEdenFalls,
+    onTeleportSkybridge,
     onNavigate,
     getState,
     onTick,
@@ -71,6 +75,10 @@ export class CommandDeck {
     this.onToggleAuto = onToggleAuto;
     this.onToggleDrive = onToggleDrive;
     this.onRespawnCar = onRespawnCar;
+    this.onToggleRadio = onToggleRadio;
+    this.onCycleCamera = onCycleCamera;
+    this.onTeleportEdenFalls = onTeleportEdenFalls;
+    this.onTeleportSkybridge = onTeleportSkybridge;
     this.onNavigate = onNavigate;
     this.getState = getState;
     this.onTick = onTick;
@@ -269,6 +277,42 @@ export class CommandDeck {
         keywords: "respawn reset car coupe boulevard spawn position unstuck",
         key: "R",
         run: () => this.onRespawnCar?.(),
+      },
+      {
+        id: "ctrl-radio",
+        group: "CONTROLS",
+        title: "Toggle Synthwave Radio",
+        subtitle: "108 BPM procedural outrun radio (auto-enables audio)",
+        keywords: "radio music synthwave outrun beat song audio v",
+        key: "V",
+        badge: (state) =>
+          state.radio ? { text: "ON", tone: "on" } : { text: "OFF", tone: "off" },
+        run: () => this.onToggleRadio?.(),
+      },
+      {
+        id: "ctrl-camera",
+        group: "CONTROLS",
+        title: "Cycle Free Drive Camera",
+        subtitle: "Switch between Chase, Bumper, and Orbit tracking cams",
+        keywords: "camera view chase bumper orbit angle c",
+        key: "C",
+        run: () => this.onCycleCamera?.(),
+      },
+      {
+        id: "tp-eden-falls",
+        group: "NAVIGATE",
+        title: "Teleport: Eden Falls & Holo-Koi",
+        subtitle: "Jump directly in front of the cascade & swimming holographic koi",
+        keywords: "teleport eden falls waterfall koi fish lagoon holo jump",
+        run: () => this.onTeleportEdenFalls?.(),
+      },
+      {
+        id: "tp-skybridge",
+        group: "NAVIGATE",
+        title: "Teleport: Sector 04 Skybridge",
+        subtitle: "Jump to the curved northern corridor beneath the maglev & skybridge",
+        keywords: "teleport sector 04 skybridge linear algebra maglev jump",
+        run: () => this.onTeleportSkybridge?.(),
       },
       {
         id: "ctrl-zen",

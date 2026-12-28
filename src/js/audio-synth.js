@@ -14,6 +14,34 @@ const BED_LEVELS = {
 
 const PING_FREQS = [1320, 1567.98, 1760, 2093, 2349.32, 2637.02];
 
+const RADIO_STEP_MS = (60 / 108 / 4) * 1000; // 108 BPM 16th-note step (~138.9ms)
+const RADIO_SCALES = {
+  voltage: {
+    bass: [73.42, 87.31, 98.0, 116.54], // D2, F2, G2, Bb2 (Outrun D minor)
+    arp: [293.66, 349.23, 440.0, 523.25, 587.33, 440.0],
+    bassType: "sawtooth",
+    arpType: "triangle",
+  },
+  nocturne: {
+    bass: [87.31, 103.83, 116.54, 130.81], // F2, Ab2, Bb2, C3 (Rainy synthwave)
+    arp: [349.23, 415.3, 523.25, 622.25, 698.46, 523.25],
+    bassType: "sawtooth",
+    arpType: "sine",
+  },
+  phosphor: {
+    bass: [82.41, 98.0, 110.0, 123.47], // E2, G2, A2, B2 (Terminal pulse)
+    arp: [329.63, 392.0, 493.88, 587.33, 659.25, 493.88],
+    bassType: "square",
+    arpType: "triangle",
+  },
+  legacy: {
+    bass: [110.0, 130.81, 146.83, 164.81], // A2, C3, D3, E3 (Retro arpeggio)
+    arp: [440.0, 523.25, 659.25, 783.99, 880.0, 659.25],
+    bassType: "sawtooth",
+    arpType: "triangle",
+  },
+};
+
 function clampMode(modeId) {
   if (
     modeId === "voltage" ||
@@ -70,6 +98,12 @@ export class CyberAudioEngine {
     this._lastDriveShiftAt = 0;
     this._driveShiftDipUntil = 0;
 
+    this.radioEnabled = false;
+    this.radioBus = null;
+    this.radioFilter = null;
+    this.radioTimer = null;
+    this._radioStep = 0;
+
     this._onVisibilityChange = this._handleVisibilityChange.bind(this);
     if (typeof document !== "undefined") {
       document.addEventListener("visibilitychange", this._onVisibilityChange);
@@ -106,6 +140,7 @@ export class CyberAudioEngine {
       }
     } else {
       this._stopPingScheduler();
+      this._stopRadioScheduler();
       if (this.ctx) {
         this._syncDriveBus(true);
         this._rampMaster(0);
@@ -114,6 +149,139 @@ export class CyberAudioEngine {
     }
 
     return this.enabled;
+  }
+
+  toggleRadio() {
+    return this.setRadioEnabled(!this.radioEnabled);
+  }
+
+  setRadioEnabled(enabled) {
+    if (this.destroyed) return false;
+    const next = Boolean(enabled);
+    this.radioEnabled = next;
+
+    if (next) {
+      if (!this.enabled) {
+        this.setEnabled(true);
+      }
+      if (this.enabled && !this._isDocumentHidden()) {
+        const ctx = this._ensureContext();
+        if (ctx) {
+          this._resumeContext(ctx);
+          this._ensureRadioBus(ctx);
+          this._startRadioScheduler();
+        }
+      }
+    } else {
+      this._stopRadioScheduler();
+    }
+
+    return this.radioEnabled;
+  }
+
+  playGateChime(combo = 1, lapCompleted = false) {
+    if (this.destroyed || !this.enabled || this._isDocumentHidden()) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") this._resumeContext(ctx);
+
+    const now = ctx.currentTime + 0.004;
+    const pitchMult = 1 + Math.min(5, Math.max(0, (Number(combo) || 1) - 1)) * 0.035;
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+
+    notes.forEach((f, idx) => {
+      const t = now + idx * 0.055;
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(f * pitchMult, t);
+
+      gain.gain.setValueAtTime(0.0001, t);
+      gain.gain.linearRampToValueAtTime(0.14, t + 0.009);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.24);
+
+      osc.connect(gain);
+      gain.connect(this.sfxBus);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(t);
+      osc.stop(t + 0.26);
+    });
+
+    if (lapCompleted) {
+      const chord = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+      chord.forEach((f) => {
+        const t = now + 0.24;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = "sine";
+        osc.frequency.setValueAtTime(f, t);
+
+        gain.gain.setValueAtTime(0.0001, t);
+        gain.gain.linearRampToValueAtTime(0.075, t + 0.025);
+        gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.65);
+
+        osc.connect(gain);
+        gain.connect(this.sfxBus);
+        osc.onended = () => {
+          osc.disconnect();
+          gain.disconnect();
+        };
+        osc.start(t);
+        osc.stop(t + 0.68);
+      });
+    }
+  }
+
+  playHorn() {
+    if (this.destroyed || !this.enabled || this._isDocumentHidden()) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") this._resumeContext(ctx);
+
+    const now = ctx.currentTime + 0.003;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(1100, now);
+    filter.Q.setValueAtTime(1.4, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.24, now + 0.016);
+    gain.gain.setValueAtTime(0.22, now + 0.19);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.26);
+
+    const oscA = ctx.createOscillator();
+    oscA.type = "sawtooth";
+    oscA.frequency.setValueAtTime(370, now);
+
+    const oscB = ctx.createOscillator();
+    oscB.type = "triangle";
+    oscB.frequency.setValueAtTime(466.16, now);
+
+    oscA.connect(filter);
+    oscB.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxBus);
+
+    const cleanup = () => {
+      try {
+        oscA.disconnect();
+        oscB.disconnect();
+        filter.disconnect();
+        gain.disconnect();
+      } catch {
+        // Ignore
+      }
+    };
+    oscA.onended = cleanup;
+
+    oscA.start(now);
+    oscB.start(now);
+    oscA.stop(now + 0.28);
+    oscB.stop(now + 0.28);
   }
 
   setMode(modeId) {
@@ -287,6 +455,7 @@ export class CyberAudioEngine {
     this.enabled = false;
 
     this._stopPingScheduler();
+    this._stopRadioScheduler();
     this._clearSuspendTimer();
 
     if (typeof document !== "undefined") {
@@ -336,7 +505,153 @@ export class CyberAudioEngine {
     this.masterGain = null;
     this.ambientBus = null;
     this.sfxBus = null;
+    this.radioBus = null;
+    this.radioFilter = null;
     this.noiseBuffer = null;
+  }
+
+  _ensureRadioBus(ctx) {
+    if (this.radioBus) return this.radioBus;
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.setValueAtTime(2400, ctx.currentTime);
+    filter.Q.setValueAtTime(1.1, ctx.currentTime);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.22, ctx.currentTime);
+
+    filter.connect(gain);
+    gain.connect(this.masterGain);
+
+    this.radioFilter = filter;
+    this.radioBus = gain;
+    return gain;
+  }
+
+  _startRadioScheduler() {
+    if (this.radioTimer !== null || this.destroyed) return;
+    this._radioStep = 0;
+    this.radioTimer = window.setInterval(() => {
+      if (
+        this.destroyed ||
+        !this.enabled ||
+        !this.radioEnabled ||
+        this._isDocumentHidden()
+      ) {
+        return;
+      }
+      this._triggerRadioStep();
+    }, RADIO_STEP_MS);
+  }
+
+  _stopRadioScheduler() {
+    if (this.radioTimer !== null) {
+      window.clearInterval(this.radioTimer);
+      this.radioTimer = null;
+    }
+  }
+
+  _triggerRadioStep() {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== "running") return;
+    const bus = this._ensureRadioBus(ctx);
+    const scale = RADIO_SCALES[this.mode] || RADIO_SCALES.voltage;
+    const step = this._radioStep % 64;
+    const beatInBar = step % 16;
+    const bar = Math.floor(step / 16) % scale.bass.length;
+    const now = ctx.currentTime + 0.005;
+
+    // 1. Soft punchy synthwave kick on beats 0, 4, 8, 12
+    if (beatInBar % 4 === 0) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(135, now);
+      osc.frequency.exponentialRampToValueAtTime(42, now + 0.14);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.42, now + 0.005);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+
+    // 2. Syncopated driving bassline (8th/16th pulse)
+    if (beatInBar % 2 === 0 || beatInBar === 11 || beatInBar === 15) {
+      const bassFreq = scale.bass[bar] * (beatInBar === 14 ? 2 : 1);
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = scale.bassType;
+      osc.frequency.setValueAtTime(bassFreq, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.24, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.18);
+
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now);
+      osc.stop(now + 0.2);
+    }
+
+    // 3. Shimmering arpeggio synth voice
+    const arpFreq = scale.arp[(step + bar) % scale.arp.length];
+    if (beatInBar % 2 === 1 || beatInBar % 4 === 0) {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = scale.arpType;
+      osc.frequency.setValueAtTime(arpFreq, now);
+
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(0.11, now + 0.01);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.22);
+
+      osc.connect(gain);
+      gain.connect(bus);
+      osc.onended = () => {
+        osc.disconnect();
+        gain.disconnect();
+      };
+      osc.start(now);
+      osc.stop(now + 0.24);
+    }
+
+    // 4. Airy offbeat hi-hat tick
+    if (beatInBar % 2 === 1 && this.noiseBuffer) {
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const hp = ctx.createBiquadFilter();
+      hp.type = "highpass";
+      hp.frequency.setValueAtTime(6400, now);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, now);
+      gain.gain.linearRampToValueAtTime(beatInBar % 4 === 2 ? 0.11 : 0.065, now + 0.003);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.045);
+
+      src.connect(hp);
+      hp.connect(gain);
+      gain.connect(bus);
+      src.onended = () => {
+        src.disconnect();
+        hp.disconnect();
+        gain.disconnect();
+      };
+      src.start(now, Math.random() * 0.8, 0.05);
+    }
+
+    this._radioStep = (this._radioStep + 1) % 64;
   }
 
   _isDocumentHidden() {
@@ -348,6 +663,7 @@ export class CyberAudioEngine {
 
     if (this._isDocumentHidden()) {
       this._stopPingScheduler();
+      this._stopRadioScheduler();
       this._syncDriveBus(true);
       this._rampMaster(0, 0.035);
       this._scheduleSuspend(240);
@@ -358,6 +674,9 @@ export class CyberAudioEngine {
       this._syncBeds();
       this._syncPingScheduler();
       this._syncDriveBus();
+      if (this.radioEnabled) {
+        this._startRadioScheduler();
+      }
     }
   }
 
