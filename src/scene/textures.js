@@ -570,11 +570,12 @@ function generateFacadeVariant(variant) {
 }
 
 // ============================================================================
-// 1B. WARM STREET-LEVEL COMMERCIAL SHOPFRONTS & LOBBIES (512x256)
+// 1B. LIVED-IN TOKYO CYBERPUNK SHOPFRONT ATLAS (1024x256: RAMEN, OPTICS, KISSA, 24H KONBINI)
+//     + 24H VENDING MACHINES, CORRUGATED AWNINGS & WARM SIDEWALK LIGHT-SPILL
 // ============================================================================
 
 function generateShopfrontTextures() {
-  const W = 512;
+  const W = 1024;
   const H = 256;
   const rng = createRng(40409);
 
@@ -583,94 +584,381 @@ function generateShopfrontTextures() {
   const aCtx = albedoCanvas.getContext("2d");
   const eCtx = emissiveCanvas.getContext("2d");
 
-  // Wet dark architectural granite facade base
-  aCtx.fillStyle = "#242b36";
+  // Dark weathered urban plaster/granite base
+  aCtx.fillStyle = "#222833";
   aCtx.fillRect(0, 0, W, H);
   eCtx.fillStyle = "#000000";
   eCtx.fillRect(0, 0, W, H);
 
-  // Upper structural canopy lintel & fascia bar
-  aCtx.fillStyle = "#1c222c";
-  aCtx.fillRect(0, 0, W, 44);
-  aCtx.fillStyle = "#323b4a";
-  aCtx.fillRect(0, 42, W, 6);
+  // Upper structural sign box fascia (y = 0..48)
+  aCtx.fillStyle = "#171c25";
+  aCtx.fillRect(0, 0, W, 48);
+  aCtx.fillStyle = "#2f3847";
+  aCtx.fillRect(0, 44, W, 6);
 
-  // Subtle glowing frosted shopfront signage fascia bands (warm amber, crisp white, soft teal)
   const bays = 4;
-  const bayW = W / bays;
-  const awningTints = ["#ffe0a6", "#d8f4ff", "#ffd18c", "#ffebd0"];
+  const bayW = W / bays; // 256px per rich individual Tokyo street shop!
+
+  const baySpecs = [
+    {
+      label: "麺 // MIDNIGHT RAMEN",
+      headerBg: "#9c261c",
+      headerFg: "#ffebd0",
+      topCol: "#ffbe6b",
+      botCol: "#c95e22",
+      type: "ramen",
+    },
+    {
+      label: "電脳 // CYBER-OPTICS",
+      headerBg: "#124257",
+      headerFg: "#96f2ff",
+      topCol: "#a8ecff",
+      botCol: "#2e7894",
+      type: "optics",
+    },
+    {
+      label: "喫茶 // SYNTH KISSA",
+      headerBg: "#5e2a4a",
+      headerFg: "#ffd4a8",
+      topCol: "#ffd28c",
+      botCol: "#a8446c",
+      type: "kissa",
+    },
+    {
+      label: "24H // NEO-MART",
+      headerBg: "#1a523c",
+      headerFg: "#f2fff8",
+      topCol: "#eefaff",
+      botCol: "#96c2d6",
+      type: "konbini",
+    },
+  ];
 
   for (let b = 0; b < bays; b += 1) {
+    const spec = baySpecs[b];
     const bx = b * bayW;
-    const tint = awningTints[b % awningTints.length];
 
-    // Frosted illuminated store header strip
-    aCtx.fillStyle = hexRgba(tint, 0.72);
-    aCtx.fillRect(bx + 10, 14, bayW - 20, 18);
-    eCtx.fillStyle = hexRgba(tint, 0.62);
-    eCtx.fillRect(bx + 10, 14, bayW - 20, 18);
+    // Glowing overhead shop fascia signboard
+    aCtx.fillStyle = spec.headerBg;
+    aCtx.fillRect(bx + 10, 9, bayW - 20, 29);
+    eCtx.fillStyle = hexRgba(spec.headerBg, 0.78);
+    eCtx.fillRect(bx + 10, 9, bayW - 20, 29);
 
-    // Tall warm-lit glass storefront window (y = 56..218)
-    const wx = bx + 8;
-    const wy = 56;
-    const ww = bayW - 16;
-    const wh = 162;
-    const lit = rng() < 0.85;
+    aCtx.fillStyle = spec.headerFg;
+    eCtx.fillStyle = hexRgba(spec.headerFg, 0.92);
+    aCtx.font = "800 17px 'Meiryo', 'Yu Gothic', 'Segoe UI', sans-serif";
+    eCtx.font = "800 17px 'Meiryo', 'Yu Gothic', 'Segoe UI', sans-serif";
+    aCtx.textAlign = "center";
+    eCtx.textAlign = "center";
+    aCtx.fillText(spec.label, bx + bayW * 0.5, 29);
+    eCtx.fillText(spec.label, bx + bayW * 0.5, 29);
+    aCtx.textAlign = "left";
+    eCtx.textAlign = "left";
 
-    if (lit) {
-      const warmTop = b % 2 === 0 ? "#ffe5b4" : "#fff1d6";
-      const warmBot = b % 2 === 0 ? "#cc7a38" : "#9c6d42";
-      const g = eCtx.createLinearGradient(wx, wy, wx, wy + wh);
-      g.addColorStop(0, warmTop);
-      g.addColorStop(0.35, hexRgba(warmTop, 0.78));
-      g.addColorStop(1, hexRgba(warmBot, 0.35));
+    // Interior storefront window (y = 54..220)
+    const wx = bx + 10;
+    const wy = 54;
+    const ww = bayW - 20;
+    const wh = 166;
 
-      aCtx.fillStyle = g;
-      aCtx.fillRect(wx, wy, ww, wh);
-      eCtx.fillStyle = g;
-      eCtx.fillRect(wx, wy, ww, wh);
+    const grad = eCtx.createLinearGradient(wx, wy, wx, wy + wh);
+    grad.addColorStop(0, spec.topCol);
+    grad.addColorStop(0.55, hexRgba(spec.topCol, 0.72));
+    grad.addColorStop(1, hexRgba(spec.botCol, 0.42));
+    aCtx.fillStyle = grad;
+    aCtx.fillRect(wx, wy, ww, wh);
+    eCtx.fillStyle = grad;
+    eCtx.fillRect(wx, wy, ww, wh);
 
-      // Recessed ceiling downlights inside lobby/store
-      for (let lx = wx + 14; lx < wx + ww - 14; lx += 28) {
-        eCtx.fillStyle = "rgba(255, 252, 240, 0.88)";
-        eCtx.fillRect(lx, wy + 5, 14, 4);
+    if (spec.type === "ramen") {
+      // Warm hanging pendant lamps inside ramen bar
+      for (let lx = wx + 36; lx < wx + ww - 20; lx += 56) {
+        eCtx.fillStyle = "#fff4d6";
+        eCtx.beginPath();
+        eCtx.arc(lx, wy + 24, 9, 0, Math.PI * 2);
+        eCtx.fill();
+        aCtx.fillStyle = "#261a14";
+        aCtx.fillRect(lx - 1, wy, 2, 16);
       }
-
-      // Interior shelving / café counter / lobby silhouette depth
-      aCtx.fillStyle = "rgba(20, 22, 28, 0.45)";
-      aCtx.fillRect(wx, wy + wh * 0.62, ww, wh * 0.38);
-      eCtx.fillStyle = "rgba(0, 0, 0, 0.46)";
-      eCtx.fillRect(wx, wy + wh * 0.62, ww, wh * 0.38);
+      // Split indigo fabric noren curtains hanging across top doorway!
+      const norenCount = 5;
+      const nw = (ww - 20) / norenCount;
+      for (let n = 0; n < norenCount; n += 1) {
+        const nx = wx + 10 + n * nw;
+        aCtx.fillStyle = "#1c2b48";
+        aCtx.fillRect(nx + 2, wy + 2, nw - 5, 56);
+        eCtx.fillStyle = "rgba(8, 12, 22, 0.82)";
+        eCtx.fillRect(nx + 2, wy + 2, nw - 5, 56);
+        // Cream noren crest emblem
+        aCtx.fillStyle = "#f2e2c4";
+        aCtx.beginPath();
+        aCtx.arc(nx + nw * 0.5, wy + 30, 8, 0, Math.PI * 2);
+        aCtx.fill();
+      }
+      // Counter & silhouetted ramen bar stools
+      aCtx.fillStyle = "rgba(28, 18, 14, 0.78)";
+      aCtx.fillRect(wx, wy + 114, ww, 52);
+      eCtx.fillStyle = "rgba(0, 0, 0, 0.68)";
+      eCtx.fillRect(wx, wy + 114, ww, 52);
+      for (let sx = wx + 22; sx < wx + ww - 20; sx += 44) {
+        aCtx.fillStyle = "#16100e";
+        aCtx.fillRect(sx, wy + 102, 22, 12);
+        eCtx.fillStyle = "rgba(0, 0, 0, 0.75)";
+        eCtx.fillRect(sx, wy + 102, 22, 12);
+      }
+      // Glowing vertical vermilion menu board inside right wall
+      aCtx.fillStyle = "#ff4d36";
+      eCtx.fillStyle = "#ff4d36";
+      aCtx.fillRect(wx + ww - 28, wy + 64, 16, 44);
+      eCtx.fillRect(wx + ww - 28, wy + 64, 16, 44);
+    } else if (spec.type === "optics") {
+      // Glowing cybernetic display monitors & hardware racks
+      for (let sx = wx + 16; sx < wx + ww - 36; sx += 58) {
+        aCtx.fillStyle = "#0e1d29";
+        aCtx.fillRect(sx, wy + 26, 44, 34);
+        eCtx.fillStyle = "#00e5ff";
+        eCtx.fillRect(sx + 4, wy + 30, 36, 26);
+        aCtx.fillStyle = "#66f2ff";
+        aCtx.fillRect(sx + 4, wy + 30, 36, 26);
+      }
+      // Security glass mullions & counter
+      aCtx.fillStyle = "rgba(14, 22, 34, 0.62)";
+      aCtx.fillRect(wx, wy + 108, ww, 58);
+      eCtx.fillStyle = "rgba(0, 0, 0, 0.56)";
+      eCtx.fillRect(wx, wy + 108, ww, 58);
+      // Small coral-red 24H neon corner badge
+      aCtx.fillStyle = "#ff3b5c";
+      eCtx.fillStyle = "#ff3b5c";
+      aCtx.fillRect(wx + 12, wy + 72, 34, 20);
+      eCtx.fillRect(wx + 12, wy + 72, 34, 20);
+    } else if (spec.type === "kissa") {
+      // Backlit bottle/cassette shelves + warm cafe blinds
+      for (let sy = wy + 18; sy < wy + 96; sy += 24) {
+        aCtx.fillStyle = "rgba(26, 16, 28, 0.65)";
+        aCtx.fillRect(wx + 12, sy, ww - 24, 5);
+        eCtx.fillStyle = "rgba(0, 0, 0, 0.58)";
+        eCtx.fillRect(wx + 12, sy, ww - 24, 5);
+        for (let bx2 = wx + 18; bx2 < wx + ww - 22; bx2 += 16) {
+          if (rng() < 0.72) {
+            const bCol = rng() < 0.5 ? "#ff7a9e" : "#ffd270";
+            aCtx.fillStyle = bCol;
+            aCtx.fillRect(bx2, sy - 11, 8, 11);
+          }
+        }
+      }
+      aCtx.fillStyle = "rgba(24, 14, 22, 0.72)";
+      aCtx.fillRect(wx, wy + 110, ww, 56);
+      eCtx.fillStyle = "rgba(0, 0, 0, 0.62)";
+      eCtx.fillRect(wx, wy + 110, ww, 56);
     } else {
-      aCtx.fillStyle = "#1b2636";
-      aCtx.fillRect(wx, wy, ww, wh);
+      // 24H Konbini bright fluorescent ceiling + tricolor top stripe + stocked aisles
+      aCtx.fillStyle = "#22c58b";
+      eCtx.fillStyle = "#22c58b";
+      aCtx.fillRect(wx, wy + 2, ww, 7);
+      eCtx.fillRect(wx, wy + 2, ww, 7);
+      aCtx.fillStyle = "#ff8a3d";
+      eCtx.fillStyle = "#ff8a3d";
+      aCtx.fillRect(wx, wy + 11, ww, 5);
+      eCtx.fillRect(wx, wy + 11, ww, 5);
+
+      for (let lx = wx + 18; lx < wx + ww - 24; lx += 44) {
+        eCtx.fillStyle = "#ffffff";
+        eCtx.fillRect(lx, wy + 22, 28, 5);
+      }
+      // Stocked product shelves
+      for (let sy = wy + 68; sy < wy + 150; sy += 26) {
+        aCtx.fillStyle = "rgba(20, 28, 38, 0.62)";
+        aCtx.fillRect(wx + 10, sy, ww - 20, 14);
+        eCtx.fillStyle = "rgba(0, 0, 0, 0.45)";
+        eCtx.fillRect(wx + 10, sy, ww - 20, 14);
+      }
     }
 
-    // Crisp vertical dark steel window mullions
+    // Crisp vertical aluminum door/window frames
     for (let m = 1; m <= 2; m += 1) {
       const mx = wx + (ww / 3) * m;
       aCtx.fillStyle = "#181e28";
-      aCtx.fillRect(mx - 2, wy, 4, wh);
+      aCtx.fillRect(mx - 2.5, wy, 5, wh);
       eCtx.fillStyle = "#000000";
-      eCtx.fillRect(mx - 2, wy, 4, wh);
+      eCtx.fillRect(mx - 2.5, wy, 5, wh);
     }
 
-    // Heavy structural stone pier between bays
-    aCtx.fillStyle = "#2b3340";
-    aCtx.fillRect(bx, 48, 8, H - 48);
-    aCtx.fillRect(bx + bayW - 8, 48, 8, H - 48);
+    // Heavy structural concrete piers separating adjacent shops
+    aCtx.fillStyle = "#2a323e";
+    aCtx.fillRect(bx, 48, 10, H - 48);
+    aCtx.fillRect(bx + bayW - 10, 48, 10, H - 48);
     eCtx.fillStyle = "#000000";
-    eCtx.fillRect(bx, 48, 8, H - 48);
-    eCtx.fillRect(bx + bayW - 8, 48, 8, H - 48);
+    eCtx.fillRect(bx, 48, 10, H - 48);
+    eCtx.fillRect(bx + bayW - 10, 48, 10, H - 48);
   }
 
-  // Wet dark stone plinth kickplate at sidewalk contact (y = 218..256)
-  aCtx.fillStyle = "#212833";
-  aCtx.fillRect(0, 218, W, H - 218);
+  // Wet stone plinth kickplate at sidewalk contact (y = 220..256)
+  aCtx.fillStyle = "#1e242f";
+  aCtx.fillRect(0, 220, W, H - 220);
   eCtx.fillStyle = "#000000";
-  eCtx.fillRect(0, 218, W, H - 218);
+  eCtx.fillRect(0, 220, W, H - 220);
 
   return { albedoCanvas, emissiveCanvas };
+}
+
+/**
+ * Generates paired albedo & emissive textures for 24H glowing Japanese vending machines
+ * (`SYNTH-CAF // RAMUNE // CYBER-COLA`, 256x512).
+ */
+function generateVendingMachineTextures() {
+  const W = 256;
+  const H = 512;
+  const rng = createRng(77123);
+
+  const albedoCanvas = createCanvas(W, H);
+  const emissiveCanvas = createCanvas(W, H);
+  const aCtx = albedoCanvas.getContext("2d");
+  const eCtx = emissiveCanvas.getContext("2d");
+
+  // Brushed dark-slate & crimson vending cabinet shell
+  aCtx.fillStyle = "#232a36";
+  aCtx.fillRect(0, 0, W, H);
+  eCtx.fillStyle = "#000000";
+  eCtx.fillRect(0, 0, W, H);
+
+  // Subtle side trim stripes
+  aCtx.fillStyle = "#a82436";
+  aCtx.fillRect(6, 6, W - 12, H - 12);
+  aCtx.fillStyle = "#1b212c";
+  aCtx.fillRect(14, 14, W - 28, H - 28);
+
+  // Top backlit header strip ("24H // SYNTH-CAF")
+  aCtx.fillStyle = "#e8f8ff";
+  eCtx.fillStyle = "#c8f2ff";
+  aCtx.fillRect(22, 24, W - 44, 34);
+  eCtx.fillRect(22, 24, W - 44, 34);
+  aCtx.fillStyle = "#0b1420";
+  aCtx.font = "900 18px 'Courier New', monospace";
+  aCtx.textAlign = "center";
+  aCtx.fillText("24H // SYNTH-CAF", W * 0.5, 47);
+  aCtx.textAlign = "left";
+
+  // 3 brightly illuminated product display rows with colorful drink cans & hot/cold bars
+  const canColors = ["#00e5ff", "#ff3b5c", "#ffd24d", "#38e88c", "#ff8243", "#f0f6ff", "#a270ff"];
+  const rowYs = [74, 154, 234];
+  for (let r = 0; r < rowYs.length; r += 1) {
+    const ry = rowYs[r];
+    // Backlit showcase window backing
+    const bg = eCtx.createLinearGradient(22, ry, 22, ry + 64);
+    bg.addColorStop(0, "#f2fbff");
+    bg.addColorStop(1, "#b4d6e8");
+    aCtx.fillStyle = bg;
+    aCtx.fillRect(22, ry, W - 44, 64);
+    eCtx.fillStyle = bg;
+    eCtx.fillRect(22, ry, W - 44, 64);
+
+    // Row of 8 miniature drink cans/bottles
+    const cols = 8;
+    const cw = (W - 56) / cols;
+    for (let c = 0; c < cols; c += 1) {
+      const cx = 28 + c * cw + 3;
+      const canH = 28 + Math.floor(rng() * 10);
+      const col = canColors[(r * 3 + c) % canColors.length];
+      aCtx.fillStyle = col;
+      aCtx.fillRect(cx, ry + 48 - canH, cw - 6, canH);
+      eCtx.fillStyle = hexRgba(col, 0.72);
+      eCtx.fillRect(cx, ry + 48 - canH, cw - 6, canH);
+      // Label band on can
+      aCtx.fillStyle = "#ffffff";
+      aCtx.fillRect(cx + 1, ry + 48 - canH * 0.55, cw - 8, 5);
+
+      // Hot (red) / Cold (cyan) illuminated selection button bar under each can
+      const btnCol = r === 2 && c > 3 ? "#ff4040" : "#18c8ff";
+      aCtx.fillStyle = btnCol;
+      eCtx.fillStyle = btnCol;
+      aCtx.fillRect(cx, ry + 53, cw - 6, 7);
+      eCtx.fillRect(cx, ry + 53, cw - 6, 7);
+    }
+  }
+
+  // Control panel: glowing green bill acceptor + digital price readout + coin slot
+  aCtx.fillStyle = "#121720";
+  aCtx.fillRect(22, 316, W - 44, 58);
+  aCtx.fillStyle = "#00ff88";
+  eCtx.fillStyle = "#00ff88";
+  aCtx.fillRect(34, 332, 32, 10);
+  eCtx.fillRect(34, 332, 32, 10);
+  aCtx.fillStyle = "#ff5c38";
+  eCtx.fillStyle = "#ff5c38";
+  aCtx.fillRect(156, 330, 56, 20);
+  eCtx.fillRect(156, 330, 56, 20);
+
+  // Lower dark recessed dispensing chute
+  aCtx.fillStyle = "#0b0e14";
+  aCtx.fillRect(28, 392, W - 56, 86);
+  aCtx.strokeStyle = "#364050";
+  aCtx.lineWidth = 3;
+  aCtx.strokeRect(28, 392, W - 56, 86);
+
+  return { albedoCanvas, emissiveCanvas };
+}
+
+/**
+ * Generates weathered striped corrugated metal shop awnings (512x256, RepeatWrapping).
+ */
+function generateCorrugatedAwningCanvas() {
+  const W = 512;
+  const H = 256;
+  const rng = createRng(99311);
+  const canvas = createCanvas(W, H);
+  const ctx = canvas.getContext("2d");
+
+  // Alternating weathered Tokyo street awning stripes (vermilion-red / warm cream / deep teal)
+  const stripes = 16;
+  const sw = W / stripes;
+  for (let i = 0; i < stripes; i += 1) {
+    const sx = i * sw;
+    const col = i % 2 === 0 ? "#8a2b25" : "#c8bca8";
+    ctx.fillStyle = col;
+    ctx.fillRect(sx, 0, sw, H);
+
+    // Corrugated vertical rib shadow & specular ridge
+    const ribGrad = ctx.createLinearGradient(sx, 0, sx + sw, 0);
+    ribGrad.addColorStop(0, "rgba(0, 0, 0, 0.36)");
+    ribGrad.addColorStop(0.35, "rgba(255, 255, 255, 0.12)");
+    ribGrad.addColorStop(0.75, "rgba(0, 0, 0, 0.16)");
+    ribGrad.addColorStop(1, "rgba(0, 0, 0, 0.42)");
+    ctx.fillStyle = ribGrad;
+    ctx.fillRect(sx, 0, sw, H);
+  }
+
+  // Subtle rain grime & urban soot weathering along lower drip edge
+  const grime = ctx.createLinearGradient(0, 0, 0, H);
+  grime.addColorStop(0, "rgba(10, 14, 20, 0.35)");
+  grime.addColorStop(0.65, "rgba(10, 14, 20, 0.08)");
+  grime.addColorStop(1, "rgba(8, 12, 18, 0.52)");
+  ctx.fillStyle = grime;
+  ctx.fillRect(0, 0, W, H);
+
+  for (let i = 0; i < 65; i += 1) {
+    const rx = rng() * W;
+    ctx.fillStyle = `rgba(12, 16, 22, ${0.08 + rng() * 0.18})`;
+    ctx.fillRect(rx, rng() * H * 0.5, 2 + rng() * 4, 40 + rng() * 140);
+  }
+
+  return canvas;
+}
+
+/**
+ * Generates a soft feathered warm directional light-spill pool for wet sidewalks outside shops.
+ */
+function generateShopSpillCanvas() {
+  const S = 256;
+  const canvas = createCanvas(S, S);
+  const ctx = canvas.getContext("2d");
+  const g = ctx.createRadialGradient(S * 0.5, S * 0.5, 4, S * 0.5, S * 0.5, S * 0.48);
+  g.addColorStop(0, "rgba(255, 255, 255, 0.92)");
+  g.addColorStop(0.38, "rgba(255, 255, 255, 0.42)");
+  g.addColorStop(0.74, "rgba(255, 255, 255, 0.10)");
+  g.addColorStop(1, "rgba(255, 255, 255, 0.0)");
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, S, S);
+  return canvas;
 }
 
 // ============================================================================
@@ -1314,9 +1602,18 @@ function generateSignageCanvases() {
   const wideSpecs = [
     { top: "EDEN FALLS // 水落", main: "CASCADE DISTRICT", primary: "#66e8f0", secondary: "#a8ffdf", bg: "#0d1b24" },
     { top: "SHUTO-09 // 首都高速", main: "SECTOR 04 EXPRESS", primary: "#ffd66b", secondary: "#ff7a66", bg: "#1a140e" },
+    { top: "24H 居酒屋 // 麺処", main: "MIDNIGHT IZAKAYA", primary: "#ff7847", secondary: "#ffd478", bg: "#1e100b" },
+    { top: "電脳街 // CYBER MARKET", main: "SYNTH-TECH ARCADE", primary: "#40f0c8", secondary: "#80e8ff", bg: "#091b1a" },
   ];
 
-  for (let i = 0; i < wideSpecs.length; i += 1) {
+  // Append 2 extra dense narrow vertical Tokyo shop blade signs (indices 8 & 9 after wide 6..7 -> wait: preserve [0..5]=vertical, [6..7]=wide, [8..9]=extra vertical, [10..11]=extra wide!)
+  const extraVerticalSpecs = [
+    { title: "RAMEN // 麺", sub: "深夜営業 // 24H", code: "麺処", primary: "#ff6640", secondary: "#ffe08a", bg: "#210e0a" },
+    { title: "CYBER-CLINIC", sub: "義体 // OPTICS", code: "電脳", primary: "#38e8ff", secondary: "#ff6b8b", bg: "#0a1722" },
+  ];
+
+  // Push [6..7] existing wide signs first to preserve backwards compatibility with indices 0..7
+  for (let i = 0; i < 2; i += 1) {
     const spec = wideSpecs[i];
     const W = 512;
     const H = 256;
@@ -1345,6 +1642,80 @@ function generateSignageCanvases() {
       ctx.fillStyle = c % 2 === 0 ? hexRgba(spec.primary, 0.75) : hexRgba(spec.secondary, 0.55);
       ctx.fillRect(36 + c * 37, H - 52, 24, 10);
     }
+
+    canvases.push(canvas);
+  }
+
+  // Push [8..9] extra vertical shop blade signs (RAMEN, CYBER-CLINIC)
+  for (let i = 0; i < extraVerticalSpecs.length; i += 1) {
+    const spec = extraVerticalSpecs[i];
+    const W = 256;
+    const H = 512;
+    const canvas = createCanvas(W, H);
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = spec.bg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = hexRgba(spec.primary, 0.82);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(14, 14, W - 28, H - 28);
+
+    ctx.fillStyle = spec.primary;
+    ctx.fillRect(30, 32, W - 60, 46);
+    ctx.fillStyle = "#0b1018";
+    ctx.font = "900 28px 'Meiryo', 'Yu Gothic', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(spec.code, W * 0.5, 65);
+
+    ctx.save();
+    ctx.translate(W * 0.5 + 12, H * 0.52);
+    ctx.rotate(-Math.PI * 0.5);
+    ctx.fillStyle = "#fff6ea";
+    ctx.font = "800 38px 'Segoe UI', 'Arial Black', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(spec.title, 0, 0);
+    ctx.restore();
+
+    ctx.fillStyle = hexRgba(spec.secondary, 0.82);
+    ctx.fillRect(34, 96, 6, H - 180);
+
+    ctx.fillStyle = hexRgba(spec.secondary, 0.2);
+    ctx.fillRect(28, H - 72, W - 56, 38);
+    ctx.fillStyle = spec.secondary;
+    ctx.font = "700 18px 'Meiryo', 'Yu Gothic', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(spec.sub, W * 0.5, H - 46);
+
+    canvases.push(canvas);
+  }
+
+  // Push [10..11] chunky overhanging horizontal Tokyo shop signs (IZAKAYA, SYNTH-TECH)
+  for (let i = 2; i < wideSpecs.length; i += 1) {
+    const spec = wideSpecs[i];
+    const W = 512;
+    const H = 256;
+    const canvas = createCanvas(W, H);
+    const ctx = canvas.getContext("2d");
+
+    ctx.fillStyle = spec.bg;
+    ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = hexRgba(spec.primary, 0.8);
+    ctx.lineWidth = 5;
+    ctx.strokeRect(12, 12, W - 24, H - 24);
+
+    ctx.fillStyle = hexRgba(spec.primary, 0.9);
+    ctx.fillRect(26, 26, W - 52, 46);
+    ctx.fillStyle = "#0a1018";
+    ctx.font = "900 26px 'Meiryo', 'Yu Gothic', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(spec.top, W * 0.5, 58);
+
+    ctx.fillStyle = "#fff8ee";
+    ctx.font = "800 40px 'Segoe UI', 'Arial Black', sans-serif";
+    ctx.fillText(spec.main, W * 0.5, 152);
+
+    ctx.fillStyle = hexRgba(spec.secondary, 0.72);
+    ctx.fillRect(34, H - 48, W - 68, 10);
 
     canvases.push(canvas);
   }
@@ -1383,11 +1754,28 @@ export function createTexturePack(THREE) {
     allTextures.push(albedoTex, emissiveTex, roughTex);
   }
 
-  // 2. Warm Street-Level Commercial Shopfronts
+  // 2. Warm Street-Level Cyberpunk Shopfronts, 24H Vending Machines, Corrugated Awnings & Sidewalk Spill
   const shopfront = generateShopfrontTextures();
   const shopfrontAlbedo = toTexture(THREE, shopfront.albedoCanvas, { srgb: true, repeat: true });
   const shopfrontEmissive = toTexture(THREE, shopfront.emissiveCanvas, { srgb: true, repeat: true });
-  allTextures.push(shopfrontAlbedo, shopfrontEmissive);
+  const vending = generateVendingMachineTextures();
+  const vendingAlbedo = toTexture(THREE, vending.albedoCanvas, { srgb: true, repeat: false });
+  const vendingEmissive = toTexture(THREE, vending.emissiveCanvas, { srgb: true, repeat: false });
+  const awningAlbedo = toTexture(THREE, generateCorrugatedAwningCanvas(), { srgb: true, repeat: true });
+  const shopSpill = toTexture(THREE, generateShopSpillCanvas(), {
+    srgb: true,
+    repeat: false,
+    mipmaps: true,
+    anisotropy: 1,
+  });
+  allTextures.push(
+    shopfrontAlbedo,
+    shopfrontEmissive,
+    vendingAlbedo,
+    vendingEmissive,
+    awningAlbedo,
+    shopSpill
+  );
 
   // 3. Botanical Leafy Foliage Alpha-Cutout, Volumetric Light Halo & Soft Mist Puff
   const foliageAlbedo = toTexture(THREE, generateBotanicalFoliageCanvas(), {
@@ -1451,6 +1839,10 @@ export function createTexturePack(THREE) {
     facadeRoughness,
     shopfrontAlbedo,
     shopfrontEmissive,
+    vendingAlbedo,
+    vendingEmissive,
+    awningAlbedo,
+    shopSpill,
     foliageAlbedo,
     foliageAlpha: foliageAlbedo,
     lightHalo,

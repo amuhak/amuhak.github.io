@@ -12,6 +12,7 @@
 
 import projectsData from "../data/projects.json";
 import { WORLD, getVerticalRoadHalfWidth, injectWorldModeShader } from "./contracts.js";
+import { createInteriorMappingPack } from "./interior-mapping.js";
 
 // ============================================================================
 // DETERMINISTIC SEEDED PRNG
@@ -69,6 +70,245 @@ function createCylindricalTowerGeometry(THREE) {
     }
   }
   uv.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Tapered Brutalist Arcology Ziggurat (Tyrell/Arasaka-style sloped megastructure).
+ * Unit height, bottom span ~1x1, top span ~0.66x0.66 with roof UVs collapsed.
+ */
+function createZigguratTowerGeometry(THREE) {
+  const radBottom = Math.SQRT1_2; // 4-sided cylinder rotated 45deg -> 1.0 x 1.0 square base
+  const radTop = radBottom * 0.66;
+  const geo = new THREE.CylinderGeometry(radTop, radBottom, 1, 4, 1, false);
+  geo.rotateY(Math.PI * 0.25);
+  const uv = geo.attributes.uv;
+  const nrm = geo.attributes.normal;
+  for (let i = 0; i < nrm.count; i += 1) {
+    if (Math.abs(nrm.getY(i)) > 0.72) {
+      uv.setXY(i, 0.01, 0.01);
+    } else {
+      uv.setX(i, uv.getX(i) * 4.0);
+    }
+  }
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Chamfered Octagonal Glass Spire with dramatic diagonal slanted crown roofline.
+ */
+function createOctagonalSpireGeometry(THREE) {
+  const geo = new THREE.CylinderGeometry(0.47, 0.54, 1, 8, 1, false);
+  const pos = geo.attributes.position;
+  const uv = geo.attributes.uv;
+  const nrm = geo.attributes.normal;
+  for (let i = 0; i < pos.count; i += 1) {
+    const y = pos.getY(i);
+    if (y > 0.35) {
+      const x = pos.getX(i);
+      pos.setY(i, y + x * 0.22);
+    }
+    if (Math.abs(nrm.getY(i)) > 0.6) {
+      uv.setXY(i, 0.01, 0.01);
+    } else {
+      uv.setX(i, uv.getX(i) * 2.0);
+    }
+  }
+  pos.needsUpdate = true;
+  uv.needsUpdate = true;
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Concave parabolic rooftop satellite dish built via LatheGeometry.
+ */
+function createSatelliteDishGeometry(THREE) {
+  const pts = [
+    new THREE.Vector2(0.02, 0.0),
+    new THREE.Vector2(0.35, 0.05),
+    new THREE.Vector2(0.68, 0.18),
+    new THREE.Vector2(0.95, 0.38),
+    new THREE.Vector2(1.0, 0.44),
+  ];
+  const geo = new THREE.LatheGeometry(pts, 12);
+  geo.computeVertexNormals();
+  return geo;
+}
+
+/**
+ * Unit vending machine cabinet where +Z face displays the illuminated drink front
+ * and all other faces map to the dark brushed-metal cabinet corner.
+ */
+function createVendingMachineGeometry(THREE) {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const uv = geo.attributes.uv;
+  const nrm = geo.attributes.normal;
+  for (let i = 0; i < nrm.count; i += 1) {
+    if (nrm.getZ(i) < 0.5) {
+      uv.setXY(i, 0.02, 0.02);
+    }
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/**
+ * Builds a single merged BufferGeometry containing ~84 sagging parabolic catenary
+ * overhead power & fiber-optic cables criss-crossing the boulevard, streetlamp masts,
+ * and cross-street alleys strictly above y = 6.8m (zero road/traffic clearance issues).
+ */
+function createOverheadCableWebGeometry(THREE, rng) {
+  const positions = [];
+  const normals = [];
+  const indices = [];
+  let vertOffset = 0;
+
+  function appendCatenary(ax, ay, az, bx, by, bz, sag, radius) {
+    const segs = 10;
+    const sides = 3;
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dz = bz - az;
+    const horizLen = Math.hypot(dx, dz) || 1;
+    // Perpendicular horizontal basis vector for thin 3-sided wire extrusion
+    const px = -dz / horizLen;
+    const pz = dx / horizLen;
+
+    for (let s = 0; s <= segs; s += 1) {
+      const t = s / segs;
+      const sagDrop = 4.0 * sag * t * (1.0 - t);
+      const cx = ax + dx * t;
+      const cy = ay + dy * t - sagDrop;
+      const cz = az + dz * t;
+
+      for (let k = 0; k < sides; k += 1) {
+        const ang = (k / sides) * Math.PI * 2;
+        const ca = Math.cos(ang);
+        const sa = Math.sin(ang);
+        const nx = px * ca;
+        const ny = sa;
+        const nz = pz * ca;
+        positions.push(cx + nx * radius, cy + ny * radius, cz + nz * radius);
+        normals.push(nx, ny, nz);
+      }
+    }
+
+    for (let s = 0; s < segs; s += 1) {
+      const r0 = vertOffset + s * sides;
+      const r1 = r0 + sides;
+      for (let k = 0; k < sides; k += 1) {
+        const kn = (k + 1) % sides;
+        indices.push(r0 + k, r1 + k, r0 + kn);
+        indices.push(r0 + kn, r1 + k, r1 + kn);
+      }
+    }
+    vertOffset += (segs + 1) * sides;
+  }
+
+  // 1. Messy multi-strand overhead bundles spanning across the main boulevard (X = -15.4 .. +15.4)
+  //    Chosen Z zones avoid skybridges (-42, -84, 34) and project billboards (24, 6, -16, -42, -70)
+  const boulevardSpans = [
+    { zA: 58, zB: 62, y: 11.4, count: 4 },
+    { zA: 41, zB: 45, y: 13.8, count: 3 },
+    { zA: 15, zB: 19, y: 12.2, count: 4 },
+    { zA: -5, zB: -1, y: 14.5, count: 3 },
+    { zA: -28, zB: -33, y: 15.8, count: 3 },
+    { zA: -57, zB: -62, y: 12.4, count: 4 },
+    { zA: -76, zB: -79, y: 14.2, count: 3 },
+    { zA: -98, zB: -103, y: 13.5, count: 3 },
+  ];
+
+  for (let i = 0; i < boulevardSpans.length; i += 1) {
+    const sp = boulevardSpans[i];
+    for (let c = 0; c < sp.count; c += 1) {
+      const yOff = (c - sp.count * 0.5) * 0.55 + (rng() - 0.5) * 0.4;
+      const zOffA = (rng() - 0.5) * 3.0;
+      const zOffB = (rng() - 0.5) * 4.5;
+      const sag = 1.1 + rng() * 1.65;
+      const radius = 0.036 + rng() * 0.026;
+      appendCatenary(
+        -15.4,
+        sp.y + yOff,
+        sp.zA + zOffA,
+        15.4,
+        sp.y + yOff + (rng() - 0.5) * 1.4,
+        sp.zB + zOffB,
+        sag,
+        radius
+      );
+    }
+  }
+
+  // 2. Dense sidewalk utility drops & longitudinal power lines linking streetlamp masts to shopfronts
+  const sidewalkZones = [
+    { z0: 14, z1: 36 },
+    { z0: -36, z1: -12 },
+    { z0: -82, z1: -60 },
+    { z0: 60, z1: 82 },
+  ];
+  for (let i = 0; i < sidewalkZones.length; i += 1) {
+    const zone = sidewalkZones[i];
+    for (const side of [-1, 1]) {
+      // Keep Eden Falls waterfall plaza front open (side===1, z in [-36..-12])
+      if (side === 1 && zone.z0 === -36) continue;
+      // 3 longitudinal sagging power lines along the sidewalk eaves
+      for (let strand = 0; strand < 3; strand += 1) {
+        const yBase = 7.4 + strand * 0.55;
+        appendCatenary(
+          side * 13.1,
+          yBase,
+          zone.z0,
+          side * 14.9,
+          yBase + 0.5 + (rng() - 0.5) * 0.6,
+          zone.z1,
+          0.7 + rng() * 0.85,
+          0.032 + rng() * 0.018
+        );
+      }
+      // Diagonal drop wires connecting streetlamp top (13.0, 7.1) to building facade (15.4, 8.2..9.8)
+      for (let z = zone.z0 + 4; z <= zone.z1 - 4; z += 11) {
+        appendCatenary(
+          side * 13.0,
+          7.1,
+          z,
+          side * 15.5,
+          8.4 + rng() * 1.5,
+          z + (rng() - 0.5) * 5.0,
+          0.35 + rng() * 0.4,
+          0.03
+        );
+      }
+    }
+  }
+
+  // 3. Cross-street & side-alley diagonal wire webs at Z = -48, 0, +48 (west & east approaches)
+  for (const rz of [-48, 0, 48]) {
+    for (const side of [-1, 1]) {
+      const xStart = side * 19;
+      const xEnd = side * 46;
+      for (let k = 0; k < 3; k += 1) {
+        const y = 9.2 + k * 1.4 + rng() * 1.2;
+        appendCatenary(
+          xStart + rng() * 4,
+          y,
+          rz - 9.5,
+          xEnd - rng() * 4,
+          y + (rng() - 0.5) * 1.6,
+          rz + 9.5,
+          0.9 + rng() * 1.1,
+          0.038 + rng() * 0.02
+        );
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setIndex(indices);
   return geo;
 }
 
@@ -676,7 +916,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   const materialsToDispose = [];
   const colliders = [];
 
-  // Instanced geometry buckets (total draw calls ~31, well under 40 budget!)
+  // Instanced geometry buckets (total draw calls ~45, well under <= 52 budget!)
   const facadeBuckets = [
     createInstanceBucket(),
     createInstanceBucket(),
@@ -684,7 +924,16 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     createInstanceBucket(),
   ];
   const cylinderTowerBucket = createInstanceBucket();
+  const zigguratTowerBucket = createInstanceBucket();
+  const octagonalSpireBucket = createInstanceBucket();
+  const waterTankBucket = createInstanceBucket();
+  const satelliteDishBucket = createInstanceBucket();
+  const pipeBucket = createInstanceBucket();
   const shopfrontBucket = createInstanceBucket();
+  const awningBucket = createInstanceBucket();
+  const lanternBucket = createInstanceBucket();
+  const vendingBucket = createInstanceBucket();
+  const shopSpillBucket = createInstanceBucket();
   const podiumBucket = createInstanceBucket();
   const steelBucket = createInstanceBucket();
   const accentLightBucket = createInstanceBucket();
@@ -696,14 +945,22 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   const foliageCardBucket = createInstanceBucket();
   const mistBucket = createInstanceBucket();
 
+  // 7 vertical blade sign buckets (`signage[1..5, 8..9]`) + 4 overhanging horizontal sign buckets (`signage[6..7, 10..11]`)
   const verticalSignBuckets = [
     createInstanceBucket(),
     createInstanceBucket(),
     createInstanceBucket(),
     createInstanceBucket(),
     createInstanceBucket(),
+    createInstanceBucket(),
+    createInstanceBucket(),
   ];
-  const overheadSignBuckets = [createInstanceBucket(), createInstanceBucket()];
+  const overheadSignBuckets = [
+    createInstanceBucket(),
+    createInstanceBucket(),
+    createInstanceBucket(),
+    createInstanceBucket(),
+  ];
 
   /** @type {Array<{ x: number, y: number, z: number, axis: 'ns' | 'ew', phaseOffset: number, bulb: 'r' | 'a' | 'g' }>} */
   const trafficSignalSpecs = [];
@@ -765,8 +1022,201 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   }
 
   // --------------------------------------------------------------------------
-  // 2. ARCHITECTURALLY VARIED SKYSCRAPER HELPER (RECTANGULAR + CYLINDRICAL + SHOPFRONTS)
+  // 2. ARCHITECTURALLY VARIED SKYSCRAPER HELPER (SHAPES, CANTILEVERS, PIPES, SHOPS & CLUTTER)
   // --------------------------------------------------------------------------
+  const AC_SHADES = [0x646e7c, 0x555f6d, 0x707a88, 0x4b5461];
+  const LANTERN_COLORS = [0xff5226, 0xff7830, 0xff9e38, 0xff3b24];
+  const CRATE_COLORS = [0x2a4538, 0x4b3d2e, 0x333c4a, 0x5c3228];
+
+  /**
+   * Emits rooftop industrial silhouette detail (water tank on stilts, HVAC fan boxes,
+   * satellite dishes, or communications mast with red aviation beacon).
+   */
+  function addRooftopDetails(cx, cz, crownY, crownW, crownD, height) {
+    if (height <= 22) return;
+    const pentW = crownW * (0.38 + rng() * 0.22);
+    const pentD = crownD * (0.38 + rng() * 0.22);
+    const pentH = 2.4 + rng() * 3.6;
+    podiumBucket.push(cx, crownY + pentH * 0.5, cz, pentW, pentH, pentD, 0, 0, 0, 0x212936);
+
+    // Boxy rooftop HVAC fan housings beside mechanical penthouse
+    if (crownW > 9 && rng() < 0.68) {
+      const hx = cx + (rng() > 0.5 ? 1 : -1) * crownW * 0.26;
+      const hz = cz + (rng() > 0.5 ? 1 : -1) * crownD * 0.24;
+      podiumBucket.push(hx, crownY + 0.9, hz, 2.2, 1.8, 1.8, 0, 0, 0, 0x3a4352);
+      steelBucket.push(hx, crownY + 1.85, hz, 1.5, 0.14, 1.5, 0, 0, 0, 0x1a202b);
+    }
+
+    // Cylindrical rooftop water tank propped on 4 thin steel stilts (classic Tokyo skyline!)
+    if (height < 64 && crownW > 8.5 && rng() < 0.42) {
+      const tx = cx - crownW * 0.24;
+      const tz = cz + crownD * 0.22;
+      const tankR = 1.15 + rng() * 0.45;
+      const tankH = 2.4 + rng() * 1.1;
+      const stiltH = 1.65;
+      for (const [sx, sz] of [[-0.6, -0.6], [0.6, -0.6], [-0.6, 0.6], [0.6, 0.6]]) {
+        steelBucket.push(tx + sx * tankR, crownY + stiltH * 0.5, tz + sz * tankR, 0.14, stiltH, 0.14, 0, 0, 0, 0x394354);
+      }
+      waterTankBucket.push(tx, crownY + stiltH + tankH * 0.5, tz, tankR * 2, tankH, tankR * 2, 0, 0, 0, 0x626c7a);
+      podiumBucket.push(tx, crownY + stiltH + tankH + 0.12, tz, tankR * 2.1, 0.24, tankR * 2.1, 0, 0, 0, 0x3b4452);
+    }
+
+    // Tilted parabolic rooftop satellite dish
+    if (crownW > 8 && rng() < 0.34) {
+      const dx = cx + crownW * 0.28;
+      const dz = cz - crownD * 0.26;
+      const dishScale = 1.2 + rng() * 0.65;
+      steelBucket.push(dx, crownY + 0.85, dz, 0.18, 1.7, 0.18, 0, 0, 0, 0x455064);
+      satelliteDishBucket.push(dx, crownY + 1.75, dz, dishScale, dishScale, dishScale, 0.72, rng() * Math.PI * 2, 0, 0x7c8796);
+    }
+
+    // Tall communications mast + red aviation beacon
+    if (height > 46 || rng() < 0.36) {
+      const spireH = 8 + rng() * 14;
+      const spireBaseY = crownY + pentH;
+      steelBucket.push(cx, spireBaseY + spireH * 0.5, cz, 0.26, spireH, 0.26, 0, 0, 0, 0x455064);
+      accentLightBucket.push(cx, spireBaseY + spireH + 0.32, cz, 0.42, 0.42, 0.42, 0, 0, 0, 0xff2942);
+      lightHaloBucket.push(cx, spireBaseY + spireH + 0.32, cz, 3.4, 3.4, 1, 0, 0, 0, 0xff2942);
+    }
+  }
+
+  /**
+   * Adds lived-in Tokyo street-level cyberpunk clutter along a boulevard-facing shopfront:
+   * slanted corrugated awnings, strings of warm paper lanterns (chochin), 24H glowing
+   * vending machines, exterior pipes & AC condenser clusters, balcony catwalks, utility
+   * junction boxes/crates, dense shop signs, and warm sidewalk light-spill pools.
+   */
+  function addBoulevardStreetMess(cx, cz, w, d, lowerW, lowerH, lowerY0, boulevardFacing) {
+    const outDir = boulevardFacing < 0 ? 1 : -1; // +1 on West side (facing east), -1 on East side (facing west)
+    const wallX = cx + outDir * (w * 0.5);
+
+    // Safety guard: never spill clutter into the road or project billboards
+    const sideWalkEdgeX = outDir > 0 ? -13.3 : 13.3;
+    const distToBollards = Math.abs(wallX - sideWalkEdgeX);
+
+    // 1. Slanted corrugated metal shop awning projecting over sidewalk (y = 3.9..4.3m)
+    if (distToBollards >= 1.4 && isClearOfBillboards(wallX - 2, wallX + 2, cz - d * 0.45, cz + d * 0.45)) {
+      const awningDepth = Math.min(2.3, distToBollards - 0.15);
+      const awningLen = d * 0.84;
+      const awningY = 4.05;
+      const awningX = wallX + outDir * (awningDepth * 0.5);
+      // Tilt downward toward street along Z axis
+      awningBucket.push(awningX, awningY, cz, awningDepth, 0.14, awningLen, 0, 0, -outDir * 0.26, 0xffffff);
+      // Diagonal steel awning tie-rods anchored into wall
+      for (const tz of [cz - awningLen * 0.38, cz + awningLen * 0.38]) {
+        steelBucket.push(wallX + outDir * (awningDepth * 0.45), awningY + 0.55, tz, awningDepth * 0.9, 0.06, 0.06, 0, 0, -outDir * 0.48, 0x303846);
+      }
+
+      // 2. Strings of warm red/orange paper lanterns (chochin) hanging under the awning!
+      const lanternX = wallX + outDir * (awningDepth * 0.78);
+      const lanternCount = 4 + Math.floor(rng() * 3);
+      for (let l = 0; l < lanternCount; l += 1) {
+        const frac = lanternCount === 1 ? 0.5 : l / (lanternCount - 1);
+        const lz = cz + (frac - 0.5) * (awningLen * 0.8);
+        const ly = 3.36 + Math.sin(frac * Math.PI) * -0.14;
+        const lCol = LANTERN_COLORS[(l + Math.floor(rng() * LANTERN_COLORS.length)) % LANTERN_COLORS.length];
+        lanternBucket.push(lanternX, ly, lz, 0.24, 0.36, 0.24, 0, 0, 0, lCol);
+        if (l % 2 === 0) {
+          lightHaloBucket.push(lanternX, ly, lz, 2.0, 2.0, 1, 0, 0, 0, lCol);
+        }
+      }
+
+      // 3. Warm amber/coral light-spill pool onto the wet concrete sidewalk outside the shop
+      const spillX = wallX + outDir * Math.min(1.6, distToBollards * 0.8);
+      shopSpillBucket.push(
+        spillX,
+        WORLD.SIDEWALK_Y + 0.014,
+        cz,
+        3.2,
+        d * 0.78,
+        1,
+        -Math.PI * 0.5,
+        0,
+        0,
+        rng() < 0.65 ? 0xffb35c : 0xff7088
+      );
+    }
+
+    // 4. Street-side 24H glowing Japanese vending machine alcoves tucked cleanly against wall
+    if (distToBollards >= 1.1 && rng() < 0.78) {
+      const vmCount = rng() < 0.5 ? 2 : 3;
+      const vmZStart = cz + (rng() > 0.5 ? 1 : -1) * (d * 0.26);
+      const vmX = wallX + outDir * 0.44;
+      const vmYaw = outDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      for (let v = 0; v < vmCount; v += 1) {
+        const vz = vmZStart + (v - (vmCount - 1) * 0.5) * 1.05;
+        vendingBucket.push(vmX, WORLD.SIDEWALK_Y + 0.98, vz, 0.95, 1.95, 0.72, 0, vmYaw, 0, 0xffffff);
+      }
+      lightHaloBucket.push(vmX + outDir * 0.5, WORLD.SIDEWALK_Y + 1.35, vmZStart, 3.0, 3.0, 1, 0, 0, 0, 0x9ceeff);
+    }
+
+    // 5. Stacked sidewalk crates, utility electrical junction boxes & trash bins against building pier
+    if (distToBollards >= 1.0) {
+      const clutterZ = cz + (rng() > 0.5 ? -d * 0.42 : d * 0.42);
+      const clutterX = wallX + outDir * 0.48;
+      // Weathered electrical junction cabinet
+      podiumBucket.push(clutterX, WORLD.SIDEWALK_Y + 0.68, clutterZ, 0.65, 1.36, 0.85, 0, 0, 0, 0x2c363e);
+      // Stacked plastic delivery crates beside cabinet
+      const cCol = CRATE_COLORS[Math.floor(rng() * CRATE_COLORS.length)];
+      podiumBucket.push(clutterX + outDir * 0.12, WORLD.SIDEWALK_Y + 0.24, clutterZ + 0.78, 0.54, 0.48, 0.64, 0, 0.14, 0, cCol);
+      podiumBucket.push(clutterX + outDir * 0.08, WORLD.SIDEWALK_Y + 0.72, clutterZ + 0.76, 0.5, 0.46, 0.6, 0, -0.18, 0, 0x454f5e);
+    }
+
+    // 6. Exterior industrial vertical exhaust pipes & corrugated ducts bolted to lower tower corners
+    const pipeX = cx + outDir * (lowerW * 0.5 + 0.26);
+    for (const endSign of [-1, 1]) {
+      if (rng() < 0.72) {
+        const pipeH = Math.min(lowerH * 0.85, 12 + rng() * 12);
+        const pipeR = 0.19 + rng() * 0.14;
+        const pipeZ = cz + endSign * (d * 0.42);
+        pipeBucket.push(pipeX, WORLD.SIDEWALK_Y + pipeH * 0.5 + 0.4, pipeZ, pipeR * 2, pipeH, pipeR * 2, 0, 0, 0, 0x4a5564);
+        // Pipe clamp brackets
+        steelBucket.push(pipeX - outDir * 0.15, WORLD.SIDEWALK_Y + pipeH * 0.35, pipeZ, 0.45, 0.12, 0.45, 0, 0, 0, 0x28303d);
+        steelBucket.push(pipeX - outDir * 0.15, WORLD.SIDEWALK_Y + pipeH * 0.72, pipeZ, 0.45, 0.12, 0.45, 0, 0, 0, 0x28303d);
+      }
+    }
+
+    // 7. Wall-mounted exterior AC condenser unit clusters & steel maintenance balcony catwalks
+    const acWallX = cx + outDir * (lowerW * 0.5 + 0.28);
+    const acClusters = 3 + Math.floor(rng() * 4);
+    for (let a = 0; a < acClusters; a += 1) {
+      const ay = lowerY0 + 1.8 + rng() * Math.min(lowerH - 3.5, 17.5);
+      const az = cz + (rng() - 0.5) * (d * 0.76);
+      if (!isClearOfBillboards(acWallX - 1.2, acWallX + 1.2, az - 1.2, az + 1.2)) continue;
+      podiumBucket.push(acWallX, ay, az, 0.48, 0.64, 0.88, 0, 0, 0, AC_SHADES[a % AC_SHADES.length]);
+      steelBucket.push(acWallX - outDir * 0.12, ay - 0.36, az, 0.56, 0.08, 0.78, 0, 0, 0, 0x2a3240);
+    }
+
+    // Exterior dark-steel maintenance catwalk / balcony railing running along lower boulevard facade
+    if (lowerH > 12 && rng() < 0.58) {
+      const catY = lowerY0 + 3.2 + (rng() < 0.5 ? 0 : 4.8);
+      const catLen = d * 0.65;
+      const catX = cx + outDir * (lowerW * 0.5 + 0.55);
+      if (isClearOfBillboards(catX - 1.5, catX + 1.5, cz - catLen * 0.5, cz + catLen * 0.5)) {
+        steelBucket.push(catX, catY, cz, 1.05, 0.12, catLen, 0, 0, 0, 0x2a3342);
+        steelBucket.push(catX + outDir * 0.48, catY + 0.92, cz, 0.07, 0.07, catLen, 0, 0, 0, 0x3b4658);
+        for (let rz = -catLen * 0.45; rz <= catLen * 0.45; rz += 2.2) {
+          steelBucket.push(catX + outDir * 0.48, catY + 0.48, cz + rz, 0.06, 0.92, 0.06, 0, 0, 0, 0x323b4c);
+        }
+      }
+    }
+
+    // 8. Chunky overhanging horizontal Tokyo shop sign (24H IZAKAYA / SYNTH-TECH) at y = 5.2..7.8m
+    if (rng() < 0.56) {
+      const hSignIdx = rng() < 0.5 ? 2 : 3;
+      const hsY = 5.6 + rng() * 2.4;
+      const hsW = 3.2 + rng() * 0.8;
+      const hsH = hsW * 0.5;
+      const hsX = wallX + outDir * (hsW * 0.5 + 0.45);
+      const hsZ = cz + (rng() - 0.5) * (d * 0.35);
+      if (isClearOfBillboards(hsX - 2.2, hsX + 2.2, hsZ - 2.2, hsZ + 2.2)) {
+        overheadSignBuckets[hSignIdx].push(hsX, hsY, hsZ, hsW, hsH, 1, 0, 0, 0, 0xffffff);
+        steelBucket.push(wallX + outDir * 0.4, hsY + hsH * 0.36, hsZ, 0.9, 0.14, 0.14, 0, 0, 0, 0x2f3848);
+        steelBucket.push(wallX + outDir * 0.4, hsY - hsH * 0.36, hsZ, 0.9, 0.14, 0.14, 0, 0, 0, 0x2f3848);
+      }
+    }
+  }
+
   function addSkyscraper({
     cx,
     cz,
@@ -777,16 +1227,14 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     accentHex,
     boulevardFacing = 0,
     addSign = false,
-    cylindrical = false,
+    shape = "rect", // 'rect' | 'cylindrical' | 'ziggurat' | 'octagonal'
     addShopfront = false,
   }) {
     const podiumH = addShopfront ? 5.2 : Math.min(5.2 + rng() * 3.0, height * 0.26);
     const podiumCol = PODIUM_COLORS[Math.floor(rng() * PODIUM_COLORS.length)];
 
     if (addShopfront) {
-      // Warm-lit Tokyo street-level commercial glass storefront / lobby podium (y = 0.22..5.42m)
       shopfrontBucket.push(cx, WORLD.SIDEWALK_Y + podiumH * 0.5, cz, w, podiumH, d, 0, 0, 0, 0xffffff);
-      // Dark architectural overhang awning lip above storefront windows
       podiumBucket.push(cx, WORLD.SIDEWALK_Y + podiumH + 0.24, cz, w + 0.5, 0.48, d + 0.5, 0, 0, 0, 0x222935);
     } else {
       podiumBucket.push(cx, WORLD.SIDEWALK_Y + podiumH * 0.5, cz, w, podiumH, d, 0, 0, 0, podiumCol);
@@ -794,65 +1242,107 @@ export function createCity(THREE, texturePack, sharedUniforms) {
 
     const lowerY0 = WORLD.SIDEWALK_Y + podiumH;
 
-    if (cylindrical) {
-      // Sleek cylindrical glass high-rise with warm/amber horizontal crown ring (SHUTO landmark!)
+    // Street-level lived-in cyberpunk mess for boulevard-facing blocks!
+    if (boulevardFacing !== 0 && addShopfront) {
+      addBoulevardStreetMess(cx, cz, w, d, w * 0.92, Math.max(16, height - podiumH), lowerY0, boulevardFacing);
+    }
+
+    if (shape === "cylindrical") {
       const diam = Math.min(w, d) * 0.9;
       const shaftH = Math.max(18, height - podiumH);
       cylinderTowerBucket.push(cx, lowerY0 + shaftH * 0.5, cz, diam, shaftH, diam, 0, rng() * Math.PI, 0, 0xffffff);
 
       const crownY = lowerY0 + shaftH;
-      // Stepped metallic roof cap & warm horizontal ring accent
       podiumBucket.push(cx, crownY + 0.55, cz, diam * 0.72, 1.1, diam * 0.72, 0, 0, 0, 0x262f3d);
-      podiumBucket.push(cx, crownY + 2.2, cz, diam * 0.44, 2.4, diam * 0.44, 0, 0, 0, 0x1f2734);
-      // Subtle warm crown architectural accent bars
       accentLightBucket.push(cx, crownY + 0.12, cz + diam * 0.44, diam * 0.62, 0.24, 0.16, 0, 0, 0, accentHex);
       accentLightBucket.push(cx, crownY + 0.12, cz - diam * 0.44, diam * 0.62, 0.24, 0.16, 0, 0, 0, accentHex);
-
-      if (height > 46) {
-        const spireH = 10 + rng() * 14;
-        steelBucket.push(cx, crownY + 3.4 + spireH * 0.5, cz, 0.26, spireH, 0.26, 0, 0, 0, 0x455064);
-        accentLightBucket.push(cx, crownY + 3.4 + spireH + 0.3, cz, 0.4, 0.4, 0.4, 0, 0, 0, 0xff2942);
-        lightHaloBucket.push(cx, crownY + 3.4 + spireH + 0.3, cz, 3.6, 3.6, 1, 0, 0, 0, 0xff2942);
-      }
+      addRooftopDetails(cx, cz, crownY + 1.1, diam * 0.7, diam * 0.7, height);
       return;
     }
 
-    // Multi-tier stepped rectangular skyscraper
+    if (shape === "ziggurat") {
+      // Iconic tapered brutalist arcology ziggurat with stepped sloped shoulders!
+      const lowerH = (height - podiumH) * 0.66;
+      const upperH = Math.max(12, height - podiumH - lowerH);
+      zigguratTowerBucket.push(cx, lowerY0 + lowerH * 0.5, cz, w * 0.96, lowerH, d * 0.96, 0, 0, 0, 0xffffff);
+
+      const midY = lowerY0 + lowerH;
+      const midW = w * 0.66;
+      const midD = d * 0.66;
+      // Recessed dark mechanical collar band between sloped arcology tiers
+      podiumBucket.push(cx, midY + 0.9, cz, midW * 1.03, 1.8, midD * 1.03, 0, 0, 0, 0x1b222e);
+      accentLightBucket.push(cx, midY + 1.0, cz + midD * 0.52, midW * 0.85, 0.22, 0.14, 0, 0, 0, accentHex);
+
+      // Upper tapered ziggurat crown
+      zigguratTowerBucket.push(cx, midY + 1.8 + upperH * 0.5, cz, midW, upperH, midD, 0, 0, 0, 0xffffff);
+      const crownY = midY + 1.8 + upperH;
+      addRooftopDetails(cx, cz, crownY, midW * 0.68, midD * 0.68, height);
+      return;
+    }
+
+    if (shape === "octagonal") {
+      // Chamfered octagonal glass spire with slanted diagonal roof cut & twin steel crown fins!
+      const diam = Math.min(w, d) * 0.92;
+      const shaftH = Math.max(22, height - podiumH);
+      const yaw = rng() < 0.5 ? 0 : Math.PI * 0.5;
+      octagonalSpireBucket.push(cx, lowerY0 + shaftH * 0.5, cz, diam, shaftH, diam, 0, yaw, 0, 0xffffff);
+
+      const crownY = lowerY0 + shaftH;
+      // Twin vertical steel crown fins + antenna cradle framing the slanted spire roof
+      steelBucket.push(cx - diam * 0.24, crownY + 2.8, cz, 0.34, 7.6, diam * 0.62, 0, yaw, 0, 0x3b475a);
+      steelBucket.push(cx + diam * 0.24, crownY + 2.2, cz, 0.34, 6.4, diam * 0.62, 0, yaw, 0, 0x3b475a);
+      accentLightBucket.push(cx, crownY + 1.2, cz + diam * 0.44, diam * 0.58, 0.22, 0.16, 0, 0, 0, accentHex);
+      addRooftopDetails(cx, cz, crownY + 1.4, diam * 0.55, diam * 0.55, height);
+      return;
+    }
+
+    // Multi-tier stepped rectangular skyscraper with cantilevered sky-pods & recessed HVAC floors
     const hasUpperTier = height > 34 && w >= 10 && d >= 10;
     const lowerH = hasUpperTier ? height * (0.56 + rng() * 0.12) : height - podiumH;
     const lowerW = w * 0.92;
     const lowerD = d * 0.92;
 
-    facadeBuckets[variant].push(
-      cx,
-      lowerY0 + lowerH * 0.5,
-      cz,
-      lowerW,
-      lowerH,
-      lowerD,
-      0,
-      0,
-      0,
-      0xffffff
-    );
+    facadeBuckets[variant].push(cx, lowerY0 + lowerH * 0.5, cz, lowerW, lowerH, lowerD, 0, 0, 0, 0xffffff);
 
+    // Recessed dark mechanical HVAC louver band mid-shaft on tall towers
     const capY = lowerY0 + lowerH;
-    podiumBucket.push(cx, capY + 0.45, cz, lowerW + 0.35, 0.9, lowerD + 0.35, 0, 0, 0, 0x232b38);
+    podiumBucket.push(cx, capY + 0.85, cz, lowerW * 0.88, 1.7, lowerD * 0.88, 0, 0, 0, 0x1b222e);
 
-    let crownY = capY + 0.9;
+    // Asymmetrical jutting cantilevered glass/concrete sky-pod protruding toward street/alley!
+    if (height > 32 && rng() < 0.42) {
+      const jutDir = boulevardFacing !== 0 ? (boulevardFacing < 0 ? 1 : -1) : rng() > 0.5 ? 1 : -1;
+      const podY = lowerY0 + Math.min(lowerH * 0.65, 14 + rng() * 14);
+      const podH = 4.6 + rng() * 3.4;
+      const podProtrude = 2.4 + rng() * 1.4;
+      const podD = lowerD * (0.52 + rng() * 0.24);
+      const podX = cx + jutDir * (lowerW * 0.5 + podProtrude * 0.42);
+      const podZ = cz + (rng() - 0.5) * (lowerD * 0.28);
+      if (isClearOfBillboards(podX - podProtrude, podX + podProtrude, podZ - podD * 0.5, podZ + podD * 0.5)) {
+        facadeBuckets[(variant + 3) % 4].push(podX, podY, podZ, podProtrude + 1.2, podH, podD, 0, 0, 0, 0xffffff);
+        podiumBucket.push(podX, podY - podH * 0.5 - 0.22, podZ, podProtrude + 1.4, 0.44, podD + 0.3, 0, 0, 0, 0x222a38);
+        // Angled steel knee-brace struts supporting the overhanging cantilever pod
+        steelBucket.push(cx + jutDir * (lowerW * 0.5 + podProtrude * 0.4), podY - podH * 0.5 - 1.5, podZ - podD * 0.35, 0.28, 3.2, 0.28, 0, 0, -jutDir * 0.55, 0x354052);
+        steelBucket.push(cx + jutDir * (lowerW * 0.5 + podProtrude * 0.4), podY - podH * 0.5 - 1.5, podZ + podD * 0.35, 0.28, 3.2, 0.28, 0, 0, -jutDir * 0.55, 0x354052);
+      }
+    }
+
+    let crownY = capY + 1.7;
     let crownW = lowerW;
     let crownD = lowerD;
 
     if (hasUpperTier) {
       const upperH = Math.max(12, height - podiumH - lowerH);
-      const upperW = lowerW * (0.68 + rng() * 0.12);
-      const upperD = lowerD * (0.68 + rng() * 0.12);
+      const upperW = lowerW * (0.64 + rng() * 0.14);
+      const upperD = lowerD * (0.64 + rng() * 0.14);
+      // Slight asymmetrical upper setback offset for organic Neo-Tokyo massing
+      const offX = (rng() - 0.5) * (lowerW - upperW) * 0.45;
+      const offZ = (rng() - 0.5) * (lowerD - upperD) * 0.45;
       const upperVariant = (variant + (rng() < 0.45 ? 1 : 0)) % 4;
 
       facadeBuckets[upperVariant].push(
-        cx,
+        cx + offX,
         crownY + upperH * 0.5,
-        cz,
+        cz + offZ,
         upperW,
         upperH,
         upperD,
@@ -866,45 +1356,34 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       crownW = upperW;
       crownD = upperD;
 
-      podiumBucket.push(cx, crownY + 0.4, cz, crownW + 0.3, 0.8, crownD + 0.3, 0, 0, 0, 0x262f3e);
+      podiumBucket.push(cx + offX, crownY + 0.4, cz + offZ, crownW + 0.3, 0.8, crownD + 0.3, 0, 0, 0, 0x262f3e);
       crownY += 0.8;
     }
 
-    // Subtle architectural rooftop crown illumination (only on select hero towers so skyline stays grounded)
     if (height > 42 || boulevardFacing !== 0) {
       const crownThick = 0.22;
       accentLightBucket.push(cx, crownY + 0.15, cz + crownD * 0.5 + 0.06, crownW * 0.9, crownThick, 0.14, 0, 0, 0, accentHex);
       accentLightBucket.push(cx, crownY + 0.15, cz - crownD * 0.5 - 0.06, crownW * 0.9, crownThick, 0.14, 0, 0, 0, accentHex);
     }
 
-    // Rooftop mechanical HVAC penthouse + communications spire
-    if (height > 26) {
-      const pentW = crownW * (0.42 + rng() * 0.2);
-      const pentD = crownD * (0.42 + rng() * 0.2);
-      const pentH = 2.6 + rng() * 3.8;
-      podiumBucket.push(cx, crownY + pentH * 0.5, cz, pentW, pentH, pentD, 0, 0, 0, 0x212936);
+    addRooftopDetails(cx, cz, crownY, crownW, crownD, height);
 
-      if (height > 48 || rng() < 0.4) {
-        const spireH = 8 + rng() * 14;
-        const spireBaseY = crownY + pentH;
-        steelBucket.push(cx, spireBaseY + spireH * 0.5, cz, 0.26, spireH, 0.26, 0, 0, 0, 0x455064);
-        accentLightBucket.push(cx, spireBaseY + spireH + 0.32, cz, 0.42, 0.42, 0.42, 0, 0, 0, 0xff2942);
-        lightHaloBucket.push(cx, spireBaseY + spireH + 0.32, cz, 3.4, 3.4, 1, 0, 0, 0, 0xff2942);
-      }
-    }
-
-    // Boulevard-facing urban blade signage
-    if (boulevardFacing !== 0 && addSign && lowerH > 16) {
-      const signW = 2.6 + rng() * 0.7;
-      const signH = signW * 2.0;
-      const signY = lowerY0 + Math.min(lowerH * 0.54, 16.5);
+    // Denser varied vertical cyberpunk blade signage on boulevard towers (including RAMEN & CYBER-CLINIC!)
+    if (boulevardFacing !== 0 && addSign && lowerH > 14) {
       const outDir = boulevardFacing < 0 ? 1 : -1;
-      const signX = cx + outDir * (lowerW * 0.5 + signW * 0.5 + 0.65);
-      if (isClearOfBillboards(signX - 2.2, signX + 2.2, cz - 2.5, cz + 2.5)) {
-        const signIdx = Math.floor(rng() * verticalSignBuckets.length);
-        verticalSignBuckets[signIdx].push(signX, signY, cz, signW, signH, 1, 0, 0, 0, 0xffffff);
-        steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.55), signY + signH * 0.34, cz, 1.2, 0.2, 0.2, 0, 0, 0, 0x353f52);
-        steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.55), signY - signH * 0.34, cz, 1.2, 0.2, 0.2, 0, 0, 0, 0x353f52);
+      const bladeCount = lowerH > 24 && rng() < 0.55 ? 2 : 1;
+      for (let b = 0; b < bladeCount; b += 1) {
+        const signW = 2.1 + rng() * 0.9;
+        const signH = signW * (2.0 + rng() * 0.4);
+        const signY = lowerY0 + (b === 0 ? 6.5 + rng() * 6.5 : 15.0 + rng() * 6.0);
+        const signZ = cz + (b === 0 ? -d * 0.2 : d * 0.22);
+        const signX = cx + outDir * (lowerW * 0.5 + signW * 0.5 + 0.55);
+        if (isClearOfBillboards(signX - 2.2, signX + 2.2, signZ - 2.5, signZ + 2.5)) {
+          const signIdx = Math.floor(rng() * verticalSignBuckets.length);
+          verticalSignBuckets[signIdx].push(signX, signY, signZ, signW, signH, 1, 0, 0, 0, 0xffffff);
+          steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.5), signY + signH * 0.34, signZ, 1.1, 0.18, 0.18, 0, 0, 0, 0x353f52);
+          steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.5), signY - signH * 0.34, signZ, 1.1, 0.18, 0.18, 0, 0, 0, 0x353f52);
+        }
       }
     }
   }
@@ -991,7 +1470,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
           height: 68,
           variant: 0,
           accentHex: 0x8ce8ff,
-          cylindrical: true,
+          shape: "cylindrical",
         });
         addSkyscraper({
           cx: 48.5,
@@ -1001,6 +1480,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
           height: 54,
           variant: 3,
           accentHex: 0xffcf7d,
+          shape: "octagonal",
         });
         continue;
       }
@@ -1074,15 +1554,32 @@ export function createCity(THREE, texturePack, sharedUniforms) {
           const accentHex = CROWN_ACCENTS[(col + row * 2 + sx + sz) % CROWN_ACCENTS.length];
           const blvdFacing = isMainBlvdWest && sx === subCols - 1 ? -1 : isMainBlvdEast && sx === 0 ? 1 : 0;
 
-          // Sprinkle cylindrical glass high-rises across skyline & boulevard flanks for SHUTO silhouette variety
-          const isCylindrical =
-            baseHeight > 44 &&
-            Math.min(bw, bd) >= 9.5 &&
-            ((col === 2 && row === 1 && sx === subCols - 1 && sz === 0) ||
+          // Architectural silhouette variety: tapered ziggurats, slanted octagonal spires,
+          // cylindrical glass high-rises, and stepped cantilevered rectangular towers!
+          let shape = "rect";
+          if (baseHeight > 44 && Math.min(bw, bd) >= 9.0) {
+            if (
+              (col === 2 && row === 1 && sx === subCols - 1 && sz === 0) ||
               (col === 3 && row === 3 && sx === 0 && sz === 1) ||
+              (col === 3 && row === 0 && sx === 1 && sz === 0)
+            ) {
+              shape = "cylindrical";
+            } else if (
               (col === 2 && row === 0 && sx === 1 && sz === 1) ||
-              (col === 3 && row === 0 && sx === 1 && sz === 0) ||
-              (!touchesBlvd && rng() < 0.2));
+              (col === 3 && row === 1 && sx === 1 && sz === 1) ||
+              (col === 2 && row === 3 && sx === 1 && sz === 0) ||
+              (!touchesBlvd && rng() < 0.22)
+            ) {
+              shape = "ziggurat";
+            } else if (
+              (col === 2 && row === 2 && sx === 1 && sz === 0) ||
+              (col === 3 && row === 4 && sx === 0 && sz === 0) ||
+              (col === 2 && row === 1 && sx === 0 && sz === 1) ||
+              (!touchesBlvd && rng() < 0.22)
+            ) {
+              shape = "octagonal";
+            }
+          }
 
           addSkyscraper({
             cx,
@@ -1093,8 +1590,8 @@ export function createCity(THREE, texturePack, sharedUniforms) {
             variant,
             accentHex,
             boulevardFacing: blvdFacing,
-            addSign: touchesBlvd && !isCylindrical && rng() < 0.72,
-            cylindrical: isCylindrical,
+            addSign: touchesBlvd && shape === "rect" && rng() < 0.85,
+            shape,
             addShopfront: touchesBlvd && row >= 1 && row <= 4,
           });
         }
@@ -1147,9 +1644,9 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     lightHaloBucket.push(spireX, beaconY, spireZ, 7.2, 7.2, 1, 0, 0, 0, 0xff2640);
   }
 
-  // Flanking far-north misty skyline towers behind the perimeter
-  addSkyscraper({ cx: -28, cz: -158, w: 20, d: 18, height: 112, variant: 0, accentHex: 0xffcf7d });
-  addSkyscraper({ cx: 30, cz: -158, w: 18, d: 18, height: 102, variant: 3, accentHex: 0x8ce8ff, cylindrical: true });
+  // Flanking far-north misty skyline towers behind the perimeter (ziggurat + cylindrical spire)
+  addSkyscraper({ cx: -28, cz: -158, w: 20, d: 18, height: 112, variant: 1, accentHex: 0xffcf7d, shape: "ziggurat" });
+  addSkyscraper({ cx: 30, cz: -158, w: 18, d: 18, height: 102, variant: 3, accentHex: 0x8ce8ff, shape: "octagonal" });
 
   // West & East outer rim silhouette towers
   for (let z = -126; z <= 126; z += 36) {
@@ -1641,8 +2138,10 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   group.add(foliageLight);
 
   // --------------------------------------------------------------------------
-  // 9. MATERIALIZE ALL INSTANCED MESHES (~31 DRAW CALLS TOTAL, < 40 BUDGET!)
+  // 9. MATERIALIZE ALL INSTANCED MESHES (~45 DRAW CALLS TOTAL, <= 52 BUDGET!)
   // --------------------------------------------------------------------------
+  const interiorPack = createInteriorMappingPack(THREE);
+  const facadeMaterials = [];
 
   // 9.1 — 4 Rectangular Skyscraper Facade InstancedMeshes (4 draw calls)
   const towerGeo = createTowerShaftGeometry(THREE);
@@ -1664,7 +2163,9 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       envMapIntensity: v === 0 || v === 3 ? 1.32 : 0.95,
     });
     injectWorldModeShader(mat, sharedUniforms, { gridScale: 0.72, interiorDim: 0.1 });
+    interiorPack.applyToFacadeMaterial(mat, sharedUniforms, { variant: v });
     materialsToDispose.push(mat);
+    facadeMaterials.push(mat);
 
     group.add(
       buildInstancedMesh(THREE, towerGeo, mat, facadeBuckets[v], {
@@ -1673,7 +2174,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     );
   }
 
-  // 9.2 — Cylindrical Glass High-Rises (1 draw call -> total 5)
+  // 9.2 — Cylindrical Glass High-Rises (1 draw call)
   const cylTowerGeo = createCylindricalTowerGeometry(THREE);
   geometriesToDispose.push(cylTowerGeo);
   const cylTowerMat = new THREE.MeshStandardMaterial({
@@ -1687,23 +2188,138 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     envMapIntensity: 1.45,
   });
   injectWorldModeShader(cylTowerMat, sharedUniforms, { gridScale: 0.72, interiorDim: 0.1 });
+  interiorPack.applyToFacadeMaterial(cylTowerMat, sharedUniforms, { variant: 3 });
   materialsToDispose.push(cylTowerMat);
+  facadeMaterials.push(cylTowerMat);
   group.add(
     buildInstancedMesh(THREE, cylTowerGeo, cylTowerMat, cylinderTowerBucket, {
       name: "skyscrapers-cylindrical-glass",
     })
   );
 
+  // 9.2B — Tapered Brutalist Arcology Ziggurats (1 draw call)
+  const zigguratGeo = createZigguratTowerGeometry(THREE);
+  geometriesToDispose.push(zigguratGeo);
+  const zigguratMat = new THREE.MeshStandardMaterial({
+    map: texturePack.facades[1],
+    emissiveMap: texturePack.facadeEmissives?.[1] || texturePack.facades[1],
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 1.08,
+    roughnessMap: texturePack.facadeRoughness?.[1] || null,
+    roughness: 0.9,
+    metalness: 0.24,
+    envMapIntensity: 1.05,
+  });
+  injectWorldModeShader(zigguratMat, sharedUniforms, { gridScale: 0.72, interiorDim: 0.1 });
+  interiorPack.applyToFacadeMaterial(zigguratMat, sharedUniforms, { variant: 1 });
+  materialsToDispose.push(zigguratMat);
+  facadeMaterials.push(zigguratMat);
+  group.add(
+    buildInstancedMesh(THREE, zigguratGeo, zigguratMat, zigguratTowerBucket, {
+      name: "skyscrapers-ziggurat-arcology",
+    })
+  );
+
+  // 9.2C — Chamfered Octagonal Slant-Crown Glass Spires (1 draw call)
+  const octagonalGeo = createOctagonalSpireGeometry(THREE);
+  geometriesToDispose.push(octagonalGeo);
+  const octagonalMat = new THREE.MeshStandardMaterial({
+    map: texturePack.facades[0],
+    emissiveMap: texturePack.facadeEmissives?.[0] || texturePack.facades[0],
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 1.15,
+    roughnessMap: texturePack.facadeRoughness?.[0] || null,
+    roughness: 0.86,
+    metalness: 0.46,
+    envMapIntensity: 1.38,
+  });
+  injectWorldModeShader(octagonalMat, sharedUniforms, { gridScale: 0.72, interiorDim: 0.1 });
+  interiorPack.applyToFacadeMaterial(octagonalMat, sharedUniforms, { variant: 0 });
+  materialsToDispose.push(octagonalMat);
+  facadeMaterials.push(octagonalMat);
+  group.add(
+    buildInstancedMesh(THREE, octagonalGeo, octagonalMat, octagonalSpireBucket, {
+      name: "skyscrapers-octagonal-spire",
+    })
+  );
+
+  // 9.2D — Rooftop Water Tanks, Satellite Dishes & Exterior Industrial Pipes/Ducts (3 draw calls)
+  const waterTankGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
+  geometriesToDispose.push(waterTankGeo);
+  const waterTankMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.54,
+    metalness: 0.48,
+    envMapIntensity: 0.95,
+  });
+  injectWorldModeShader(waterTankMat, sharedUniforms, { gridScale: 1.2 });
+  materialsToDispose.push(waterTankMat);
+  group.add(
+    buildInstancedMesh(THREE, waterTankGeo, waterTankMat, waterTankBucket, {
+      useColor: true,
+      name: "rooftop-water-tanks",
+    })
+  );
+
+  const satDishGeo = createSatelliteDishGeometry(THREE);
+  geometriesToDispose.push(satDishGeo);
+  const satDishMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.46,
+    metalness: 0.55,
+    envMapIntensity: 1.05,
+    side: THREE.DoubleSide,
+  });
+  injectWorldModeShader(satDishMat, sharedUniforms, { gridScale: 1.2 });
+  materialsToDispose.push(satDishMat);
+  group.add(
+    buildInstancedMesh(THREE, satDishGeo, satDishMat, satelliteDishBucket, {
+      useColor: true,
+      name: "rooftop-satellite-dishes",
+    })
+  );
+
+  const pipeGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 8);
+  geometriesToDispose.push(pipeGeo);
+  const pipeMat = new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    roughness: 0.46,
+    metalness: 0.68,
+    envMapIntensity: 1.05,
+  });
+  injectWorldModeShader(pipeMat, sharedUniforms, { gridScale: 1.2 });
+  materialsToDispose.push(pipeMat);
+  group.add(
+    buildInstancedMesh(THREE, pipeGeo, pipeMat, pipeBucket, {
+      useColor: true,
+      name: "exterior-pipes-ducts",
+    })
+  );
+
+  // 9.2E — Merged Web of 76+ Sagging Overhead Power & Fiber Cables (1 single draw call!)
+  const cableWebGeo = createOverheadCableWebGeometry(THREE, rng);
+  geometriesToDispose.push(cableWebGeo);
+  const cableWebMat = new THREE.MeshStandardMaterial({
+    color: 0x141820,
+    roughness: 0.86,
+    metalness: 0.12,
+  });
+  injectWorldModeShader(cableWebMat, sharedUniforms, { gridScale: 1.2, wireframeStrength: 0.85 });
+  materialsToDispose.push(cableWebMat);
+  const cableWebMesh = new THREE.Mesh(cableWebGeo, cableWebMat);
+  cableWebMesh.name = "overhead-cable-web";
+  group.add(cableWebMesh);
+
   // Shared unit BoxGeometry
   const unitBoxGeo = new THREE.BoxGeometry(1, 1, 1);
   geometriesToDispose.push(unitBoxGeo);
 
-  // 9.3 — Warm Street-Level Commercial Shopfronts (1 draw call -> total 6)
+  // 9.3 — Warm Lived-In Tokyo Cyberpunk Street-Level Shopfronts (1 draw call)
   const shopfrontMat = new THREE.MeshStandardMaterial({
     map: texturePack.shopfrontAlbedo || texturePack.facades[0],
     emissiveMap: texturePack.shopfrontEmissive || texturePack.shopfrontAlbedo || texturePack.facades[0],
     emissive: new THREE.Color(0xffffff),
-    emissiveIntensity: 0.92,
+    emissiveIntensity: 0.58,
     roughness: 0.22,
     metalness: 0.25,
     envMapIntensity: 1.25,
@@ -1711,8 +2327,85 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   injectWorldModeShader(shopfrontMat, sharedUniforms, { gridScale: 0.9, interiorDim: 0.14 });
   materialsToDispose.push(shopfrontMat);
   group.add(
-    buildInstancedMesh(THREE, unitBoxGeo, shopfrontMat, shopfrontBucket, {
+    buildInstancedMesh(THREE, towerGeo, shopfrontMat, shopfrontBucket, {
       name: "street-level-shopfronts",
+    })
+  );
+
+  // 9.3B — Slanted Corrugated Metal Shop Awnings, Glowing Paper Lanterns, 24H Vending Machines & Sidewalk Spill (4 draw calls)
+  const awningMat = new THREE.MeshStandardMaterial({
+    map: texturePack.awningAlbedo || null,
+    color: 0xffffff,
+    roughness: 0.68,
+    metalness: 0.34,
+    envMapIntensity: 0.8,
+  });
+  injectWorldModeShader(awningMat, sharedUniforms, { gridScale: 1.1 });
+  materialsToDispose.push(awningMat);
+  group.add(
+    buildInstancedMesh(THREE, unitBoxGeo, awningMat, awningBucket, {
+      name: "shop-corrugated-awnings",
+    })
+  );
+
+  const lanternGeo = new THREE.SphereGeometry(0.5, 10, 8);
+  geometriesToDispose.push(lanternGeo);
+  const lanternMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(1.32, 1.32, 1.32),
+    toneMapped: false,
+  });
+  injectWorldModeShader(lanternMat, sharedUniforms, {
+    gridScale: 1.2,
+    wireframeStrength: 0.45,
+    iridescentStrength: 0.45,
+  });
+  materialsToDispose.push(lanternMat);
+  group.add(
+    buildInstancedMesh(THREE, lanternGeo, lanternMat, lanternBucket, {
+      useColor: true,
+      name: "shop-paper-lanterns",
+    })
+  );
+
+  const vendingGeo = createVendingMachineGeometry(THREE);
+  geometriesToDispose.push(vendingGeo);
+  const vendingMat = new THREE.MeshStandardMaterial({
+    map: texturePack.vendingAlbedo || texturePack.shopfrontAlbedo,
+    emissiveMap: texturePack.vendingEmissive || texturePack.vendingAlbedo,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.66,
+    roughness: 0.28,
+    metalness: 0.42,
+    envMapIntensity: 0.95,
+  });
+  injectWorldModeShader(vendingMat, sharedUniforms, {
+    gridScale: 1.2,
+    wireframeStrength: 0.5,
+    iridescentStrength: 0.4,
+    interiorDim: 0.45,
+  });
+  materialsToDispose.push(vendingMat);
+  group.add(
+    buildInstancedMesh(THREE, vendingGeo, vendingMat, vendingBucket, {
+      name: "street-vending-machines",
+    })
+  );
+
+  const spillPlaneGeo = new THREE.PlaneGeometry(1, 1);
+  geometriesToDispose.push(spillPlaneGeo);
+  const shopSpillMat = new THREE.MeshBasicMaterial({
+    map: texturePack.shopSpill || texturePack.lightHalo,
+    color: 0xffffff,
+    transparent: true,
+    opacity: 0.24,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  materialsToDispose.push(shopSpillMat);
+  group.add(
+    buildInstancedMesh(THREE, spillPlaneGeo, shopSpillMat, shopSpillBucket, {
+      useColor: true,
+      name: "sidewalk-light-spills",
     })
   );
 
@@ -1837,9 +2530,10 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     })
   );
 
-  // 9.11 — Urban Signage: 5 Vertical + 2 Overhead (7 draw calls -> total with 5 billboards = 25)
+  // 9.11 — Urban Signage: 7 Vertical (`signage[1..5, 8..9]`) + 4 Overhead (`signage[6..7, 10..11]`)
+  const verticalSignTexIndices = [1, 2, 3, 4, 5, 8, 9];
   for (let i = 0; i < verticalSignBuckets.length; i += 1) {
-    const tex = texturePack.signage[i + 1] || texturePack.signage[0];
+    const tex = texturePack.signage[verticalSignTexIndices[i]] || texturePack.signage[0];
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
       color: new THREE.Color(0.96, 0.96, 0.96),
@@ -1860,8 +2554,9 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     );
   }
 
+  const overheadSignTexIndices = [6, 7, 10, 11];
   for (let i = 0; i < overheadSignBuckets.length; i += 1) {
-    const tex = texturePack.signage[6 + i] || texturePack.signage[0];
+    const tex = texturePack.signage[overheadSignTexIndices[i]] || texturePack.signage[0];
     const mat = new THREE.MeshBasicMaterial({
       map: tex,
       color: new THREE.Color(0.88, 0.88, 0.88),
@@ -2051,6 +2746,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   }
 
   function dispose() {
+    interiorPack.dispose();
     for (let i = 0; i < geometriesToDispose.length; i += 1) {
       geometriesToDispose[i].dispose();
     }
