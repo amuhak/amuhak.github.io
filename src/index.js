@@ -61,6 +61,9 @@ canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if
 canvas.addEventListener('pointermove', e => { if (!room) return; if (grip) { if (grip[1] === e.pointerId) room.shop.pointer?.(...((q) => [q[0], 'move', q[1], q[2]])(room.on(grip[0], ...spot(e)))); return; } const q = room.at(...spot(e)); canvas.style.cursor = (q && room.shop.cursor?.(...q)) || ''; if (q && e.pointerType === 'mouse') room.shop.pointer?.(q[0], 'move', q[1], q[2]); });
 for (const type of ['up', 'cancel']) canvas.addEventListener('pointer' + type, e => { if (!grip || grip[1] !== e.pointerId) return; if (room) { const q = room.on(grip[0], ...spot(e)); room.shop.pointer?.(q[0], type, q[1], q[2]); } grip = null; });
 
+// focus always moves for screen readers; the ring shows only to people using a keyboard
+addEventListener('keydown', () => document.body.classList.add('keys'), true); addEventListener('pointerdown', () => document.body.classList.remove('keys'), true);
+
 // ---- full screen: phones only, only when asked, and not when opened from the home screen (already without bars)
 const full = $('#full');
 if (document.fullscreenEnabled && matchMedia('(pointer: coarse)').matches && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) {

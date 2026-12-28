@@ -32,5 +32,6 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 18px 26px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: clamp(18px, 3vw, 40px); font-size: 15px; background: linear-gradient(#0000, #000a); }
 #bar a, #bar button { color: #e9d9c2; text-decoration: none; padding: 8px 2px; opacity: .82; background: none; border: 0; font: inherit; cursor: pointer; }
 #bar a:hover, #bar button:hover, #bar :focus-visible { opacity: 1; text-decoration: underline; text-underline-offset: 6px; }
+body:not(.keys) :is(#bar, #signs) :focus-visible { outline: none; text-decoration: none; }
 @media (max-width: 480px) { #bar { gap: 0; justify-content: space-between; padding-left: 20px; padding-right: 20px; } #bar a, #bar button { padding: 12px 2px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

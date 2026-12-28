@@ -8,6 +8,7 @@ def main(room, view, src, speed=0):
     S = {k.split('.')[1]: dict(at=[[round(x, 4) for x in p] for p in v], **({'paper': 1} if k in PAPER else {})) for k, v in json.load(open(f'{R}/.work/street_land.json')).items() if k.split('.')[0] == room}
     z = np.clip(np.log2(np.clip(Z, .25, 1024)) / 10 + .2, 0, 1); jobs = []; tiers = []
     for w in pack.TIERS[view]:
+        w = 2 * round(w * (W / H) / (16 / 9) / 2) if view == 'land' else w      # wider rooms keep the height of the 16:9 sizes
         if w > W * 1.01: continue
         o = f'{R}/src/art/rooms/{room}/{view}-{w}'; os.makedirs(o, exist_ok=True); h = round(H * w / W); tiers.append([w, h]); q = pack.size(z[..., None], w // 4, h // 4)
         jobs += [(pack.enc(np.maximum(pack.size(base, w), 0)), f'{o}/base', 15, speed), (pack.enc(np.maximum(pack.size(live, w), 0)), f'{o}/live', 17, speed), (np.concatenate([q * 0, q, q * 0], -1), f'{o}/depth', 20, speed)]
