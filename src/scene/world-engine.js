@@ -25,6 +25,50 @@ import { createEnvironmentSystem } from "./env-map.js";
 import { createCitySpectacle } from "./spectacle.js";
 import { createCarEffects } from "./car-fx.js";
 import { createSpeedGates } from "./gates.js";
+import { createStreetLife } from "./street-life.js";
+
+const SKY_MOOD_OVERRIDES = {
+  dawn: {
+    skyTop: "#3b4b72",
+    skyHorizon: "#d48258",
+    skyBottom: "#2a2030",
+    fogColor: "#7c5e62",
+    fogDensity: 0.0044,
+    dirColor: "#ffd199",
+    dirIntensity: 1.45,
+    hemiSky: "#f2a988",
+    hemiGround: "#312438",
+    ambientColor: "#6e4e5c",
+    ambientIntensity: 0.56,
+  },
+  storm: {
+    skyTop: "#080d1a",
+    skyHorizon: "#162642",
+    skyBottom: "#060910",
+    fogColor: "#0c1324",
+    fogDensity: 0.0062,
+    dirColor: "#8ec6ff",
+    dirIntensity: 0.85,
+    hemiSky: "#345c92",
+    hemiGround: "#101622",
+    ambientColor: "#1d2c4a",
+    ambientIntensity: 0.42,
+    rainIntensity: 0.95,
+  },
+  eclipse: {
+    skyTop: "#1a0b1d",
+    skyHorizon: "#6d1d3c",
+    skyBottom: "#0e0610",
+    fogColor: "#2a1126",
+    fogDensity: 0.0052,
+    dirColor: "#ff5578",
+    dirIntensity: 1.22,
+    hemiSky: "#99284f",
+    hemiGround: "#1c0e1e",
+    ambientColor: "#46182c",
+    ambientIntensity: 0.46,
+  },
+};
 
 const MAX_DT = 0.05;
 const BASE_FOV = 58;
@@ -220,17 +264,26 @@ export class WorldEngine {
     this.spectacle = createCitySpectacle(THREE, this.sharedUniforms);
     this.carFx = createCarEffects(THREE, this.sharedUniforms);
     this.speedGates = createSpeedGates(THREE, this.sharedUniforms);
+    this.streetLife = createStreetLife(THREE, this.sharedUniforms);
 
     this.scene.add(
       this.weather.group,
       this.roadReflector.group,
       this.city.group,
+      this.streetLife.group,
       this.spectacle.group,
       this.speedGates.group,
       this.playerCar.group,
       this.carFx.group,
       this.traffic.group
     );
+
+    // Atmosphere Director & Freeze-Frame Photo Studio state
+    this._atmosphereOverride = { skyMood: "default", rainOverride: null };
+    this._effectivePreset = { ...initialPreset };
+    this.photoActive = false;
+    this._photoOrbit = { yaw: 0.65, pitch: 0.24, dist: 7.2, fov: 54, rollDeg: 0 };
+    this._photoDrag = { active: false, lastX: 0, lastY: 0 };
 
     this.postPipeline = createPostPipeline(
       THREE,
@@ -642,6 +695,144 @@ export class WorldEngine {
   }
 
   /**
+   * Toggles Blade Runner Spinner VTOL Flight Mode (`T`).
+   */
+  toggleFlightMode() {
+    if (this.disposed) return false;
+    return this.driveController.toggleFlightMode();
+  }
+
+  setFlightMode(active) {
+    if (this.disposed) return false;
+    return this.driveController.setFlightMode(active);
+  }
+
+  isFlightActive() {
+    return Boolean(this.driveController.flightActive);
+  }
+
+  toggleAutoDrive() {
+    if (this.disposed) return false;
+    return this.driveController.toggleAutoDrive();
+  }
+
+  setAutoDrive(active) {
+    if (this.disposed) return false;
+    return this.driveController.setAutoDrive(active);
+  }
+
+  isAutoDriveActive() {
+    return Boolean(this.driveController.autoDrive);
+  }
+
+  setCarLivery(liveryId) {
+    if (this.disposed) return false;
+    return this.playerCar.setLivery(liveryId);
+  }
+
+  setCarUnderglow(hexOrNull) {
+    if (this.disposed) return;
+    this.playerCar.setUnderglowColor(hexOrNull);
+    this.carFx.setCustomTrailColor(hexOrNull);
+  }
+
+  setCarPlate(text) {
+    if (this.disposed) return "AMU-26";
+    return this.playerCar.setLicensePlate(text);
+  }
+
+  setAtmosphereOverride({ skyMood, rainOverride } = {}) {
+    if (this.disposed) return;
+    if (skyMood !== undefined) {
+      this._atmosphereOverride.skyMood = skyMood || "default";
+    }
+    if (rainOverride !== undefined) {
+      this._atmosphereOverride.rainOverride =
+        rainOverride === null || !Number.isFinite(rainOverride)
+          ? null
+          : clamp(rainOverride, 0, 1);
+    }
+    const eff = this._computeEffectivePreset(this.activePreset);
+    if (!this._tx.active) {
+      this._applyLightingAndFogImmediate(eff);
+    }
+  }
+
+  setPhotoMode(active) {
+    if (this.disposed) return false;
+    const next = Boolean(active);
+    if (next === this.photoActive) return this.photoActive;
+    this.photoActive = next;
+    if (next) {
+      this._photoOrbit.yaw = this.driveController.heading + 0.65;
+      this._photoOrbit.pitch = 0.22;
+      this._photoOrbit.dist = 7.4;
+      this._photoOrbit.fov = 54;
+      this._photoOrbit.rollDeg = 0;
+    } else {
+      this._photoDrag.active = false;
+      this.camera.fov = this.baseFov;
+      this.camera.updateProjectionMatrix();
+    }
+    this._syncLoop();
+    return this.photoActive;
+  }
+
+  setPhotoParams({ fov, rollDeg } = {}) {
+    if (Number.isFinite(fov)) this._photoOrbit.fov = clamp(fov, 35, 85);
+    if (Number.isFinite(rollDeg)) this._photoOrbit.rollDeg = clamp(rollDeg, -15, 15);
+    if (this.photoActive) {
+      this._updatePhotoCamera();
+      this.postPipeline.render();
+    }
+  }
+
+  capturePhotoDataUrl() {
+    if (this.disposed) return "";
+    if (this.photoActive) {
+      this._updatePhotoCamera();
+    }
+    this.postPipeline.render();
+    return this.canvas.toDataURL("image/png");
+  }
+
+  _computeEffectivePreset(basePreset) {
+    const mood = this._atmosphereOverride.skyMood;
+    const override = mood && mood !== "default" ? SKY_MOOD_OVERRIDES[mood] : null;
+    const eff = this._effectivePreset;
+    Object.assign(eff, basePreset);
+    if (override) {
+      Object.assign(eff, override);
+    }
+    if (this._atmosphereOverride.rainOverride !== null) {
+      eff.rainIntensity = this._atmosphereOverride.rainOverride;
+    }
+    return eff;
+  }
+
+  _updatePhotoCamera() {
+    const o = this._photoOrbit;
+    const tx = this.driveController.x;
+    const ty = this.driveController.y + 0.95;
+    const tz = this.driveController.z;
+    const cp = Math.cos(o.pitch);
+    const sp = Math.sin(o.pitch);
+    this.camera.position.set(
+      tx + Math.sin(o.yaw) * cp * o.dist,
+      Math.max(0.55, ty + sp * o.dist),
+      tz + Math.cos(o.yaw) * cp * o.dist
+    );
+    this.camera.lookAt(tx, ty, tz);
+    if (Math.abs(o.rollDeg) > 0.05) {
+      this.camera.rotation.z += (o.rollDeg * Math.PI) / 180;
+    }
+    if (Math.abs(this.camera.fov - o.fov) > 0.05) {
+      this.camera.fov = o.fov;
+      this.camera.updateProjectionMatrix();
+    }
+  }
+
+  /**
    * Returns lightweight runtime diagnostics & live vehicle state for HUD and verification.
    */
   getTelemetry() {
@@ -652,6 +843,10 @@ export class WorldEngine {
       backend: "THREE_WEBGL2",
       qualityTier: this.qualityTier,
       driveActive: this.driveActive,
+      flightActive: Boolean(this.driveController.flightActive),
+      autoDrive: Boolean(this.driveController.autoDrive),
+      altitude: Number(Math.max(0, this.driveController.y - WORLD.CAR_SPAWN.y).toFixed(1)),
+      photoActive: this.photoActive,
       speedKmh: Math.round(this._hudTelemetry.speedKmh || 0),
       district: this._hudTelemetry.district?.name || "SHUTO-09 NEON BOULEVARD",
       carX: Number((this._hudTelemetry.x ?? WORLD.CAR_SPAWN.x).toFixed(2)),
@@ -712,6 +907,7 @@ export class WorldEngine {
     this.speedGates?.dispose?.();
     this.carFx?.dispose?.();
     this.spectacle?.dispose?.();
+    this.streetLife?.dispose?.();
     this.weather?.dispose?.();
     this.traffic?.dispose?.();
     this.playerCar?.dispose?.();
@@ -759,11 +955,34 @@ export class WorldEngine {
     };
     this._onCanvasPointerMove = (ev) => {
       if (this.disposed) return;
+      if (this.photoActive && this._photoDrag.active) {
+        const dx = ev.clientX - this._photoDrag.lastX;
+        const dy = ev.clientY - this._photoDrag.lastY;
+        this._photoDrag.lastX = ev.clientX;
+        this._photoDrag.lastY = ev.clientY;
+        this._photoOrbit.yaw -= dx * 0.008;
+        this._photoOrbit.pitch = clamp(this._photoOrbit.pitch + dy * 0.006, 0.04, 1.15);
+        return;
+      }
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
       if (now - this._lastRaycastMs < 32) return;
       this._lastRaycastMs = now;
       const hit = this._raycastBillboards(ev.clientX, ev.clientY);
       this._setHoveredBillboard(hit);
+    };
+    this._onCanvasPointerDown = (ev) => {
+      if (!this.photoActive) return;
+      this._photoDrag.active = true;
+      this._photoDrag.lastX = ev.clientX;
+      this._photoDrag.lastY = ev.clientY;
+    };
+    this._onCanvasPointerUp = () => {
+      this._photoDrag.active = false;
+    };
+    this._onCanvasWheel = (ev) => {
+      if (!this.photoActive) return;
+      ev.preventDefault();
+      this._photoOrbit.dist = clamp(this._photoOrbit.dist + ev.deltaY * 0.012, 3.2, 22.0);
     };
     this._onCanvasPointerLeave = () => {
       this._setHoveredBillboard(null);
@@ -814,6 +1033,9 @@ export class WorldEngine {
     window.addEventListener("scroll", this._onScroll, { passive: true });
     window.addEventListener("keydown", this._onKeyDown);
     this.canvas.addEventListener("pointermove", this._onCanvasPointerMove, { passive: true });
+    this.canvas.addEventListener("pointerdown", this._onCanvasPointerDown, { passive: true });
+    window.addEventListener("pointerup", this._onCanvasPointerUp, { passive: true });
+    this.canvas.addEventListener("wheel", this._onCanvasWheel, { passive: false });
     this.canvas.addEventListener("pointerleave", this._onCanvasPointerLeave, { passive: true });
     this.canvas.addEventListener("click", this._onCanvasClick);
     this.canvas.addEventListener("webglcontextlost", this._onContextLost, false);
@@ -829,6 +1051,9 @@ export class WorldEngine {
     window.removeEventListener("scroll", this._onScroll);
     window.removeEventListener("keydown", this._onKeyDown);
     this.canvas.removeEventListener("pointermove", this._onCanvasPointerMove);
+    this.canvas.removeEventListener("pointerdown", this._onCanvasPointerDown);
+    window.removeEventListener("pointerup", this._onCanvasPointerUp);
+    this.canvas.removeEventListener("wheel", this._onCanvasWheel);
     this.canvas.removeEventListener("pointerleave", this._onCanvasPointerLeave);
     this.canvas.removeEventListener("click", this._onCanvasClick);
     this.canvas.removeEventListener("webglcontextlost", this._onContextLost);
@@ -904,6 +1129,7 @@ export class WorldEngine {
 
   _shouldAnimate() {
     if (this.disposed || this.isHidden) return false;
+    if (this.photoActive) return true;
     if (this.driveActive) return true;
     if (this.reducedMotion) return false;
     return true;
@@ -1144,6 +1370,13 @@ export class WorldEngine {
   }
 
   _stepAndRender(dt) {
+    // Freeze-frame Photo Studio: hold simulation world time at 0 while keeping 360° orbit camera live
+    if (this.photoActive) {
+      this._updatePhotoCamera();
+      this.postPipeline.render();
+      return;
+    }
+
     this.elapsed += dt;
     this.sharedUniforms.uTime.value = this.elapsed;
 
@@ -1161,9 +1394,10 @@ export class WorldEngine {
     this.sharedUniforms.uBoostIntensity.value +=
       (boostAmount - this.sharedUniforms.uBoostIntensity.value) * (dt > 0 ? Math.min(1, dt * 10) : 1);
 
-    // 3. Update city, spectacle, wet road reflector, traffic/spinners, weather/sky, car FX, gates & HDR post pipeline
-    const preset = this.activePreset;
+    // 3. Update city, street life, spectacle, wet road reflector, traffic/spinners, weather/sky, car FX, gates & HDR post pipeline
+    const preset = this._computeEffectivePreset(this.activePreset);
     this.city.update(dt, this.elapsed, preset);
+    this.streetLife.update(dt, this.elapsed, preset);
     this.spectacle.update(dt, this.elapsed, preset);
     this.roadReflector.update(dt, this.elapsed, preset);
     this.traffic.update(dt, this.elapsed, preset);
@@ -1218,6 +1452,10 @@ export class WorldEngine {
     ht.z = driveTel.z;
     ht.heading = driveTel.heading;
     ht.cameraMode = driveTel.cameraMode;
+    ht.flightActive = Boolean(driveTel.flightActive);
+    ht.autoDrive = Boolean(driveTel.autoDrive);
+    ht.altitude = driveTel.altitude || 0;
+    ht.photoActive = this.photoActive;
     ht.circuit = this.speedGates.getState();
     ht.district = driveTel.district;
     ht.weatherLabel = `FREE DRIVE // ${preset.weatherLabel}`;

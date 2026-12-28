@@ -299,6 +299,15 @@ export function createCarEffects(THREE, _sharedUniforms) {
   }
 
   let hornTimer = -1;
+  let customTrailColor = null;
+
+  function setCustomTrailColor(hexOrNull) {
+    if (!hexOrNull) {
+      customTrailColor = null;
+      return;
+    }
+    customTrailColor = new THREE.Color(hexOrNull);
+  }
 
   function triggerHornFlash() {
     hornTimer = 0;
@@ -337,6 +346,9 @@ export function createCarEffects(THREE, _sharedUniforms) {
     const drifting = Boolean(carState.drifting);
     const boosting = Boolean(carState.boosting);
     const active = Boolean(carState.active);
+    const flightActive = Boolean(carState.flightActive);
+    const altitude = Number(carState.altitude) || 0;
+    const airborne = flightActive || altitude > 0.6;
 
     // 1. Update horn headlight flash cones (follows car matrix)
     if (hornTimer >= 0) {
@@ -366,10 +378,10 @@ export function createCarEffects(THREE, _sharedUniforms) {
     }
 
     const targetTrail =
-      active && (speedKmh > 75 || drifting || boosting)
+      active && (speedKmh > (flightActive ? 55 : 75) || drifting || boosting)
         ? clamp(
             Math.max(
-              (speedKmh - 75) / 60,
+              flightActive ? (speedKmh - 55) / 55 : (speedKmh - 75) / 60,
               drifting ? 0.72 : 0,
               boosting ? 1.0 : 0
             ),
@@ -403,10 +415,13 @@ export function createCarEffects(THREE, _sharedUniforms) {
     if (trailStrength > 0.015) {
       ribbonL.mesh.visible = true;
       ribbonR.mesh.visible = true;
-      // Blend deep crimson-orange (0.95, 0.24, 0.08) -> electric nitro cyan (0.12, 0.88, 1.0)
-      const r = 0.95 + (0.12 - 0.95) * trailBoostBlend;
-      const g = 0.24 + (0.88 - 0.24) * trailBoostBlend;
-      const b = 0.08 + (1.00 - 0.08) * trailBoostBlend;
+      // Blend custom underglow OR crimson-orange -> electric nitro cyan
+      const baseR = customTrailColor ? customTrailColor.r : 0.95;
+      const baseG = customTrailColor ? customTrailColor.g : 0.24;
+      const baseB = customTrailColor ? customTrailColor.b : 0.08;
+      const r = baseR + (0.12 - baseR) * trailBoostBlend;
+      const g = baseG + (0.88 - baseG) * trailBoostBlend;
+      const b = baseB + (1.00 - baseB) * trailBoostBlend;
       rebuildRibbonGeometry(ribbonL, r, g, b, trailStrength);
       rebuildRibbonGeometry(ribbonR, r, g, b, trailStrength);
     } else {
@@ -420,7 +435,7 @@ export function createCarEffects(THREE, _sharedUniforms) {
     tmpCarRight.set(m[0], m[1], m[2]).normalize();
     tmpCarFwd.set(-m[8], -m[9], -m[10]).normalize();
 
-    if (active && safeDt > 0) {
+    if (active && safeDt > 0 && !airborne) {
       if (speedKmh > 28) {
         sprayAccum += safeDt * clamp((speedKmh - 20) * 0.55, 10, 48);
         while (sprayAccum >= 1) {
@@ -560,6 +575,7 @@ export function createCarEffects(THREE, _sharedUniforms) {
   return {
     group,
     triggerHornFlash,
+    setCustomTrailColor,
     reset,
     update,
     dispose,

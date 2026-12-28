@@ -284,6 +284,42 @@ export class CyberAudioEngine {
     oscB.stop(now + 0.28);
   }
 
+  playFlightTransform(entering = true) {
+    if (this.destroyed || !this.enabled || this._isDocumentHidden()) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") this._resumeContext(ctx);
+
+    const now = ctx.currentTime + 0.004;
+    const osc = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const gain = ctx.createGain();
+
+    osc.type = "sawtooth";
+    osc.frequency.setValueAtTime(entering ? 120 : 480, now);
+    osc.frequency.exponentialRampToValueAtTime(entering ? 520 : 95, now + 0.42);
+
+    filter.type = "bandpass";
+    filter.frequency.setValueAtTime(entering ? 380 : 1400, now);
+    filter.frequency.exponentialRampToValueAtTime(entering ? 1850 : 280, now + 0.42);
+    filter.Q.setValueAtTime(2.6, now);
+
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(0.22, now + 0.05);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.45);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    gain.connect(this.sfxBus);
+    osc.onended = () => {
+      osc.disconnect();
+      filter.disconnect();
+      gain.disconnect();
+    };
+    osc.start(now);
+    osc.stop(now + 0.48);
+  }
+
   setMode(modeId) {
     if (this.destroyed) return;
     this.mode = clampMode(modeId);
@@ -366,6 +402,7 @@ export class CyberAudioEngine {
     gear = 1,
     boosting = false,
     drifting = false,
+    flightActive = false,
   } = {}) {
     if (
       this.destroyed ||
@@ -389,6 +426,7 @@ export class CyberAudioEngine {
     const spd = Number.isFinite(spdRaw) ? Math.max(0, spdRaw) : 0;
     const isBoost = Boolean(boosting);
     const isDrift = Boolean(drifting);
+    const isFlight = Boolean(flightActive);
 
     // Gear upshift harmonic pitch-dip blip
     const gearNum =
@@ -419,18 +457,18 @@ export class CyberAudioEngine {
     rig.oscTri.frequency.setTargetAtTime(baseFreq, now, freqTc);
     rig.oscSub.frequency.setTargetAtTime(baseFreq * 0.5, now, freqTc);
 
-    const filterFreq = 160 + rpm * 620 + (isBoost ? 340 : 0);
+    const filterFreq = 160 + rpm * 620 + (isBoost ? 340 : 0) + (isFlight ? 420 : 0);
     rig.engineFilter.frequency.setTargetAtTime(filterFreq, now, 0.055);
-    rig.engineFilter.Q.setTargetAtTime(isBoost ? 3.1 : 2.3, now, 0.06);
+    rig.engineFilter.Q.setTargetAtTime(isBoost ? 3.1 : isFlight ? 2.8 : 2.3, now, 0.06);
 
     const engineLevel = 0.42 + rpm * 0.42 + (isBoost ? 0.14 : 0);
     if (now >= this._driveShiftDipUntil) {
       rig.engineGain.gain.setTargetAtTime(engineLevel, now, 0.06);
     }
 
-    // Tire-screech filtered noise whisper when drifting at speed
+    // Tire-screech filtered noise whisper when drifting on ground
     const screechTarget =
-      isDrift && spd > 25 ? Math.min(0.24, 0.05 + ((spd - 25) / 140) * 0.19) : 0;
+      !isFlight && isDrift && spd > 25 ? Math.min(0.24, 0.05 + ((spd - 25) / 140) * 0.19) : 0;
     rig.screechFilter.frequency.setTargetAtTime(
       1600 + Math.min(spd, 220) * 3.8,
       now,
@@ -438,12 +476,12 @@ export class CyberAudioEngine {
     );
     rig.screechGain.gain.setTargetAtTime(screechTarget, now, isDrift ? 0.05 : 0.09);
 
-    // Resonant high-pass turbine whoosh + whine when boosting
+    // Resonant high-pass turbine whoosh + whine when boosting OR hovering in Spinner Flight Mode
     rig.boostFilter.frequency.setTargetAtTime(640 + rpm * 980, now, 0.05);
     rig.boostOsc.frequency.setTargetAtTime(310 + rpm * 540, now, 0.055);
-    rig.boostGain.gain.setTargetAtTime(isBoost ? 0.22 : 0, now, isBoost ? 0.05 : 0.12);
+    rig.boostGain.gain.setTargetAtTime(isBoost ? 0.22 : isFlight ? 0.11 : 0, now, isBoost ? 0.05 : 0.12);
     rig.boostWhineGain.gain.setTargetAtTime(
-      isBoost ? 0.068 : 0,
+      isBoost ? 0.068 : isFlight ? 0.036 : 0,
       now,
       isBoost ? 0.06 : 0.14
     );

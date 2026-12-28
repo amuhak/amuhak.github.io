@@ -111,6 +111,10 @@ export class DriveHud {
     onOpenLandmark = null,
     onCycleCamera = null,
     onToggleRadio = null,
+    onToggleFlight = null,
+    onToggleGarage = null,
+    onTogglePhoto = null,
+    onToggleAutoDrive = null,
   } = {}) {
     this.container = container || null;
     this.onExitDrive = typeof onExitDrive === "function" ? onExitDrive : null;
@@ -121,12 +125,17 @@ export class DriveHud {
     this.onOpenLandmark = typeof onOpenLandmark === "function" ? onOpenLandmark : null;
     this.onCycleCamera = typeof onCycleCamera === "function" ? onCycleCamera : null;
     this.onToggleRadio = typeof onToggleRadio === "function" ? onToggleRadio : null;
+    this.onToggleFlight = typeof onToggleFlight === "function" ? onToggleFlight : null;
+    this.onToggleGarage = typeof onToggleGarage === "function" ? onToggleGarage : null;
+    this.onTogglePhoto = typeof onTogglePhoto === "function" ? onTogglePhoto : null;
+    this.onToggleAutoDrive = typeof onToggleAutoDrive === "function" ? onToggleAutoDrive : null;
 
     this.active = false;
     this.mode = "voltage";
     this.audioEnabled = false;
     this.radioEnabled = false;
     this.cameraMode = "chase";
+    this.flightActive = false;
     this._gateFlashUntil = 0;
     this._gateFlashText = "";
     this.speedUnit = "MPH";
@@ -171,6 +180,9 @@ export class DriveHud {
       landmarkId: "",
       circuitText: "",
       driftText: "",
+      altText: "",
+      flightActive: null,
+      autoDrive: null,
     };
 
     this._nearbyLandmark = null;
@@ -239,24 +251,30 @@ export class DriveHud {
         </div>
         <div class="drive-hud__circuit" data-ref="circuitPill">
           <span class="drive-hud__circuit-gate" data-ref="circuitText">GATE 0/6</span>
+          <span class="drive-hud__circuit-auto" data-ref="autoBadge" hidden>AUTOPILOT</span>
+          <span class="drive-hud__circuit-alt" data-ref="altText" hidden>ALT 000M</span>
           <span class="drive-hud__circuit-drift" data-ref="driftText" hidden></span>
         </div>
-        <div class="drive-hud__hints" aria-label="Driving controls">
+        <div class="drive-hud__hints" data-ref="hintsBar" aria-label="Driving controls">
           <span><kbd>WASD</kbd> Drive</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>U</kbd> Auto</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>SPACE</kbd> Drift</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>SHIFT</kbd> Boost</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>T</kbd> Fly</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>G</kbd> Garage</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>P</kbd> Photo</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>C</kbd> Cam</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>V</kbd> Radio</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>H</kbd> Horn</span>
-          <span class="drive-hud__sep" aria-hidden="true">·</span>
-          <span><kbd>F</kbd> Billboard</span>
-          <span class="drive-hud__sep" aria-hidden="true">·</span>
-          <span><kbd>1-3/0</kbd> World</span>
         </div>
       </div>
 
@@ -276,6 +294,18 @@ export class DriveHud {
           <div class="drive-hud__mode-group" role="group" aria-label="World mode">
             ${modeBtnsMarkup}
           </div>
+          <button type="button" class="drive-hud__btn drive-hud__btn--autodrive" data-action="autodrive" aria-pressed="false" title="Toggle Auto-Drive City Cruise (U)">
+            <span data-ref="autoLabel">AUTO DRIVE</span>
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--flight" data-action="flight" aria-pressed="false" title="Toggle Spinner VTOL Flight (T)">
+            <span data-ref="flightLabel">FLIGHT</span>
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--garage" data-action="garage" title="Open Garage & Atmosphere Studio (G)">
+            GARAGE
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--photo" data-action="photo" title="Freeze-Frame Photo Studio (P)">
+            PHOTO
+          </button>
           <button type="button" class="drive-hud__btn drive-hud__btn--cam" data-action="camera" title="Cycle camera view (C)">
             <span data-ref="cameraLabel">CAM: CHASE</span>
           </button>
@@ -385,8 +415,14 @@ export class DriveHud {
 
     this.refs.exitBtn = root.querySelector('[data-action="exit"]');
     this.refs.audioBtn = root.querySelector('[data-action="audio"]');
+    this.refs.autoBtn = root.querySelector('[data-action="autodrive"]');
+    this.refs.flightBtn = root.querySelector('[data-action="flight"]');
+    this.refs.garageBtn = root.querySelector('[data-action="garage"]');
+    this.refs.photoBtn = root.querySelector('[data-action="photo"]');
     this.refs.cameraBtn = root.querySelector('[data-action="camera"]');
     this.refs.radioBtn = root.querySelector('[data-action="radio"]');
+    this.refs.touchDriftBtn = root.querySelector('[data-touch="drift"]');
+    this.refs.touchBrakeBtn = root.querySelector('[data-touch="brake"]');
     this.refs.respawnBtn = root.querySelector('[data-action="respawn"]');
     this.refs.speedUnitBtn = root.querySelector('[data-action="unit"]');
     this.refs.steerGroup = root.querySelector(".drive-hud__touch-group--left");
@@ -413,6 +449,18 @@ export class DriveHud {
     }
     if (this.refs.cameraBtn) {
       addListener(this.refs.cameraBtn, "click", () => this.onCycleCamera?.());
+    }
+    if (this.refs.flightBtn) {
+      addListener(this.refs.flightBtn, "click", () => this.onToggleFlight?.());
+    }
+    if (this.refs.autoBtn) {
+      addListener(this.refs.autoBtn, "click", () => this.onToggleAutoDrive?.());
+    }
+    if (this.refs.garageBtn) {
+      addListener(this.refs.garageBtn, "click", () => this.onToggleGarage?.());
+    }
+    if (this.refs.photoBtn) {
+      addListener(this.refs.photoBtn, "click", () => this.onTogglePhoto?.());
     }
     if (this.refs.radioBtn) {
       addListener(this.refs.radioBtn, "click", () => this.onToggleRadio?.());
@@ -828,6 +876,41 @@ export class DriveHud {
     // Sync camera label if changed externally
     if (telemetry.cameraMode && telemetry.cameraMode !== this.cameraMode) {
       this.setCameraMode(telemetry.cameraMode);
+    }
+
+    // Sync flight mode UI, altitude badge & mobile touch button labels
+    const isFlight = Boolean(telemetry.flightActive);
+    const altM = Math.max(0, Math.round(Number(telemetry.altitude) || 0));
+    if (isFlight !== this.cache.flightActive) {
+      this.cache.flightActive = isFlight;
+      this.flightActive = isFlight;
+      this.refs.flightBtn?.classList.toggle("is-flight", isFlight);
+      this.refs.flightBtn?.setAttribute("aria-pressed", isFlight ? "true" : "false");
+      if (this.refs.flightLabel) this.refs.flightLabel.textContent = isFlight ? "VTOL ON" : "FLIGHT";
+      if (this.refs.touchDriftBtn) this.refs.touchDriftBtn.textContent = isFlight ? "UP ▲" : "DRIFT";
+      if (this.refs.touchBrakeBtn) this.refs.touchBrakeBtn.textContent = isFlight ? "DN ▼" : "BRK";
+      if (this.refs.hintsBar) {
+        this.refs.hintsBar.innerHTML = isFlight
+          ? `<span><kbd>WASD</kbd> Fly</span><span class="drive-hud__sep">·</span><span><kbd>U</kbd> Auto</span><span class="drive-hud__sep">·</span><span><kbd>SPACE</kbd> Climb</span><span class="drive-hud__sep">·</span><span><kbd>Q</kbd> Descend</span><span class="drive-hud__sep">·</span><span><kbd>SHIFT</kbd> Afterburner</span><span class="drive-hud__sep">·</span><span><kbd>T</kbd> Land</span><span class="drive-hud__sep">·</span><span><kbd>P</kbd> Photo</span>`
+          : `<span><kbd>WASD</kbd> Drive</span><span class="drive-hud__sep">·</span><span><kbd>U</kbd> Auto</span><span class="drive-hud__sep">·</span><span><kbd>SPACE</kbd> Drift</span><span class="drive-hud__sep">·</span><span><kbd>SHIFT</kbd> Boost</span><span class="drive-hud__sep">·</span><span><kbd>T</kbd> Fly</span><span class="drive-hud__sep">·</span><span><kbd>G</kbd> Garage</span><span class="drive-hud__sep">·</span><span><kbd>P</kbd> Photo</span><span class="drive-hud__sep">·</span><span><kbd>C</kbd> Cam</span><span class="drive-hud__sep">·</span><span><kbd>V</kbd> Radio</span><span class="drive-hud__sep">·</span><span><kbd>H</kbd> Horn</span>`;
+      }
+    }
+    const isAuto = Boolean(telemetry.autoDrive);
+    if (isAuto !== this.cache.autoDrive) {
+      this.cache.autoDrive = isAuto;
+      this.refs.autoBtn?.classList.toggle("is-on", isAuto);
+      this.refs.autoBtn?.setAttribute("aria-pressed", isAuto ? "true" : "false");
+      if (this.refs.autoLabel) this.refs.autoLabel.textContent = isAuto ? "AUTO ON" : "AUTO DRIVE";
+      if (this.refs.autoBadge) this.refs.autoBadge.hidden = !isAuto;
+    }
+    if (this.refs.altText) {
+      const showAlt = isFlight || altM > 0;
+      const altText = showAlt ? `VTOL · ${String(altM).padStart(2, "0")}M` : "";
+      if (altText !== this.cache.altText) {
+        this.cache.altText = altText;
+        this.refs.altText.textContent = altText;
+        this.refs.altText.hidden = !showAlt;
+      }
     }
 
     // Circuit & drift telemetry pill

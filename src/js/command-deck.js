@@ -63,6 +63,10 @@ export class CommandDeck {
     onRespawnCar,
     onToggleRadio,
     onCycleCamera,
+    onToggleFlight,
+    onToggleAutoDrive,
+    onToggleGarage,
+    onTogglePhoto,
     onTeleportEdenFalls,
     onTeleportSkybridge,
     onNavigate,
@@ -77,6 +81,10 @@ export class CommandDeck {
     this.onRespawnCar = onRespawnCar;
     this.onToggleRadio = onToggleRadio;
     this.onCycleCamera = onCycleCamera;
+    this.onToggleFlight = onToggleFlight;
+    this.onToggleAutoDrive = onToggleAutoDrive;
+    this.onToggleGarage = onToggleGarage;
+    this.onTogglePhoto = onTogglePhoto;
     this.onTeleportEdenFalls = onTeleportEdenFalls;
     this.onTeleportSkybridge = onTeleportSkybridge;
     this.onNavigate = onNavigate;
@@ -297,6 +305,42 @@ export class CommandDeck {
         keywords: "camera view chase bumper orbit angle c",
         key: "C",
         run: () => this.onCycleCamera?.(),
+      },
+      {
+        id: "ctrl-autodrive",
+        group: "CONTROLS",
+        title: "Toggle Auto-Drive City Cruise",
+        subtitle: "Autonomously cruise the curved boulevard, Eden Falls & sky canyon",
+        keywords: "auto drive autopilot cruise self driving tour autonomous u",
+        key: "U",
+        run: () => this.onToggleAutoDrive?.(),
+      },
+      {
+        id: "ctrl-flight",
+        group: "CONTROLS",
+        title: "Toggle Spinner VTOL Flight Mode",
+        subtitle: "Fold wheels flat & fly freely through the skyscraper canyon",
+        keywords: "flight fly hover vtol spinner blade runner sky canyon t",
+        key: "T",
+        run: () => this.onToggleFlight?.(),
+      },
+      {
+        id: "ctrl-garage",
+        group: "CONTROLS",
+        title: "Open Cyber-Car Garage & Sky Studio",
+        subtitle: "Swap clearcoat paint, underglow, 3D plate, sky mood & rain",
+        keywords: "garage paint livery plate custom sky weather dawn storm g",
+        key: "G",
+        run: () => this.onToggleGarage?.(),
+      },
+      {
+        id: "ctrl-photo",
+        group: "CONTROLS",
+        title: "Open Freeze-Frame Photo Studio",
+        subtitle: "Freeze time mid-drift or mid-flight, orbit, roll & snap PNG",
+        keywords: "photo camera freeze screenshot png orbit studio p",
+        key: "P",
+        run: () => this.onTogglePhoto?.(),
       },
       {
         id: "tp-eden-falls",

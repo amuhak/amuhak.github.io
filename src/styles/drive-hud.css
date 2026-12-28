@@ -177,8 +177,44 @@
   text-shadow: none;
 }
 
-.drive-hud__circuit-drift[hidden] {
+.drive-hud__circuit-drift[hidden],
+.drive-hud__circuit-alt[hidden],
+.drive-hud__circuit-auto[hidden] {
   display: none;
+}
+
+.drive-hud__circuit-auto {
+  padding: 0.08rem 0.38rem;
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: #06090f;
+  background: #00ff88;
+  border-radius: 2px;
+  text-shadow: none;
+}
+
+.drive-hud__btn--autodrive.is-on {
+  border-color: #00ff88;
+  background: rgba(0, 255, 136, 0.22);
+  color: #00ff88;
+  box-shadow: var(--drive-shadow), 0 0 16px rgba(0, 255, 136, 0.35);
+}
+
+.drive-hud__circuit-alt {
+  padding: 0.08rem 0.38rem;
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: #06090f;
+  background: #38f4ff;
+  border-radius: 2px;
+  text-shadow: none;
+}
+
+.drive-hud__btn--flight.is-flight {
+  border-color: #38f4ff;
+  background: rgba(56, 244, 255, 0.22);
+  color: #38f4ff;
+  box-shadow: var(--drive-shadow), 0 0 16px rgba(56, 244, 255, 0.35);
 }
 
 .drive-hud__hints {
@@ -944,6 +980,10 @@
   .drive-hud__landmark-prompt kbd,
   .drive-hud__btn--cam,
   .drive-hud__btn--radio,
+  .drive-hud__btn--autodrive,
+  .drive-hud__btn--flight,
+  .drive-hud__btn--garage,
+  .drive-hud__btn--photo,
   .drive-hud__btn--respawn {
     display: none;
   }

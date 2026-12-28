@@ -153,10 +153,19 @@ function buildLoftedHull(THREE, zStations, ringSegments, evalPoint, caps = {}) {
   return geo;
 }
 
+export const CAR_LIVERIES = Object.freeze({
+  sunset: { name: "SHUTO SUNSET", color: "#d96b1f", metalness: 0.62, roughness: 0.28, clearcoat: 1.0 },
+  obsidian: { name: "MIDNIGHT CHROME", color: "#1d2430", metalness: 0.88, roughness: 0.19, clearcoat: 1.0 },
+  crimson: { name: "AKIRA CRIMSON", color: "#b81d2c", metalness: 0.65, roughness: 0.24, clearcoat: 1.0 },
+  sakura: { name: "SAKURA PEARL", color: "#d4729e", metalness: 0.56, roughness: 0.26, clearcoat: 1.0 },
+  arctic: { name: "CYBER ARCTIC", color: "#cad6e4", metalness: 0.45, roughness: 0.22, clearcoat: 1.0 },
+  arcology: { name: "GOLD ARCOLOGY", color: "#c99a3a", metalness: 0.82, roughness: 0.23, clearcoat: 1.0 },
+});
+
 /**
- * Generates the crisp illuminated rear license plate CanvasTexture (`AMU-26`).
+ * Generates a live-updatable rear license plate CanvasTexture (default `AMU-26`).
  */
-function createLicensePlateTexture(THREE) {
+function createLicensePlateTexture(THREE, initialText = "AMU-26") {
   if (typeof document === "undefined") return null;
   const canvas = document.createElement("canvas");
   canvas.width = 256;
@@ -164,47 +173,61 @@ function createLicensePlateTexture(THREE) {
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
 
-  // Crisp satin cool-grey plate face (never washes out into bloom)
-  const bg = ctx.createLinearGradient(0, 0, 0, 128);
-  bg.addColorStop(0, "#cbd2dc");
-  bg.addColorStop(1, "#aeb7c4");
-  ctx.fillStyle = bg;
-  ctx.fillRect(0, 0, 256, 128);
-
-  // Dark metallic surround frame
-  ctx.strokeStyle = "#161a24";
-  ctx.lineWidth = 8;
-  ctx.strokeRect(4, 4, 248, 120);
-
-  // Subtle top district header strip
-  ctx.fillStyle = "#1c2230";
-  ctx.fillRect(10, 10, 236, 22);
-  ctx.fillStyle = "#ff8a3d";
-  ctx.fillRect(10, 32, 236, 4);
-
-  ctx.fillStyle = "#e6eef8";
-  ctx.font = "700 13px monospace";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText("SHUTO-09  //  EDENFALL", 128, 21.5);
-
-  // Crisp high-contrast AMU-26 characters
-  ctx.fillStyle = "#10141d";
-  ctx.font = "700 56px monospace";
-  ctx.fillText("AMU-26", 128, 84);
-
-  // Subtle mounting bolts
-  ctx.fillStyle = "#5c6678";
-  ctx.beginPath();
-  ctx.arc(30, 50, 4, 0, Math.PI * 2);
-  ctx.arc(226, 50, 4, 0, Math.PI * 2);
-  ctx.fill();
-
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
+
+  function redraw(rawText = "AMU-26") {
+    const text =
+      String(rawText || "")
+        .toUpperCase()
+        .replace(/[^A-Z0-9\- ]/g, "")
+        .trim()
+        .slice(0, 7) || "AMU-26";
+
+    // Crisp satin cool-grey plate face (never washes out into bloom)
+    const bg = ctx.createLinearGradient(0, 0, 0, 128);
+    bg.addColorStop(0, "#cbd2dc");
+    bg.addColorStop(1, "#aeb7c4");
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, 256, 128);
+
+    // Dark metallic surround frame
+    ctx.strokeStyle = "#161a24";
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, 248, 120);
+
+    // Subtle top district header strip
+    ctx.fillStyle = "#1c2230";
+    ctx.fillRect(10, 10, 236, 22);
+    ctx.fillStyle = "#ff8a3d";
+    ctx.fillRect(10, 32, 236, 4);
+
+    ctx.fillStyle = "#e6eef8";
+    ctx.font = "700 13px monospace";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("SHUTO-09  //  EDENFALL", 128, 21.5);
+
+    // Crisp high-contrast custom plate characters
+    ctx.fillStyle = "#10141d";
+    const fontSize = text.length > 6 ? 48 : 56;
+    ctx.font = `700 ${fontSize}px monospace`;
+    ctx.fillText(text, 128, 84);
+
+    // Subtle mounting bolts
+    ctx.fillStyle = "#5c6678";
+    ctx.beginPath();
+    ctx.arc(30, 50, 4, 0, Math.PI * 2);
+    ctx.arc(226, 50, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    tex.needsUpdate = true;
+    return text;
+  }
+
+  redraw(initialText);
+  return { texture: tex, redraw };
 }
 
 /**
@@ -1047,7 +1070,8 @@ export function createPlayerCar(THREE, sharedUniforms) {
   platePocket.position.set(0, 0.515, 2.118);
   chassisGroup.add(platePocket);
 
-  const plateTex = trackTex(createLicensePlateTexture(THREE));
+  const plateObj = createLicensePlateTexture(THREE, "AMU-26");
+  const plateTex = trackTex(plateObj ? plateObj.texture : null);
   const plateMat = trackMat(
     new THREE.MeshStandardMaterial({
       color: "#cbd2dc",
@@ -1311,6 +1335,34 @@ export function createPlayerCar(THREE, sharedUniforms) {
 
   const frontSteerPivots = [];
   const wheelSpinGroups = [];
+  const wheelFoldEntries = [];
+
+  // Glowing cyan VTOL hover-thruster rings & downward plasma cones (revealed in Flight Mode)
+  const vtolRingGeo = trackGeo(new THREE.TorusGeometry(0.24, 0.032, 8, 20));
+  vtolRingGeo.rotateX(Math.PI * 0.5);
+  const vtolRingMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x38f4ff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    })
+  );
+
+  const vtolConeGeo = trackGeo(new THREE.ConeGeometry(0.26, 0.95, 12, 1, true));
+  vtolConeGeo.rotateX(Math.PI); // Apex upward at thruster, flaring downward
+  vtolConeGeo.translate(0, -0.48, 0);
+  const vtolConeMat = trackMat(
+    new THREE.MeshBasicMaterial({
+      color: 0x2de8ff,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    })
+  );
 
   function buildWheel(isFront, side) {
     const axleZ = isFront ? FRONT_AXLE_Z : REAR_AXLE_Z;
@@ -1325,14 +1377,30 @@ export function createPlayerCar(THREE, sharedUniforms) {
       frontSteerPivots.push(knuckle);
     }
 
+    // Fold pivot rotates wheel 90° flat under chassis in Blade Runner Spinner Flight Mode
+    const foldPivot = new THREE.Group();
+    knuckle.add(foldPivot);
+
     // Stationary crimson brake caliper hugging the rotor
     const caliper = new THREE.Mesh(caliperGeo, caliperMat);
     caliper.position.set(side * 0.02, 0.03, isFront ? 0.14 : -0.14);
-    knuckle.add(caliper);
+    foldPivot.add(caliper);
 
     const spinGroup = new THREE.Group();
-    knuckle.add(spinGroup);
+    foldPivot.add(spinGroup);
     wheelSpinGroups.push(spinGroup);
+
+    const vtolRing = new THREE.Mesh(vtolRingGeo, vtolRingMat);
+    vtolRing.position.set(0, -0.12, 0);
+    vtolRing.visible = false;
+    foldPivot.add(vtolRing);
+
+    const vtolCone = new THREE.Mesh(vtolConeGeo, vtolConeMat);
+    vtolCone.position.set(0, -0.14, 0);
+    vtolCone.visible = false;
+    knuckle.add(vtolCone);
+
+    wheelFoldEntries.push({ foldPivot, side, vtolRing, vtolCone });
 
     const tire = new THREE.Mesh(isFront ? frontTireGeo : rearTireGeo, tireMat);
     spinGroup.add(tire);
@@ -1397,12 +1465,50 @@ export function createPlayerCar(THREE, sharedUniforms) {
     steer: 0,
     brakeFlare: 0,
     boostFlare: 0,
+    hoverFactor: 0,
     clock: 0,
   };
+
+  let activeLivery = "sunset";
+  let activePlate = "AMU-26";
+  let customUnderglowColor = null;
 
   const idleExhaustColor = new THREE.Color(0xff4412);
   const boostExhaustColor = new THREE.Color(0x00f0ff);
   const tempColor = new THREE.Color();
+
+  function setLivery(liveryId) {
+    const cfg = CAR_LIVERIES[liveryId];
+    if (!cfg) return false;
+    activeLivery = liveryId;
+    bodyPaintMat.color.set(cfg.color);
+    bodyPaintMat.metalness = cfg.metalness;
+    bodyPaintMat.roughness = cfg.roughness;
+    bodyPaintMat.clearcoat = cfg.clearcoat;
+    return true;
+  }
+
+  function setUnderglowColor(hexOrNull) {
+    if (!hexOrNull) {
+      customUnderglowColor = null;
+      return;
+    }
+    customUnderglowColor = new THREE.Color(hexOrNull);
+  }
+
+  function setLicensePlate(text) {
+    if (!plateObj) return activePlate;
+    activePlate = plateObj.redraw(text);
+    return activePlate;
+  }
+
+  function getCustomization() {
+    return {
+      livery: activeLivery,
+      underglow: customUnderglowColor ? `#${customUnderglowColor.getHexString()}` : null,
+      plate: activePlate,
+    };
+  }
 
   /**
    * Updates animated car visuals from physics telemetry.
@@ -1488,16 +1594,51 @@ export function createPlayerCar(THREE, sharedUniforms) {
     engineCoreCyanMat.emissiveIntensity = 1.15 + rpmNorm * 0.6 + anim.boostFlare * 0.9;
     engineCoreAmberMat.emissiveIntensity = 1.05 + rpmNorm * 0.65 + anim.boostFlare * 0.8;
 
-    // Underbody neon accent tinted by active world mode primary accent
-    const accent = sharedUniforms?.uAccentPrimary?.value;
+    // Underbody neon accent tinted by custom Garage color or active world mode primary accent
+    const accent = customUnderglowColor || sharedUniforms?.uAccentPrimary?.value;
     if (accent) {
       underglowStripMat.color.copy(accent);
       underglowStripMat.emissive.copy(accent);
       underglowPoolMat.color.copy(accent);
     }
+
+    // Fade road contact shadows & ground pools smoothly when lifting off into Spinner Flight Mode
+    const altitude = Math.max(0, Number(state.altitude) || 0);
+    const groundFade = clamp(1.0 - altitude / 4.5, 0, 1);
+    contactShadowMat.opacity = groundFade * 0.98;
+    contactShadow.visible = groundFade > 0.02;
+    tailSpill.visible = groundFade > 0.02;
+    underglowPool.visible = groundFade > 0.02;
+
     const underPulse = 0.93 + 0.07 * Math.sin(anim.clock * 4.5);
     underglowStripMat.emissiveIntensity = (1.2 + anim.boostFlare * 1.0) * underPulse;
-    underglowPoolMat.opacity = (0.11 + anim.boostFlare * 0.12) * underPulse;
+    underglowPoolMat.opacity = (0.11 + anim.boostFlare * 0.12) * underPulse * groundFade;
+
+    // Blade Runner Spinner wheel hover-conversion & VTOL thruster cones
+    const flightTarget = state.flightActive ? 1.0 : 0.0;
+    anim.hoverFactor = expDamp(anim.hoverFactor, flightTarget, 6.5, safeDt);
+    const showVtol = anim.hoverFactor > 0.04;
+    const thrustBoost =
+      (state.ascending ? 0.35 : 0) + anim.boostFlare * 0.35 + 0.06 * Math.sin(anim.clock * 46);
+    vtolRingMat.opacity = clamp(anim.hoverFactor * (0.68 + thrustBoost * 0.25), 0, 0.85);
+    vtolConeMat.opacity = clamp(anim.hoverFactor * (0.42 + thrustBoost * 0.32), 0, 0.72);
+
+    for (let i = 0; i < wheelFoldEntries.length; i += 1) {
+      const entry = wheelFoldEntries[i];
+      entry.foldPivot.rotation.z = entry.side * anim.hoverFactor * (Math.PI * 0.48);
+      entry.foldPivot.position.x = -entry.side * anim.hoverFactor * 0.14;
+      entry.foldPivot.position.y = anim.hoverFactor * 0.05;
+      entry.vtolRing.visible = showVtol;
+      entry.vtolCone.visible = showVtol;
+      if (showVtol) {
+        const coneScaleY = (0.5 + anim.hoverFactor * 0.75) * (1.0 + thrustBoost * 0.6);
+        entry.vtolCone.scale.set(
+          0.7 + anim.hoverFactor * 0.35,
+          coneScaleY,
+          0.7 + anim.hoverFactor * 0.35
+        );
+      }
+    }
   }
 
   function dispose() {
@@ -1519,6 +1660,10 @@ export function createPlayerCar(THREE, sharedUniforms) {
   return {
     group,
     updateVisuals,
+    setLivery,
+    setUnderglowColor,
+    setLicensePlate,
+    getCustomization,
     dispose,
   };
 }

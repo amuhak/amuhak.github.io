@@ -5,6 +5,7 @@ import "../styles/layout.css";
 import "../styles/transitions.css";
 import "../styles/command-deck.css";
 import "../styles/drive-hud.css";
+import "../styles/garage-studio.css";
 
 import { WorldEngine } from "../scene/world-engine.js";
 import { getBoulevardCenterX, getBoulevardSlope } from "../scene/contracts.js";
@@ -12,6 +13,7 @@ import { AtmosphereEngine } from "./atmosphere.js";
 import { CyberAudioEngine } from "./audio-synth.js";
 import { CommandDeck } from "./command-deck.js";
 import { DriveHud } from "./drive-hud.js";
+import { GarageStudio } from "./garage-studio.js";
 import { DEFAULT_MODE, isValidMode } from "./modes.js";
 import { renderProjects } from "./projects.js";
 import { ThemeController } from "./theme-controller.js";
@@ -186,6 +188,89 @@ const boot = () => {
     return ok;
   };
 
+  let garageStudio = null;
+
+  const toggleFlight = () => {
+    if (!supportsDrive) return false;
+    if (!driveActive) setDrive(true);
+    const active = Boolean(renderer.toggleFlightMode?.());
+    audio.playFlightTransform?.(active);
+    return active;
+  };
+
+  const setFlight = (val) => {
+    if (!supportsDrive) return false;
+    if (val && !driveActive) setDrive(true);
+    const active = Boolean(renderer.setFlightMode?.(val));
+    audio.playFlightTransform?.(active);
+    return active;
+  };
+
+  const toggleAutoDrive = () => {
+    if (!supportsDrive) return false;
+    if (!driveActive) setDrive(true);
+    const active = Boolean(renderer.toggleAutoDrive?.());
+    audio.playTick();
+    return active;
+  };
+
+  const setAutoDrive = (val) => {
+    if (!supportsDrive) return false;
+    if (val && !driveActive) setDrive(true);
+    return Boolean(renderer.setAutoDrive?.(val));
+  };
+
+  const toggleGarage = (forceState) => {
+    if (!supportsDrive) return false;
+    const next = typeof forceState === "boolean" ? forceState : !garageStudio?.garageOpen;
+    if (next && !driveActive) setDrive(true);
+    if (next && renderer.photoActive) setPhotoMode(false);
+    garageStudio?.setGarageOpen(next);
+    audio.playTick();
+    return next;
+  };
+
+  const setPhotoMode = (forceState) => {
+    if (!supportsDrive) return false;
+    const next = typeof forceState === "boolean" ? forceState : !renderer.photoActive;
+    if (next && !driveActive) setDrive(true);
+    if (next) garageStudio?.setGarageOpen(false);
+    const active = Boolean(renderer.setPhotoMode?.(next));
+    garageStudio?.setPhotoOpen(active);
+    audio.playTick();
+    return active;
+  };
+
+  const snapPhoto = (plate = "AMU-26") => {
+    const url = renderer.capturePhotoDataUrl?.();
+    if (!url) return false;
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `shuto-09-${String(plate || "amu-26").toLowerCase().replace(/[^a-z0-9-]+/g, "")}.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    return true;
+  };
+
+  garageStudio = new GarageStudio({
+    onSelectLivery: (id) => {
+      renderer.setCarLivery?.(id);
+      audio.playTick();
+    },
+    onSelectUnderglow: (hex) => {
+      renderer.setCarUnderglow?.(hex);
+      audio.playTick();
+    },
+    onChangePlate: (text) => renderer.setCarPlate?.(text),
+    onChangeAtmosphere: (opts) => renderer.setAtmosphereOverride?.(opts),
+    onToggleFlight: () => toggleFlight(),
+    onToggleAutoDrive: () => toggleAutoDrive(),
+    onTogglePhoto: (open) => setPhotoMode(open),
+    onChangePhotoParams: (params) => renderer.setPhotoParams?.(params),
+    onSnapPhoto: (plate) => snapPhoto(plate),
+  });
+
   const setDrive = (next) => {
     if (!supportsDrive) return false;
     const target = Boolean(next);
@@ -229,6 +314,10 @@ const boot = () => {
     onTouchControl: (control, pressed) => renderer.setTouchControl?.(control, pressed),
     onCycleCamera: cycleCamera,
     onToggleRadio: toggleRadio,
+    onToggleFlight: toggleFlight,
+    onToggleAutoDrive: toggleAutoDrive,
+    onToggleGarage: () => toggleGarage(),
+    onTogglePhoto: () => setPhotoMode(),
   });
   driveHud.setMode(controller.currentMode);
   driveHud.setAudioEnabled(audio.enabled);
@@ -241,6 +330,10 @@ const boot = () => {
     onRespawnCar: () => renderer.respawnCar?.(),
     onToggleRadio: toggleRadio,
     onCycleCamera: cycleCamera,
+    onToggleFlight: toggleFlight,
+    onToggleAutoDrive: toggleAutoDrive,
+    onToggleGarage: () => toggleGarage(true),
+    onTogglePhoto: () => setPhotoMode(true),
     onTeleportEdenFalls: () => {
       if (!supportsDrive) return;
       if (!driveActive) setDrive(true);
@@ -302,7 +395,13 @@ const boot = () => {
     }
 
     if (e.key === "Escape") {
-      if (driveActive) {
+      if (renderer.photoActive) {
+        e.preventDefault();
+        setPhotoMode(false);
+      } else if (garageStudio?.garageOpen) {
+        e.preventDefault();
+        toggleGarage(false);
+      } else if (driveActive) {
         e.preventDefault();
         setDrive(false);
       }
@@ -316,7 +415,29 @@ const boot = () => {
     else if (e.key === "e" || e.key === "E") {
       if (!e.repeat && supportsDrive) {
         e.preventDefault();
+        if (renderer.photoActive) setPhotoMode(false);
+        if (garageStudio?.garageOpen) toggleGarage(false);
         setDrive(!driveActive);
+      }
+    } else if (e.key === "t" || e.key === "T") {
+      if (!e.repeat && supportsDrive) {
+        e.preventDefault();
+        toggleFlight();
+      }
+    } else if (e.key === "u" || e.key === "U") {
+      if (!e.repeat && supportsDrive) {
+        e.preventDefault();
+        toggleAutoDrive();
+      }
+    } else if (e.key === "g" || e.key === "G") {
+      if (!e.repeat && supportsDrive) {
+        e.preventDefault();
+        toggleGarage();
+      }
+    } else if (e.key === "p" || e.key === "P") {
+      if (!e.repeat && supportsDrive && driveActive) {
+        e.preventDefault();
+        setPhotoMode();
       }
     } else if (e.key === "r" || e.key === "R") {
       if (driveActive && !e.repeat) {
@@ -349,6 +470,31 @@ const boot = () => {
     toggleRadio: () => toggleRadio(),
     honkHorn: () => honkHorn(),
     teleportCar: (x, z, h) => renderer.teleportCar?.(x, z, h),
+    toggleFlight: () => toggleFlight(),
+    setFlight: (v) => setFlight(v),
+    toggleAutoDrive: () => toggleAutoDrive(),
+    setAutoDrive: (v) => setAutoDrive(v),
+    setLivery: (id) => {
+      const ok = Boolean(renderer.setCarLivery?.(id));
+      garageStudio?.syncState({ livery: id });
+      return ok;
+    },
+    setUnderglow: (hex) => {
+      renderer.setCarUnderglow?.(hex);
+      garageStudio?.syncState({ underglow: hex });
+    },
+    setPlate: (text) => {
+      const plate = renderer.setCarPlate?.(text);
+      garageStudio?.syncState({ plate });
+      return plate;
+    },
+    setAtmosphere: (opts) => {
+      renderer.setAtmosphereOverride?.(opts);
+      garageStudio?.syncState(opts);
+    },
+    toggleGarage: (v) => toggleGarage(v),
+    setPhotoMode: (v) => setPhotoMode(v),
+    capturePhotoDataUrl: () => renderer.capturePhotoDataUrl?.() || "",
     isDriving: () => driveActive,
   };
 
