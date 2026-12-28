@@ -61,8 +61,8 @@ const art = {}, bar = $('#bar'), out = $('#out'), hands = $('#hands'), said = $(
 const shape = () => innerWidth / innerHeight < .85 ? 'port' : 'land';      // a room has two frames, and changes between them earlier than the street does
 const roomArt = (k, v = shape()) => art[k + v] ??= (async () => { const m = ROOMS[k][v], t = fit(m), get = n => roomFiles(`./${k}/${v}-${t[0]}/${n}.${type}`); const got = await again(() => Promise.all([import(`./shops/${k}/index.js`), ...['base', 'live', 'depth'].map(n => fetch(get(n), { priority: 'low' }))])); return { m, t, get, v, mod: got[0] }; })().catch(e => { delete art[k + v]; throw e; });
 async function enter(k) {
-    const foot = onFoot && k === 'arcade' && way?.ready && way.v === shape() && !strolled; onFoot = false; const id = ++going, s = street; leave(true); lit.add(k); power(k); document.body.classList.add('inside'); caption.classList.remove('on'); document.title = `${SHOPS[k].name} · Amulya Jain`;
-    const h = meta.hot[k], at = [(h[0] + h[2]) / 2, view === 'port' ? (h[1] + h[3]) / 2 : h[3] + .06], t0 = s.t, stop = new AbortController(); if (foot) { strolled = true; way.begin([...beats].sort((a, b) => a - b)[beats.length >> 1]); stroll = { way, room: null }; document.body.classList.add('strolling'); } else walk = t => { const x = Math.min(1, (t - t0) / 1.3), e = x * x * (3 - 2 * x); s.zoom = { at, k: 1 + (reduced ? 0 : 1.5 * e) }; s.fade = Math.min(1, (1 - x) * 2.2); };
+    const foot = onFoot && k === 'arcade' && way?.ready && way.v === shape(); onFoot = false; const id = ++going, s = street; leave(true); lit.add(k); power(k); document.body.classList.add('inside'); caption.classList.remove('on'); document.title = `${SHOPS[k].name} · Amulya Jain`;
+    const h = meta.hot[k], at = [(h[0] + h[2]) / 2, view === 'port' ? (h[1] + h[3]) / 2 : h[3] + .06], t0 = s.t, stop = new AbortController(); if (foot) { way.begin(beat(), strolled ? 5 : 10); strolled = true; stroll = { way, room: null }; document.body.classList.add('strolling'); } else walk = t => { const x = Math.min(1, (t - t0) / 1.3), e = x * x * (3 - 2 * x); s.zoom = { at, k: 1 + (reduced ? 0 : 1.5 * e) }; s.fade = Math.min(1, (1 - x) * 2.2); };
     try {
         const [{ m, t, get, v, mod }] = await Promise.all([roomArt(k), ...['Oboro', 'Oboro JP', 'Oboro Mono'].map(f => document.fonts.load(`16px "${f}"`, 'A朧').catch(() => {}))]); if (id !== going) return;
         const phone = matchMedia('(pointer: coarse)').matches, ctx = { phone, tall: v === 'port', reduced, sound() {}, say(x) { said.textContent = x; }, visit(u) { open(u, '_blank', 'noopener'); }, signal: stop.signal }, shop = await mod.open(ctx);
@@ -71,11 +71,11 @@ async function enter(k) {
     } catch (e) { stop.abort(); if (id !== going) return; console.warn('This shop could not open.', e); history.replaceState(null, '', location.pathname + location.search); leave(); location.href = `projects.html#${k}`; }
 }
 let walk = null, back = null;
-// the first way into the arcade is on foot, once the walk's pictures are here; later ones are quicker
-const beats = []; let way = null, stroll = null, strolled = false, onFoot = false;
+// the way into the arcade and out of it is on foot, once the walk's pictures are here: slowly the first time, then quicker
+const beats = [], beat = () => [...beats].sort((a, b) => a - b)[beats.length >> 1], shut = r => { r.stop.abort(); r.free(); }; let way = null, stroll = null, strolled = false, onFoot = false;
 async function pave() {
     const v = view === 'port' && shape() === 'port' ? 'port' : view === 'land' && shape() === 'land' && !matchMedia('(pointer: coarse)').matches ? 'land' : null, s = street; if (way && way.v !== v && !stroll) { way.free(); way = null; }
-    if (!v || way || !s || strolled || reduced || type !== 'avif' || net.saveData || /2g|3g/.test(net.effectiveType || '')) return; way = { v, free() { this.dead = true; } }; const me = way;
+    if (!v || way || !s || reduced || type !== 'avif' || net.saveData || /2g|3g/.test(net.effectiveType || '')) return; way = { v, free() { this.dead = true; } }; const me = way;
     try { const { walkway } = await import('./walkway.js'), w = await walkway(s, v, { reduced, phone: matchMedia('(pointer: coarse)').matches }, u => again(async i => { const r = await fetch(u, { priority: 'low', ...(i ? { cache: 'reload' } : {}) }); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); return r; })); if (!w) { if (way === me) way = null; return; } if (me.dead || street !== s) return w.free(); way = window.way = w; } catch (e) { console.warn('No walk this time.', e); if (way === me) way = null; }
 }
 const xray = $('#xray'), hold = on => { if (stroll) stroll.way.held = on; xray.setAttribute('aria-pressed', !!(on && stroll)); };
@@ -83,11 +83,15 @@ xray.addEventListener('pointerdown', e => { xray.setPointerCapture(e.pointerId);
 addEventListener('keydown', e => { if (stroll && !e.ctrlKey && !e.metaKey && (e.key.toLowerCase() === 'x' || e.target === xray && (e.key === ' ' || e.key === 'Enter'))) hold(true); }); addEventListener('keyup', e => { if (stroll && (e.key.toLowerCase() === 'x' || e.target === xray)) hold(false); }); addEventListener('blur', () => hold(false));
 $('#skip').onclick = () => { if (stroll) stroll.way.skip = true; };
 function leave(quiet) {
-    if (stroll) { street.fade = 0; stroll.done?.(); stroll = null; } document.body.classList.remove('strolling'); hold(false);
+    if (stroll?.home && !quiet) { stroll.way.skip = true; return; }      // already on the way out
+    if (stroll) { street.fade = 0; if (stroll.home) shut(stroll.room); stroll.done?.(); stroll = null; } document.body.classList.remove('strolling', 'homeward'); hold(false);
+    if (room && !quiet && room.k === 'arcade' && way?.ready && way.v === room.v && way.v === shape()) {
+        going++; way.begin(beat(), 5, true); stroll = { way, room, home: true, done: () => { document.body.classList.remove('inside', 'homeward'); back?.focus({ preventScroll: true }); back = null; } }; room = window.room = null; hands.replaceChildren(); under.replaceChildren(); document.title = 'Amulya Jain'; said.textContent = ''; canvas.style.cursor = ''; document.body.classList.add('strolling', 'homeward'); $('#skip').focus({ preventScroll: true }); return;
+    }
     if (room) { room.stop.abort(); room.free(); room = null; } hands.replaceChildren(); under.replaceChildren(); if (quiet) return; going++; const s = street, t0 = s.t, z = s.zoom, f = s.fade; document.title = 'Amulya Jain'; said.textContent = '';
     walk = t => { const x = Math.min(1, (t - t0) / 1.1), e = 1 - (1 - x) ** 3; if (z) s.zoom = { at: z.at, k: 1 + (z.k - 1) * (1 - e) }; s.fade = Math.min(1, Math.max(f, 0) + x * 1.8); if (x === 1) { s.zoom = null; walk = null; document.body.classList.remove('inside'); back?.focus({ preventScroll: true }); back = null; } };
 }
-function go() { const k = location.hash.slice(1); if (!street) return; if (ROOMS[k]) enter(k); else if (document.body.classList.contains('inside')) { const from = document.title; leave(); back = [...signs.children].find(a => from.startsWith(ALL[a.dataset.k].name)); } }
+function go() { const k = location.hash.slice(1); if (!street) return; if (ROOMS[k]) enter(k); else if (document.body.classList.contains('inside')) { const from = document.title; leave(); back = [...signs.children].find(a => from.startsWith(ALL[a.dataset.k].name)) || back; } }
 addEventListener('hashchange', go);
 // "Back to the street" undoes the step that led in, so the browser's own Back is never sent in again
 let came = false; addEventListener('hashchange', e => { came = !new URL(e.oldURL).hash && !!location.hash; }, true);
@@ -147,7 +151,7 @@ async function start() {
     const tone = await again(async i => { const r = await fetch(toneUrl, i ? { cache: 'reload' } : {}); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} tone`); return new Uint8Array(await r.arrayBuffer()); }); let s;
     s = new Street(canvas, meta, tier, load, tone, { reduced }); await Promise.all(['depth', 'signs', 'name', 'city', ...SMALL].map(n => s.add(n))); mark('live'); street = s; window.street = s; s.set('name', 1, true); for (const k of ['city', ...SMALL]) s.set(k, city(), true); place();
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); canvas.classList.remove('on'); room = null; stroll = null; way = null; street = null; gone = true; document.body.classList.remove('inside'); });
-    let last = performance.now(), shown = false; const loop = n => { if (street !== s) return; requestAnimationFrame(loop); if (document.hidden) { last = n; return; } const dt = Math.min(.1, (n - last) / 1000); last = n; if (stroll) { if (stroll.way.frame(n / 1000, dt, stroll.room)) { const { done } = stroll; stroll = null; document.body.classList.remove('strolling'); done?.(); } } else if (room) room.frame(n / 1000, dt); else { walk?.(s.t ?? n / 1000); s.frame(n / 1000, dt); beats.push(dt * 1000); if (beats.length > 60) beats.shift(); } if (!shown) { shown = true; canvas.classList.add('on'); } }; requestAnimationFrame(loop);
+    let last = performance.now(), shown = false; const loop = n => { if (street !== s) return; requestAnimationFrame(loop); if (document.hidden) { last = n; return; } const dt = Math.min(.1, (n - last) / 1000); last = n; if (stroll) { if (stroll.way.frame(n / 1000, dt, stroll.room)) { const { done, home, room: r } = stroll; stroll = null; document.body.classList.remove('strolling'); hold(false); if (home) shut(r); done?.(); } } else if (room) room.frame(n / 1000, dt); else { walk?.(s.t ?? n / 1000); s.frame(n / 1000, dt); beats.push(dt * 1000); if (beats.length > 60) beats.shift(); } if (!shown) { shown = true; canvas.classList.add('on'); } }; requestAnimationFrame(loop);
     let px = 0, py = 0; addEventListener('pointermove', e => { const x = e.clientX / innerWidth, y = e.clientY / innerHeight; if (e.pointerType === 'mouse') s.mouse = [x * 2 - 1, 1 - y * 2]; if (!room && Math.hypot(e.clientX - px, e.clientY - py) > 34 && (stroll?.way || s).ripple(x, y, .28)) { px = e.clientX; py = e.clientY; } }, { passive: true });
     addEventListener('pointerdown', e => room || (stroll?.way || s).ripple(e.clientX / innerWidth, e.clientY / innerHeight, .8), { passive: true });
     for (const k of SIX) { await s.add(k); s.level[k] = 0; reduced ? s.set(k, base(k)) : s.strike(k, base(k), s.t); mark(k); }

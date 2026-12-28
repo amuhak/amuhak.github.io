@@ -12,7 +12,7 @@ export function lens({ loc, F }, tan, map, w, h) {
 }
 export class Walk {
     /** street: a Street. meta: keys.json. path: where the eye is, evenly spaced along the way [x, y, z, looking x, y, z]. */
-    constructor(street, meta, path, opt = {}) { Object.assign(this, { st: street, path, opt, keys: new Keys(street.gl, QUAD, meta), budget: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], look: [0, 0], aim: null, xray: 0, seen: 0 }); this.n = meta.keys.length; this.still = new Float32Array(40); }
+    constructor(street, meta, path, opt = {}) { Object.assign(this, { st: street, path, opt, keys: new Keys(street.gl, QUAD, meta), budget: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], look: [0, 0], aim: null, xray: 0 }); this.n = meta.keys.length; this.still = new Float32Array(40); }
     /** get(i, name) -> the compressed file: a Blob for each of PICS, an ArrayBuffer for `tiles`. Three pictures at a time, unpacked beside the page so that the street never stutters. */
     async load(get) {
         const w = new Worker(new URL('./tiles.js', import.meta.url)), wait = new Map(); w.onmessage = ({ data: d }) => { const [ok, no] = wait.get(d.id); wait.delete(d.id); d.error ? no(new Error(d.error)) : ok(d); }; let next = 0;
@@ -25,8 +25,8 @@ export class Walk {
     light(cam, s, t, gain) { const { now = {}, ripBuf } = this.st, { w, h, f } = this.main; this.keys.draw(f, w, h, cam, s, gain || SWITCHES.map(k => now[k] ?? 1), { t, rain: this.opt.reduced ? 0 : .55, rip: ripBuf || this.still }, smooth(this.xray)); }
     /** Bloom, rain, haze, tone: the street's own last pass. */
     finish(cam, t, rain, over) {
-        const s = this.st, { gl } = s, keep = [s.main, s.chain]; s.main = this.main; s.chain = this.chain; s.bloom(); [s.main, s.chain] = keep; s.to(null);
-        s.use(s.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.keys.veil, veil: 1, tone: s.tone, map: [1, 1, 0, 0], near: 6, size: [s.w, s.h], t: t % 1000, wet: 0, rain: this.opt.reduced ? 0 : .55 * rain, grain: .022, fade: 1, cam: cam.loc, F: cam.F, R: cam.R, U: cam.U, tanv: cam.tan, sway: [0, 0], rip: this.still }); this.over(over);
+        const s = this.st, { gl } = s, keep = [s.main, s.chain]; s.main = this.main; s.chain = this.chain; if (this.xray < .97) s.bloom(); [s.main, s.chain] = keep; s.to(null);
+        s.use(s.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.keys.veil, veil: 1, tone: s.tone, map: [1, 1, 0, 0], near: 6, size: [s.w, s.h], t: t % 1000, wet: 0, rain: this.opt.reduced ? 0 : .55 * rain, grain: .022, fade: 1, cam: cam.loc, F: cam.F, R: cam.R, U: cam.U, tanv: cam.tan, sway: [0, 0], rip: this.still }); this.over(over); if (over === 1) this.keys.show();
     }
     /** Lay what is drawn last over what is already on the screen. */
     over(k) { const { gl } = this.st; if (k < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, k); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); }
@@ -45,16 +45,23 @@ export class Walk {
     /** A finger or the pointer on the water. */
     ripple(x, y, k = 1) { const c = this.cam; if (!c) return; const p = [(x * c.map[0] + c.map[2]) * 2 - 1, (y * c.map[1] + c.map[3]) * 2 - 1], d = norm(c.F.map((f, i) => f + c.R[i] * p[0] * c.tan[0] - c.U[i] * p[1] * c.tan[1])); if (d[2] > -.01) return; const l = -c.loc[2] / d[2], { rips } = this.st; rips.unshift([c.loc[0] + d[0] * l, c.loc[1] + d[1] * l, this.st.t, k]); rips.length = Math.min(rips.length, 10); return true; }
     /** beat: milliseconds between frames before the walk, on this screen and in this power mode. */
-    begin(beat = 16.7) { Object.assign(this, { beat, late: [], time: 0, x: 0, s: 0, arrived: 0, skip: false, held: false, rate: 1, xray: 0, times: [] }); }
+    begin(beat = 16.7, long = LONG, home = false) { Object.assign(this, { beat, long, home, wait: 0, late: [], time: 0, x: home ? 1 : 0, s: home ? 1 : 0, arrived: 0, skip: false, held: false, rate: 1, xray: 0, times: [] }); }
     /** One frame of the walk. True once the room has taken over. room: null until it can be drawn. */
     frame(t, dt, room) {
-        const { st } = this; this.times.push(dt * 1000); this.pace(dt * 1000); this.time += dt;
+        const { st, home } = this;
+        if (!this.time && !this.keys.has(this.s)) { this.wait += dt; this.keys.near(this.s).catch(() => {}); if (this.wait < 5) { home ? room.frame(t, dt) : st.frame(t, dt); return false; } st.zoom = null; st.fade = 1; if (home) return true; }      // the pictures for this end of the street are not unpacked yet
+        this.times.push(dt * 1000); this.pace(dt * 1000); this.time += dt;
         const ease = r => 1 - Math.exp(-dt * r), aim = this.aim || st.mouse; for (const i of [0, 1]) this.look[i] += (Math.max(-1, Math.min(1, aim[i])) - this.look[i]) * ease(3);
-        this.xray += ((this.held && !this.skip ? 1 : 0) - this.xray) * ease(this.held ? 2.2 : 5); if (!this.held && this.xray < .01) this.xray = 0; this.rate += ((this.held ? .18 : 1) - this.rate) * ease(4);      // while the street is seen through, the walk slows down
-        if (this.time > WAIT && !this.skip) this.x = Math.min(room ? 1 : .74, this.x + dt * this.rate / LONG);      // the last steps need the room to walk to
+        this.xray += ((this.held && !this.skip ? 1 : 0) - this.xray) * ease(this.held ? 2.2 : 5); if (!this.held && this.xray < .01) this.xray = 0; if (this.held && this.xray > .97) this.xray = 1; this.rate += ((this.held ? .18 : 1) - this.rate) * ease(4);      // while the street is seen through, the walk slows down
+        if (this.time > WAIT && !this.skip) this.x = home ? Math.max(0, this.x - dt * this.rate / this.long) : Math.min(room ? 1 : .74, this.x + dt * this.rate / this.long);      // the last steps need the room to walk to
         const x = this.x; this.s = x < .22 ? x * x / .44 / .78 : x > .78 ? 1 - (1 - x) ** 2 / .44 / .78 : (x - .11) / .78;
+        const blend = (f, draw) => { const to = st.to; st.to = q => { to.call(st, q); if (!q && f < 1) { const { gl } = st; gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, f); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } }; try { draw(); } finally { st.to = to; st.gl.disable(st.gl.BLEND); } };
+        if (home) {
+            const over = smooth(this.time / .5); if (over < 1) { room.fade = room.goal = 1; room.frame(t, dt); } if (x <= 0 || this.skip) this.arrived += dt / (this.skip ? .5 : BLEND); const f = Math.min(1, this.arrived); if (f < 1) { st.power(t, dt); this.draw(t, this.s, room, over); }
+            if (f) { st.zoom = null; st.fade = 1; st.dirty = true; blend(f, () => st.frame(t, dt)); } return f >= 1;
+        }
         const over = smooth(this.time / BLEND), here = room?.base; if (over < 1) { st.zoom = null; st.fade = 1; st.frame(t, dt); } else st.power(t, dt); if ((x >= 1 || this.skip) && here) this.arrived += dt / .5; this.draw(t, this.s, room, over); if (!this.arrived) return false;
-        const to = st.to, f = Math.min(1, this.arrived); room.fade = room.goal = 1; st.to = q => { to.call(st, q); if (!q && f < 1) { const { gl } = st; gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, f); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } }; try { room.frame(t, dt); } finally { st.to = to; st.gl.disable(st.gl.BLEND); } return f >= 1;
+        const f = Math.min(1, this.arrived); room.fade = room.goal = 1; blend(f, () => room.frame(t, dt)); return f >= 1;
     }
     /** Fewer pixels when frames come late; the last pass (rain, grain, tone) always runs at the screen's own size. */
     pace(ms) { if (this.fixed || this.time < .6) return; this.late.push(ms); if (this.late.length < 40) return; const m = this.late.sort((a, b) => a - b)[28]; this.late = []; if (m > Math.max(19, this.beat * 1.2) && this.budget > 6e5) this.budget = Math.min(this.budget, this.st.w * this.st.h) * .7; }

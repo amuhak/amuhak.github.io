@@ -44,11 +44,18 @@ test('walk in by clicking the sign, out by Escape, Back and the link; focus retu
         await page.waitForFunction(() => { window.room = null; return true; });
     }
 });
-test('the first way into the arcade is on foot: it can be seen through, left and skipped, and the next one is quick', async ({ page, browserName }) => {
+test('the way into the arcade and out of it is on foot, every time: it can be seen through and skipped', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox'); test.setTimeout(120_000); await live(page); await page.waitForFunction(() => window.way?.ready, null, { timeout: 90_000 }); const sign = page.locator('#signs a[data-k=arcade]'), body = page.locator('body');
     await sign.click(); await expect(body).toHaveClass(/strolling/); await expect(page.getByRole('button', { name: 'Skip' })).toBeVisible(); await page.keyboard.down('x'); await expect.poll(() => page.evaluate(() => window.way.xray), { timeout: 20_000 }).toBeGreaterThan(.5); await expect(page.locator('#xray')).toHaveAttribute('aria-pressed', 'true'); await page.keyboard.up('x'); await expect.poll(() => page.evaluate(() => window.way.xray), { timeout: 20_000 }).toBe(0);
     await page.getByRole('button', { name: 'Skip' }).click(); await inside(page); await expect(body).not.toHaveClass(/strolling/); await expect(page).toHaveURL(/#arcade$/); await expect(page.getByRole('button', { name: 'Skip' })).toBeHidden();
-    await page.keyboard.press('Escape'); await expect(body).not.toHaveClass(/inside/); await page.evaluate(() => { window.room = null; }); await sign.click(); expect(await body.getAttribute('class')).not.toMatch(/strolling/); await inside(page);
+    for (let i = 0; i < 2; i++) {      // out: skipped, then all the way
+        await page.keyboard.press('Escape'); await expect(body).toHaveClass(/homeward/); await expect(page.locator('#out')).toBeHidden(); await expect.poll(() => page.evaluate(() => window.way.s), { timeout: 20_000 }).toBeLessThan(.98); if (!i) await page.getByRole('button', { name: 'Skip' }).click();
+        await expect(body).not.toHaveClass(/inside|strolling|homeward/, { timeout: 40_000 }); await expect(page).not.toHaveURL(/#/); expect(await page.evaluate(() => [window.street.fade, window.street.zoom, window.room])).toEqual([1, null, null]); await expect(sign).toBeFocused(); if (i) break;
+        await sign.click(); await expect(body).toHaveClass(/strolling/); await page.getByRole('button', { name: 'Skip' }).click(); await inside(page);
+    }
+});
+test('another shop can be opened while walking out of the arcade', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(120_000); await live(page, '#arcade'); await inside(page); await page.waitForFunction(() => window.way?.ready, null, { timeout: 90_000 }); await page.keyboard.press('Escape'); await expect(page.locator('body')).toHaveClass(/homeward/); await page.evaluate(() => { location.hash = '#workshop'; }); await expect(page.locator('body')).not.toHaveClass(/homeward|strolling/); await expect.poll(() => page.evaluate(() => window.room?.k), { timeout: 30_000 }).toBe('workshop');
 });
 test('leaving halfway down the street leads back to it', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox'); test.setTimeout(120_000); await live(page); await page.waitForFunction(() => window.way?.ready, null, { timeout: 90_000 }); await page.locator('#signs a[data-k=arcade]').click(); await expect.poll(() => page.evaluate(() => window.way.s), { timeout: 30_000 }).toBeGreaterThan(.05); await page.keyboard.press('Escape');

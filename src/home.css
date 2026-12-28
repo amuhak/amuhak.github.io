@@ -24,7 +24,7 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #out, #skip, #xray { display: none; }
 .strolling :is(#skip, #xray) { display: block; }
 #bar #xray { touch-action: none; }
-.strolling #full { display: none; }
+.strolling #full, .inside.homeward #out { display: none; }
 #bar #xray[aria-pressed=true] { opacity: 1; color: #7fe3ee; }
 @media (pointer: coarse) { #xray span { display: none; } }
 #bar #full { padding: 12px 10px; margin-right: -10px; }
