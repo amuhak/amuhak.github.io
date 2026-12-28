@@ -12,7 +12,7 @@ if mode == 'data':
         if 'Fog' in o.name or 'halo' in o.name.lower(): o.hide_render = True
     for m in bpy.data.materials:      # one sample cannot be half there: clear umbrellas are solid, window glass and steam are not
         for n in [n for n in (m.node_tree.nodes if m.node_tree else []) if n.type == 'MIX_SHADER']:
-            t = [i for i in (1, 2) if n.inputs[i].is_linked and n.inputs[i].links[0].from_node.type == 'BSDF_TRANSPARENT']
+            t = [i for i in (1, 2) if n.inputs[i].is_linked and (n.inputs[i].links[0].from_node.type == 'BSDF_TRANSPARENT' or n.inputs[i].links[0].from_node.type == 'MIX_SHADER' and any(q.type == 'BSDF_TRANSPARENT' for q in m.node_tree.nodes))]
             if t: [m.node_tree.links.remove(l) for l in list(n.inputs[0].links)]; n.inputs[0].default_value = (t[0] == 2) != (m.name == 'u_clear')
 s = r.image_settings; s.media_type = 'MULTI_LAYER_IMAGE'; s.file_format = 'OPEN_EXR_MULTILAYER'; s.color_depth = '32' if mode == 'data' else '16'; s.exr_codec = 'ZIP'
 d = bpy.data.cameras.new('walk'); o = bpy.data.objects.new('walk', d); sc.collection.objects.link(o); sc.camera = o; d.sensor_width = 36; d.sensor_fit = 'HORIZONTAL'; d.clip_start = .05; d.clip_end = 8000; T0 = time.time(); n = 0

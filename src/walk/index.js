@@ -4,14 +4,15 @@ import { QUAD, texture, target } from '../street/gl.js';
 import { Keys } from './keys.js';
 import { Splats } from './splats.js';
 import { run } from './run.js';
-import land from '../art/street/land.json';
+import LAND from '../art/street/land.json';
+import PORT from '../art/street/port.json';
 import { Room } from '../street/room.js';
 import ROOM from '../art/rooms/arcade.json';
 import * as arcade from '../shops/arcade/index.js';
 import '../fonts/fonts.css';
 import toneUrl from '../art/tone.bin';
-const files = require.context('../art/street/land-2016', false, /\.(avif|webp)$/), roomFiles = require.context('../art/rooms/arcade/land-2950', false, /\.(avif|webp)$/), Q = new URLSearchParams(location.search), $ = q => document.querySelector(q), DATA = Q.get('data') || 'data/';
-const NAMES = { push: 'Picture only', splats: 'Splats', baked: 'Baked', both: 'Combined' }, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tall = innerWidth / innerHeight < .85, land = tall ? PORT : LAND, FRAME = tall ? 'port-1134' : 'land-2016', files = require.context('../art/street', true, /\.(avif|webp)$/), roomFiles = require.context('../art/rooms/arcade', true, /\.(avif|webp)$/), Q = new URLSearchParams(location.search), $ = q => document.querySelector(q), DATA = Q.get('data') || 'data/';
+const KEYS = tall ? 'keys_port/' : 'keys/', NAMES = { push: 'Picture only', splats: 'Splats', baked: 'Baked', both: 'Combined' }, reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const sub = (a, b) => a.map((v, i) => v - b[i]), dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0), norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]], mix = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
 const need = async u => { const r = await fetch(u); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); return r; }, weigh = { }; let into = 'page';
 const bytes = async u => { const b = await (await need(u)).arrayBuffer(); weigh[into] = (weigh[into] || 0) + b.byteLength; return b; }, unzip = async b => new Response(new Blob([b]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
@@ -40,32 +41,33 @@ class Walk {
         this.keys.draw(kind === 'both' ? this.back.f : this.main.f, w, h, cam.vp, s, gain); if (kind === 'both') this.extra.draw(this.main.f, w, h, cam.view, cam.lens, gain[1], this.back.t);
     }
     /** Bloom, rain, haze, tone: the street's own last pass. */
-    finish(cam, tan, t, fade = 1, rain = 1) {
+    finish(cam, tan, t, fade = 1, rain = 1, over = 1) {
         const s = this.st, { gl } = this, keep = [s.main, s.chain]; s.main = this.main; s.chain = this.chain; s.bloom(); [s.main, s.chain] = keep; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, s.w, s.h);
-        s.use(s.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.none, tone: s.tone, map: [1, 1, 0, 0], near: 6, size: [s.w, s.h], t: t % 1000, wet: 0, rain: reduced ? 0 : .55 * rain, grain: .022, fade, cam: cam.loc, F: cam.F, R: cam.R, U: cam.U, tanv: tan, sway: [0, 0], rip: new Float32Array(40) }); gl.drawArrays(gl.TRIANGLES, 0, 3);
+        s.use(s.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.none, tone: s.tone, map: [1, 1, 0, 0], near: 6, size: [s.w, s.h], t: t % 1000, wet: 0, rain: reduced ? 0 : .55 * rain, grain: .022, fade, cam: cam.loc, F: cam.F, R: cam.R, U: cam.U, tanv: tan, sway: [0, 0], rip: new Float32Array(40) }); if (over < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, over); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
     }
     pixels() { const { gl } = this, { w, h, f } = this.main, a = new Float32Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, a); const o = new Uint16Array(w * h * 3); for (let i = 0; i < w * h; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = Math.min(65535, Math.log1p(Math.min(12, Math.max(0, a[i * 4 + j])) * 80) / 6.867974 * 65535 + .5); return o; }
 }
 (async () => {
-    const canvas = $('#c'), type = await avif() ? 'avif' : 'webp', tone = new Uint8Array(await (await need(toneUrl)).arrayBuffer()), st = new Street(canvas, land, [2016, 1134], n => image(files(`./${n}.${type}`)), tone, { reduced }), W = new Walk(st), gl = st.gl; into = 'push';
-    const names = Object.keys(land.hot).filter(k => files.keys().includes(`./${k}.${type}`)); await Promise.all(['depth', 'signs', 'name', 'city', ...names].map(n => st.add(n))); ['name', 'city', ...names].forEach(k => st.set(k, 1, true));
-    const path = new Path(await (await need(DATA + 'path.json')).json()), fail = {}; const part = async (k, f) => { into = k; try { await f(); } catch (e) { fail[k] = String(e.message || e); console.warn(k, e); } };
-    await part('baked', async () => { const m = await (await need(DATA + 'keys/keys.json')).json(); W.keys = new Keys(gl, QUAD, m); await Promise.all(m.keys.map(async (_, i) => { const u = `${DATA}keys/k${i}-`, [r, a, t] = await Promise.all([bytes(`${u}rest.${type}`), bytes(`${u}arcade.${type}`), bytes(`${u}tiles.bin.gz`)]), b = q => new Blob([q], { type: `image/${type}` }); await W.keys.load(i, { rest: b(r), arcade: b(a) }, await unzip(t)); })); await W.keys.near(0); });
-    const cloud = async n => new Splats(gl, QUAD, await (await need(`${DATA}${n}.json`)).json(), await unzip(await bytes(`${DATA}${n}.bin.gz`)));
+    const canvas = $('#c'), type = await avif() ? 'avif' : 'webp', tone = new Uint8Array(await (await need(toneUrl)).arrayBuffer()), st = new Street(canvas, land, land.tiers.find(t => FRAME.endsWith(t[0])), n => image(files(`./${FRAME}/${n}.${type}`)), tone, { reduced }), W = new Walk(st), gl = st.gl; into = 'push';
+    const names = Object.keys(land.hot).filter(k => files.keys().includes(`./${FRAME}/${k}.${type}`)); await Promise.all(['depth', 'signs', 'name', 'city', ...names].map(n => st.add(n))); ['name', 'city', ...names].forEach(k => st.set(k, 1, true));
+    const path = new Path(await (await need(DATA + (tall ? 'path_port.json' : 'path.json'))).json()), fail = {}; const part = async (k, f) => { into = k; try { await f(); } catch (e) { fail[k] = String(e.message || e); console.warn(k, e); } };
+    await part('baked', async () => { const m = await (await need(DATA + KEYS + 'keys.json')).json(); W.keys = new Keys(gl, QUAD, m); await Promise.all(m.keys.map(async (_, i) => { const u = `${DATA}${KEYS}k${i}-`, [r, a, t] = await Promise.all([bytes(`${u}rest.${type}`), bytes(`${u}arcade.${type}`), bytes(`${u}tiles.bin.gz`)]), b = q => new Blob([q], { type: `image/${type}` }); await W.keys.load(i, { rest: b(r), arcade: b(a) }, await unzip(t)); })); await W.keys.near(0); });
+    const cloud = async n => tall ? Promise.reject(new Error('sideways only')) : new Splats(gl, QUAD, await (await need(`${DATA}${n}.json`)).json(), await unzip(await bytes(`${DATA}${n}.bin.gz`)));
     await part('splats', async () => { W.splats = await cloud('splats'); }); await part('both', async () => { if (!W.keys?.k[0].loaded) throw new Error('needs the baked street'); W.extra = await cloud('extra'); });
     const can = { push: 1, splats: W.splats, baked: W.keys?.k[0]?.loaded, both: W.extra }; let kind = can[Q.get('v')] ? Q.get('v') : ['both', 'splats', 'baked', 'push'].find(k => can[k]), s = +(Q.get('t') || 0), walking = null, times = [], shown = 0;
     // the real shop waits at the end: the walk's last frame is this room's own view
-    let room = null, arrived = 0; await part('room', async () => { const v = ROOM.land, t = v.tiers[0], get = n => image(roomFiles(`./${n}.${type}`)); await document.fonts.load('16px "Oboro"').catch(() => {}); const shop = await arcade.open({ phone: matchMedia('(pointer: coarse)').matches, tall: false, reduced, sound() {}, say() {}, visit() {}, signal: new AbortController().signal }); room = new Room(st, v, t, shop, { reduced }); st.resize(innerWidth, innerHeight, devicePixelRatio, +(Q.get('cap') || 1920)); await room.load(get); room.fade = 1; });
+    let room = null, arrived = 0; await part('room', async () => { const v = tall ? ROOM.port : ROOM.land, t = v.tiers[0], get = n => image(roomFiles(`./${tall ? 'port' : 'land'}-${t[0]}/${n}.${type}`)); await document.fonts.load('16px "Oboro"').catch(() => {}); const shop = await arcade.open({ phone: matchMedia('(pointer: coarse)').matches, tall, reduced, sound() {}, say() {}, visit() {}, signal: new AbortController().signal }); room = new Room(st, v, t, shop, { reduced }); st.resize(innerWidth, innerHeight, devicePixelRatio, +(Q.get('cap') || 1920)); await room.load(get); room.fade = 1; });
     /** What part of the world the screen shows: [half width, half height, shift x, shift y]. */
     const win = (tan, m) => [tan[0] * m[0], tan[1] * m[1], .5 - (.5 - m[2]) / m[0], .5 - (.5 - m[3]) / m[1]], smooth = x => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
-    const eye = k => { const e = path.at(k), T = Math.tan(31 * Math.PI / 180), a = st.w / st.h, tx = Math.min(T, T * a / 1.6), end = room ? win(room.view.tan, room.map) : [tx, tx / a, 0, 0], q = mix(mix(win(st.view.tan, st.map), [tx, tx / a, 0, 0], smooth(k * 5)), end, smooth((k - .8) / .2)); return { e, tan: q.slice(0, 2), map: [1, 1, q[2], q[3]] }; };
+    const eye = k => { const e = path.at(k), T = Math.tan(31 * Math.PI / 180), a = st.w / st.h, tx = tall ? .727 * a : Math.min(T, T * a / 1.6), end = room ? win(room.view.tan, room.map) : [tx, tx / a, 0, 0], q = mix(mix(win(st.view.tan, st.map), [tx, tx / a, 0, 0], smooth(k * 5)), end, smooth((k - .8) / .2)); return { e, tan: q.slice(0, 2), map: [1, 1, q[2], q[3]] }; };
     const enter = (t, dt) => {      // laid over the last frame of the walk
         if (!room) return; const to = st.to, f = Math.min(1, arrived / .5); st.to = x => { to.call(st, x); if (!x && f < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, f); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } }; try { room.frame(t, dt); } finally { st.to = to; gl.disable(gl.BLEND); }
     };
     const draw = (t, dt) => {
         const w0 = st.w, h0 = st.h; st.resize(innerWidth, innerHeight, devicePixelRatio, +(Q.get('cap') || 1920)); if (room && (st.w !== w0 || st.h !== h0)) room.resize(); const h = land.hot.arcade; arrived = s >= 1 ? arrived + dt : 0; if (arrived > .6 && room) return enter(t, dt);
         if (kind === 'push') { st.zoom = s > 0 ? { at: [(h[0] + h[2]) / 2, h[3] + .06], k: 1 + 1.5 * s } : null; st.fade = Math.min(1, (1 - s) * 2.2); st.frame(t, dt); if (arrived) enter(t, dt); return; }
-        const { e, tan, map } = eye(s), k = Math.min(1, +(Q.get('scale') || 1)), w = Math.round(st.w * k), hh = Math.round(st.h * k), c = lens(e, tan, map, w, hh); W.size(w, hh); W.light(kind, c, s, w, hh); W.finish(c, tan, t, 1, 1 - smooth((s - .78) / .06)); if (arrived) enter(t, dt);
+        const over = smooth(s / .012); if (over < 1) { st.zoom = null; st.fade = 1; st.frame(t, dt); if (!over) return; }      // the first steps leave the live street
+        const { e, tan, map } = eye(s), k = Math.min(1, +(Q.get('scale') || 1)), w = Math.round(st.w * k), hh = Math.round(st.h * k), c = lens(e, tan, map, w, hh); W.size(w, hh); W.light(kind, c, s, w, hh); W.finish(c, tan, t, 1, 1 - smooth((s - .78) / .06), over); if (arrived) enter(t, dt);
     };
     const touch = (e, what) => { if (s < 1 || !room) return; const q = room.at(e.clientX / innerWidth, e.clientY / innerHeight); if (q) room.shop.pointer?.(q[0], what, q[1], q[2]); }; canvas.addEventListener('pointerdown', e => touch(e, 'down')); canvas.addEventListener('pointerup', e => touch(e, 'up'));
     const pick = $('#pick'); for (const k in NAMES) { const b = document.createElement('button'); b.textContent = NAMES[k]; b.disabled = !can[k]; b.onclick = () => { kind = k; mark(); }; b.dataset.k = k; pick.append(b); }

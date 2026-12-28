@@ -1,14 +1,14 @@
 """The street with the real game cafe behind the arcade's door, for the walk that goes all the way in.
-pwsh scene/run.ps1 scene/cafe.py STREET.blend OUT.blend     (needs .work/room_arcade_land.blend from room.py)
+pwsh scene/run.ps1 scene/cafe.py STREET.blend OUT.blend [land|port]     (needs .work/room_arcade_VIEW.blend from room.py)
 The room keeps its own coordinates; every part of it gets the matrix M, so the walk can end on exactly the room's own camera."""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from kit import *; import random
-def main(street, out):
+def main(street, out, view='land'):
     bpy.ops.wm.open_mainfile(filepath=os.path.abspath(street)); sc = bpy.context.scene; M = Matrix.Translation((-16.4 - 5.5, -38.1, .15)) @ Matrix.Rotation(math.pi / 2, 4, 'Z')
     for o in list(bpy.data.objects):
         if o.name.startswith(('Arcade_', 'In_arcade', 'Live_arcade', 'p_in0', 'p_in2')) and o.name.split('.')[0] != 'p_in0' or o.name in ('p_in0', 'p_in2'): bpy.data.objects.remove(o)
     C.MT.clear(); C.MT.update({m.name: m for m in bpy.data.materials}); old = set(bpy.data.materials)
-    with bpy.data.libraries.load(f'{ROOT}/.work/room_arcade_land.blend') as (a, b): b.objects = [n for n in a.objects]
+    with bpy.data.libraries.load(f'{ROOT}/.work/room_arcade_{view}.blend') as (a, b): b.objects = [n for n in a.objects]
     k = Kit('arcade'); room = [o for o in b.objects if o and o.type in ('MESH', 'LIGHT')]; [k.col.objects.link(o) for o in room]
     new = [m for m in bpy.data.materials if m not in old]; import re; C.MT.update({re.sub(r'\.\d{3}$', '', m.name): m for m in new}); inv = dict(type='TEXTURE', loc=M.translation, rot=(0, 0, math.pi / 2))
     for m in new:      # grain and carpet are drawn in room coordinates
@@ -21,17 +21,18 @@ def main(street, out):
         if o.name.startswith('shell'):
             B = bmesh.new(); B.from_mesh(me); bmesh.ops.delete(B, geom=[f for f in B.faces if all(v.co.y < -2.95 for v in f.verts)], context='FACES')
             for v in B.verts: v.co.x = max(-3.87, min(3.87, v.co.x)); v.co.y = -5.2 if v.co.y < -2.95 else v.co.y
-            if 'ceil' not in [m.name for m in me.materials]:      # a matt ceiling: a shiny one reflects differently from every step of the walk
-                me.materials.append(C.MT.get('ceil') or plastic('ceil', (.030, .016, .011), .95) or C.MT['ceil']); q = len(me.materials) - 1
+            if 'cafe_ceil' not in [m.name for m in me.materials]:      # a matt ceiling: a shiny one reflects differently from every step of the walk
+                me.materials.append(C.MT.get('cafe_ceil') or plastic('cafe_ceil', (.030, .016, .011), .95) or C.MT['cafe_ceil']); q = len(me.materials) - 1
                 for f in B.faces:
                     if all(v.co.z > 2.7 for v in f.verts) and abs(f.normal.z) > .9: f.material_index = q
             bmesh.ops.dissolve_degenerate(B, edges=B.edges, dist=1e-4); B.to_mesh(me); B.free()
         if any(v.co.y > 7 for v in me.vertices):      # the view out of the back window: closer, and exactly as large from where the walk ends
-            c = Vector((0, -1.15, 1.37))
+            c = Vector((0, -1.15, 1.37) if view == 'land' else (0, -1.42, 1.66))
             for v in me.vertices:
-                if v.co.y > 7: v.co = c + (v.co - c) * (4.75 / 9.15)
+                if v.co.y > 7: v.co = c + (v.co - c) * ((3.6 - c.y) / (8 - c.y))
     for i in range(8):      # a saved scene only keeps the pictures it used
         if f'game{i}' not in C.MT: picture(f'game{i}', f'{ROOT}/scene/art/game{i}.png', emit=.42)
+    if 'oxide' not in C.MT: paint('oxide', (.30, .045, .025), .42, grain=.08)
     for n in ('screen', 'keys'): picture(f'on_{n}', f'{ROOT}/.work/out/surf_arcade_desk_{n}.png', emit=1.7)
     for o in room:
         if 'Live_' in o.name:
