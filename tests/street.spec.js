@@ -13,7 +13,7 @@ const test = base.extend({      // every test also fails on console errors, page
 });
 const live = async (page, path = '/') => { await page.goto(path); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); };
 const inside = page => page.waitForFunction(() => window.room, null, { timeout: 60_000 });
-const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop', 'station'];
+const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop', 'station', 'jobs'];
 
 /** What is cut off, covered, overlapping or too small, in words. */
 const faults = page => page.evaluate(SIX => {
@@ -95,5 +95,9 @@ test('the workshop reads a digit from a key, and one drawn with the pointer', as
 test('the station: arrow keys turn the gate, Enter sends a train and its laps are read out', async ({ page }) => {
     await live(page, '/#station'); await inside(page); await page.waitForTimeout(1000); await page.keyboard.press('ArrowRight'); await expect(page.locator('#said')).toHaveText(/Gate opens at 0\.70/, { timeout: 15_000 });
     await page.keyboard.press('Enter'); await expect(page.locator('#said')).toHaveText(/Off after \d lap/, { timeout: 45_000 });
+});
+test('the job office: listings go up, the machine fills in a form and stops at Submit, and nothing is sent', async ({ page }) => {
+    await live(page, '/#jobs'); await inside(page); const said = page.locator('#said'); await expect(said).toHaveText(/made-up applicant.*waits for a person/, { timeout: 60_000 });
+    await page.keyboard.press('s'); await expect(said).toHaveText(/Nothing was sent/); await page.keyboard.press('ArrowRight'); await expect(said).toHaveText(/.+: .+/);
 });
 test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect(page.locator('#caption')).toHaveClass(/on/); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });

@@ -6,12 +6,13 @@ import { Room } from './street/room.js';
 import arcade from './art/rooms/arcade.json';
 import workshop from './art/rooms/workshop.json';
 import station from './art/rooms/station.json';
+import jobs from './art/rooms/jobs.json';
 import land from './art/street/land.json';
 import mid from './art/street/mid.json';
 import port from './art/street/port.json';
 import toneUrl from './art/tone.bin';
 
-const ROOMS = { arcade, workshop, station };
+const ROOMS = { arcade, workshop, station, jobs };
 const files = require.context('./art/street', true, /\.(avif|webp)$/), roomFiles = require.context('./art/rooms', true, /\.(avif|webp)$/), $ = q => document.querySelector(q), ALL = { ...SHOPS, ...LINKS }, SIX = Object.keys(SHOPS), SMALL = Object.keys(LINKS);
 addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; document.body.classList.remove('keys'); if (!e.target.closest?.('#signs a')) { armed = null; $('#caption').classList.remove('on'); } }, true);
 const still = $('#still img'), canvas = $('#live'), signs = $('#signs'), caption = $('#caption'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, net = navigator.connection || {};
@@ -62,7 +63,7 @@ async function enter(k) {
     const h = meta.hot[k], at = [(h[0] + h[2]) / 2, view === 'port' ? (h[1] + h[3]) / 2 : h[3] + .06], t0 = s.t, stop = new AbortController(); walk = t => { const x = Math.min(1, (t - t0) / 1.3), e = x * x * (3 - 2 * x); s.zoom = { at, k: 1 + (reduced ? 0 : 1.5 * e) }; s.fade = Math.min(1, (1 - x) * 2.2); };
     try {
         const [{ m, t, get, v, mod }] = await Promise.all([roomArt(k), ...['Oboro', 'Oboro JP', 'Oboro Mono'].map(f => document.fonts.load(`16px "${f}"`, 'A朧').catch(() => {}))]); if (id !== going) return;
-        const phone = matchMedia('(pointer: coarse)').matches, shop = await mod.open({ phone, reduced, sound() {}, say(x) { said.textContent = x; }, visit(u) { open(u, '_blank', 'noopener'); }, signal: stop.signal });
+        const phone = matchMedia('(pointer: coarse)').matches, shop = await mod.open({ phone, tall: v === 'port', reduced, sound() {}, say(x) { said.textContent = x; }, visit(u) { open(u, '_blank', 'noopener'); }, signal: stop.signal });
         const r = new Room(s, m, t, shop, { reduced, bar: bar.offsetHeight, items: () => [...bar.querySelectorAll('a, button')].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return { left: r.left / innerWidth, right: r.right / innerWidth, top: r.top / innerHeight, bottom: r.bottom / innerHeight }; }) }); Object.assign(r, { stop, k, v }); await r.load(n => picture(get(n))); const left = 1.3 - (s.t - t0); if (left > 0) await new Promise(q => setTimeout(q, left * 1000));
         if (id !== going || street !== s) { stop.abort(); r.free(); return; } room = window.room = r; walk = null; if (shop.controls) hands.append(shop.controls); under.replaceChildren(...Object.values(shop.canvas)); out.focus({ preventScroll: true }); mark('room');
     } catch (e) { stop.abort(); if (id !== going) return; console.warn('This shop could not open.', e); history.replaceState(null, '', location.pathname + location.search); leave(); location.href = `projects.html#${k}`; }

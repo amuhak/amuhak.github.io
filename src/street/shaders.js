@@ -82,6 +82,7 @@ void main() {
     if (rain > 0.) { vec2 q = vec2(p0.x * tanv.x / tanv.y, p0.y); vec3 L = W * .55 + b * .35 + .0015; c += L * (streaks(q, 1.6, 3.) * .5 + streaks(q, 3.2, 5.) * .8 + streaks(q, 6., 9.) + (streaks(q, 11., 11.) + streaks(q, 11., 23.)) * .8); }
     vec2 e = v - .5; c *= 1. - dot(e, e) * .8;
     vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb;
+    if (map.y + map.w > 1.) x *= smoothstep(1., .93, p0.y);
     float n = h1(gl_FragCoord.xy + fract(t * 7.13) * 911.) + h1(gl_FragCoord.xy + fract(t * 5.31) * 577. + 31.) - 1.;
     o = vec4((x + n * (.0035 + grain * sqrt(x) * (1. - x * .5))) * fade, 1.);
 }`;

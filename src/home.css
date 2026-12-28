@@ -45,9 +45,10 @@ body:not(.keys) :is(#bar, #signs) :focus-visible { outline: none; text-decoratio
 .offline #lost { visibility: visible; }
 
 /* the word as a form, for keyboards and screen readers: seen only while a keyboard is in it */
-.arcade-controls, .station-panel { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.keys :is(.arcade-controls, .station-panel):focus-within { position: fixed; bottom: 8px; width: auto; height: auto; max-width: calc(100vw - 32px); clip-path: none; white-space: normal; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 14px; background: #050404e6; color: #ffe4bf; }
-.arcade-controls input, .arcade-controls button { font: inherit; color: inherit; background: none; border: 1px solid #ffe4bf80; padding: 4px 8px; }
+.arcade-controls, .station-panel, .jobs-controls { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.keys :is(.arcade-controls, .station-panel, .jobs-controls):focus-within { position: fixed; bottom: 8px; width: auto; height: auto; max-width: calc(100vw - 32px); clip-path: none; white-space: normal; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 14px; background: #050404e6; color: #ffe4bf; }
+.arcade-controls input, .arcade-controls button, .jobs-controls button { font: inherit; color: inherit; background: none; border: 1px solid #ffe4bf80; padding: 4px 8px; }
+.jobs-list { display: flex; flex-wrap: wrap; gap: 6px; max-height: 24vh; overflow: auto; }
 .arcade-controls input { width: 7em; text-transform: uppercase; }
 .arcade-controls a { color: inherit; }
-.arcade-controls :focus { outline: 2px solid #ffd9a0; outline-offset: 2px; }
+.arcade-controls :focus, .jobs-controls :focus { outline: 2px solid #ffd9a0; outline-offset: 2px; }

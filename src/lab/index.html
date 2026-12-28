@@ -16,7 +16,7 @@
     const q = new URLSearchParams(location.search), id = q.get('shop'), log = m => { document.getElementById('log').textContent = m; };
     const mod = await import(`../shops/${id}/index.js`), stop = new AbortController();
     await Promise.all(['Oboro', 'Oboro JP', 'Oboro Mono'].map(f => document.fonts.load(`16px "${f}"`, 'A朧')));
-    const shop = window.shop = await mod.open({ phone: q.has('phone'), reduced: q.has('reduced') || matchMedia('(prefers-reduced-motion: reduce)').matches, sound: n => log('sound: ' + n), say: s => log('say: ' + s), visit: u => log('visit: ' + u), signal: stop.signal });
+    const shop = window.shop = await mod.open({ phone: q.has('phone'), tall: q.has('phone'), reduced: q.has('reduced') || matchMedia('(prefers-reduced-motion: reduce)').matches, sound: n => log('sound: ' + n), say: s => log('say: ' + s), visit: u => log('visit: ' + u), signal: stop.signal });
     for (const [name, c] of Object.entries(shop.canvas)) {
         document.getElementById('surfaces').append(c); let down = false;
         const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };

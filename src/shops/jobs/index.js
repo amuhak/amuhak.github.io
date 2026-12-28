@@ -1,21 +1,21 @@
 // Help wanted: a cork board of real internship listings, and the clerk's form-filling machine. For jobs.amuhak.com and Apply Agent.
 import { listings, choose } from './feed.js';
-import { corkboard, SLOTS, W, H } from './board.js';
+import { corkboard, WIDE, TALL } from './board.js';
 import { desk } from './machine.js';
 
-export const surfaces = { board: { w: W, h: H }, machine: { w: 1024, h: 768 } };
+export const surfaces = { board: { w: WIDE.W, h: WIDE.H }, machine: { w: 1024, h: 768 } };
 export const sounds = ['pin', 'paper', 'keys', 'stamp'];
 const SITE = 'https://jobs.amuhak.com/';
 
 export async function open(ctx) {
-    const { reduced, sound, say, visit, signal } = ctx, board = corkboard(Math.random), machine = desk({ reduced, sound, say, rand: Math.random }); let closed = false, queue = [], turn = 0, hot = null, held = null, focus = -1, settle = 0;
-    const cork = new Worker(new URL('./cork.js', import.meta.url)); cork.onmessage = e => { cork.terminate(); closed ? e.data.close() : board.cork(e.data); }; cork.postMessage({ w: W, h: H, slots: SLOTS.map(s => s.slice(0, 5)) });
+    const { reduced, sound, say, visit, signal } = ctx, plan = ctx.tall ? TALL : WIDE, board = corkboard(Math.random, plan), machine = desk({ reduced, sound, say, rand: Math.random }); let closed = false, queue = [], turn = 0, hot = null, held = null, focus = -1, settle = 0;
+    const cork = new Worker(new URL('./cork.js', import.meta.url)); cork.onmessage = e => { cork.terminate(); closed ? e.data.close() : board.cork(e.data); }; cork.postMessage({ w: plan.W, h: plan.H, slots: plan.slots.map(s => s.slice(0, 5)) });
     const controls = document.createElement('div'); controls.className = 'jobs-controls'; const list = document.createElement('div'); list.className = 'jobs-list'; const go = button('Submit', () => machine.submit()); controls.append(go, list); go.hidden = true;
     function button(label, f) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = f; return b; }
 
     listings(signal).then(async f => {
         await Promise.all(['400 20px "Oboro"', '700 20px "Oboro"', '20px "Oboro JP"', '20px "Oboro Mono"'].map(x => document.fonts.load(x, 'A求'))); if (closed) return;
-        queue = choose(f.rows, SLOTS.length).map((r, i) => [r, i]); board.head(f); list.append(button('jobs.amuhak.com', () => visit(SITE)));
+        queue = choose(f.rows, plan.slots.length).map((r, i) => [r, i]); board.head(f); list.append(button('jobs.amuhak.com', () => visit(SITE)));
         const when = new Date(f.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); say(`${queue.length} internship listings on the board, ${f.live ? 'updated' : 'saved'} ${when}.`);
     }).catch(() => {});
     const next = () => { const s = board.slips; if (s.length) machine.take(s[(5 + 3 * turn++) % s.length]); };
