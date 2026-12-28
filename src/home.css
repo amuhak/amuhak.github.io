@@ -21,7 +21,12 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #caption b { font-weight: 600; margin-right: .6em; }
 #said, #under { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 #hands { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
-#out { display: none; }
+#out, #skip, #xray { display: none; }
+.strolling :is(#skip, #xray) { display: block; }
+#bar #xray { touch-action: none; }
+.strolling #full { display: none; }
+#bar #xray[aria-pressed=true] { opacity: 1; color: #7fe3ee; }
+@media (pointer: coarse) { #xray span { display: none; } }
 #bar #full { padding: 12px 10px; margin-right: -10px; }
 .inside #full { position: absolute; right: 26px; bottom: calc(18px + env(safe-area-inset-bottom)); }
 #full svg { display: block; }
@@ -38,7 +43,7 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #bar a:hover, #bar button:hover, #bar :focus-visible { opacity: 1; text-decoration: underline; text-underline-offset: 6px; }
 body:not(.keys) :is(#bar, #signs) :focus-visible { outline: none; text-decoration: none; }
 @media (max-height: 480px) { #bar { padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); } .inside #full { bottom: calc(6px + env(safe-area-inset-bottom)); } }
-@media (max-width: 480px) { #bar { gap: 0; justify-content: space-between; padding-left: 20px; padding-right: 20px; } #bar a, #bar button { padding: 12px 2px; } }
+@media (max-width: 480px) { .strolling #bar { justify-content: space-between !important; } #bar { gap: 0; justify-content: space-between; padding-left: 20px; padding-right: 20px; } #bar a, #bar button { padding: 12px 2px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
 #lost { visibility: hidden; position: fixed; z-index: 6; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 8px 14px; background: #050404d9; color: #ffe4bf; text-align: center; }
