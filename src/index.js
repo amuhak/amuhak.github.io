@@ -75,4 +75,7 @@ async function start() {
     for (const k of SIX) { await s.add(k); s.level[k] = 0; reduced ? s.set(k, base(k)) : s.strike(k, base(k), s.t); mark(k); }
     mark('all'); go();
 }
-addEventListener('resize', place); start().catch(e => { console.warn('Live street unavailable, showing the picture.', e); canvas.classList.remove('on'); });
+addEventListener('resize', place); start().catch(e => {      // no WebGL: the finished picture with every sign on
+    console.warn('Live street unavailable, showing the picture.', e); canvas.classList.remove('on'); if (!type || !meta) return;
+    const lit = new Image(); lit.onload = () => { still.parentNode.querySelectorAll('source').forEach(s => s.remove()); still.src = lit.src; }; lit.src = files(`./${view}-${fit(meta)[0]}/lit.${type}`);
+});
