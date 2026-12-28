@@ -5,7 +5,7 @@ WHITE = (.90, 1, .95)
 def own():
     M = C.MT; picture('timetable', f'{ROOT}/scene/art/timetable.png', .7, k=.9); picture('outside', f'{ROOT}/.work/outside.png', emit=.13); M['chalk'] = pbr('chalk', (.96, .95, .93), .72, .25); plastic('chalkw', (.78, .78, .75), .9); plastic('chalky', (.72, .55, .12), .9); plastic('chalkp', (.68, .28, .30), .9)
     timber('deskw', (.40, .255, .125), (.27, .155, .068), .30, coat=.5); timber('plyw', (.36, .22, .105), (.25, .14, .06), .38, coat=.35); timber('stage', (.25, .145, .070), (.15, .080, .036), .34, coat=.4); paint('tubeg', (.21, .23, .23), .32, grain=.05, dirt=.2); paint('cabinet', (.29, .315, .30), .40, grain=.08, dirt=.16); metal('sash', (.52, .53, .54), .38, 'z')
-    plastic('ceil', (.50, .51, .48), .9); plastic('terra', (.33, .115, .050), .75, dirt=.6); plastic('soil', (.035, .024, .016), .95, grain=.8); plastic('dry', (.24, .155, .050), .75); plastic('leaf', (.085, .15, .035), .55); plastic('felt', (.05, .06, .14), .95, grain=.6); plastic('clockw', (.62, .62, .58), .4); glow('tube', WHITE, 9); M['tubel'] = emit('tubel', WHITE, 9)
+    plastic('ceil', (.50, .51, .48), .9); plastic('terra', (.33, .115, .050), .75, dirt=.6); plastic('soil', (.035, .024, .016), .95, grain=.8); plastic('dry', (.24, .155, .050), .75); plastic('leaf', (.085, .15, .035), .55); plastic('felt', (.05, .06, .14), .95, grain=.6); plastic('clockw', (.62, .62, .58), .4); glow('tube', WHITE, 9); m, g = C.material('tubel'); g.out(g.n('BsdfPrincipled', {'Base Color': (.62, .64, .62), 'Roughness': .3, 'Emission Color': (*WHITE, 1), 'Emission Strength': 9}).outputs[0]); M['tubel'] = m      # pale glass when it is out
     # wall: gloss green below, off-white above, a dark line between
     m, g = C.material('wallp'); p = g.pos(); z = g.xyz(p)[2]; n = g.noise(p, 1.6, 6, .65); f = g.noise(p, 90, 4, .6); lo = g.m('LESS_THAN', z, .86); ln = g.m('MULTIPLY', g.m('GREATER_THAN', z, .86), g.m('LESS_THAN', z, .885)); c = g.mix(lo, (.50, .50, .445), (.165, .245, .205)); c = g.mix(ln, c, (.06, .10, .085)); sc = g.m('MULTIPLY', lo, g.rng(g.noise(g.vm('MULTIPLY', p, (5, 5, 40)), 1.0, 4, .7), .60, .72, 0, .5)); c = g.mix(sc, c, (.10, .12, .11))
     g.out(g.n('BsdfPrincipled', {'Base Color': g.vm('SCALE', c, scale=g.rng(n, .3, .7, 1.05, .82)), 'Roughness': g.mix(lo, (.65,) * 3, (.30,) * 3), 'Normal': bump(g, f, .22, .0012)}).outputs[0]); M['wallp'] = m
@@ -51,12 +51,12 @@ def plant(k, M):
             A = [c, c + d * s * .5 + w + up, c + d * s * 1.15, c + d * s * .5 - w + up, c + d * s * .55]; [b.face(b.verts([A[x] for x in f]), m) for f in ((0, 1, 4), (1, 2, 4), (4, 2, 3), (0, 4, 3))]
     for i in range(4): a, s = r.uniform(0, 6), r.uniform(.09, .16); c = M @ Vector((math.cos(a) * s * .6, math.sin(a) * s, .002)); d = Vector((math.cos(a * 3), math.sin(a * 3), 0)) * .017; w = Vector((-d.y, d.x, 0)) * .35; h = Vector((0, 0, .006)); b.face(b.verts([c - d, c + w + h, c + d + h * .5, c - w + h]), 'dry')
     k.done('plant', smooth=50)
-def fixture(k, x, y, z, L=1.24, live=False, tilt=0):
+def fixture(k, x, y, z, L=1.24, live=False, tilt=0, D=4.6):
     """A bare twin-tube batten under the ceiling, running along x. live: the front tube is the one that flickers."""
     F = T(x, y, z, 0, tilt); b = k.b; b.M = F; b.bx(-L / 2 - .03, L / 2 + .03, -.055, .055, -.005, .035, 'cabinet'); b.loft([[(s * (L / 2 + .03), q, h) for q, h in ((-.055, -.005), (-.020, -.030), (.020, -.030), (.055, -.005))] for s in (-1, 1)], 'whitep', False); [b.bx(s * (L / 2 + .012) - .014, s * (L / 2 + .012) + .014, q - .012, q + .012, -.066, -.015, 'whitep') for s in (-1, 1) for q in (-.048, .048)]; k.done('batten', .002)
-    b = k.b; b.M = F; [b.tube((-L / 2, q, -.050), (L / 2, q, -.050), .0135, 16, 'tube') for q in (() if live else (-.048, .048))]; k.done('tubes', smooth=60) if not live else None
+    b = k.b; b.M = F; [b.tube((-L / 2, q, -.050), (L / 2, q, -.050), .0135, 16, 'tube') for q in ((.048,) if live else (-.048, .048))]; k.done('tubes', smooth=60)
     if live:
-        b = k.b; b.M = F; [b.tube((-L / 2, q, -.050), (L / 2, q, -.050), .0135, 16, 'tubel') for q in (-.048, .048)]; k.done('Live_tube', smooth=60, group='live'); SURF[f'{k.room}.tube'] = [list(F @ Vector(p)) for p in ((-L / 2, -.063, -.036), (L / 2, -.063, -.036), (L / 2, -.063, -.064), (-L / 2, -.063, -.064))]
+        b = k.b; b.M = F; b.tube((-L / 2, -.048, -.050), (L / 2, -.048, -.050), .0135, 16, 'tubel'); k.done('Live_tube', smooth=60, group='live'); t = (z - .05 - 1.45) / (D + y - .048); c, h = -.050 - .015 * t, .0142 * math.hypot(1, t); SURF[f'{k.room}.tube'] = [list(F @ Vector(p)) for p in ((-L / 2, -.063, c + h), (L / 2, -.063, c + h), (L / 2, -.063, c - h), (-L / 2, -.063, c - h))]
 def lectern(k, M):
     b = k.b; b.M = M; b.bx(-.42, .42, -.25, .25, .06, .90, 'cabinet'); b.bx(-.40, .40, -.23, .23, 0, .06, 'black'); k.done('lectern', .006, seg=3); b = k.b; b.M = M; b.bx(-.46, .46, -.29, .29, .90, .93, 'deskw'); k.done('lectern_top', .006, seg=3); b = k.b; b.M = M; [b.bx(x0, x1, -.254, -.249, .10, .86, 'tubeg') for x0, x1 in ((-.40, -.005), (.005, .40))]; [b.bx(x - .008, x + .008, -.264, -.254, .46, .56, 'alu') for x in (-.035, .035)]; b.M = M @ T(-.18, -.05, .93, 8); b.bx(-.11, .11, -.15, .15, 0, .014, 'navy'); b.bx(-.105, .108, -.146, .146, .003, .011, 'paperw'); b.bx(-.05, .05, .03, .09, .0141, .0146, 'paperw'); k.done('register', .001)
 def clock(k, F, h=9, m=47):
@@ -108,8 +108,8 @@ def build(k, view):
     if tall: L = [(-.70, -.55, 1), (.70, -.55, 0), (-.70, -1.9, 0), (.70, -1.9, 0)]
     else: L = [(-.30, -.48, 1), (1.42, -.48, 0), (3.1, -.48, 0)] + [(x, y, 0) for y in (-1.75, -3.05, -4.35, -5.6) for x in (-.30, 1.42, 3.1)]
     for x, y, l in L:
-        fixture(k, x, y, CZ - .036, live=bool(l)); None if l else k.lamp((x, y - .02, CZ - .12), (x, y - .02, 0), 9.5, WHITE, 1.2, .10, glossy=False)
-        if l: k.lamp((x, y - .06, CZ - .12), (x, y - .10, 0), 26, WHITE, 1.2, .10, glossy=False, group='live')
+        fixture(k, x, y, CZ - .036, live=bool(l), D=D); k.lamp((x, y - .02, CZ - .12), (x, y - .02, 0), 11 if l else 9.5, WHITE, 1.2, .10, glossy=False)
+        if l: k.lamp((x, y - .06, CZ - .12), (x, y - .10, 0), 15, WHITE, 1.2, .10, glossy=False, group='live')
     k.lamp(((x0 + x1) / 2, -1.2, CZ - .10), ((x0 + x1) / 2, 0, (z0 + z1) / 2 - (.7 if tall else .3)), 18 if tall else 11, WHITE, x1 - x0, .15, glossy=False)
     # the window side
     if not tall:

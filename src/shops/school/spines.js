@@ -1,11 +1,11 @@
 // A shelf of notebooks, spines out. Titles are inked by the same hand as the board.
 import { line } from './hand.js';
-const W = 1024, H = 256, repo = 'https://github.com/amuhak/LockIn', part = p => `${repo}/tree/main/internal/${p}`;
-// width, height, cover, binding tape, title, small line, link
+const W = 1024, H = 256;
+// width, height, cover, binding tape, title, small line, link. Books without a link are only books.
 const BOOKS = [
-    [30, 214, '#5d5a52', '#44423c'], [104, 243, '#2b3c58', '#7f6a3a', 'MATH 1554', 'notes', 'https://math1554.amuhak.com/'], [86, 241, '#31435f', '#7f6a3a', 'MATH 1554', 'source', 'https://github.com/amuhak/MATH1554'], [22, 206, '#a3977c', '#7c725a'],
-    [100, 236, '#2a2926', '#a54a24', 'LockIn', 'in progress', repo], [74, 225, '#33312d', '#8f4526', 'questions', '', part('question')], [70, 225, '#2d2c29', '#964622', 'mastery', '', part('mastery')], [76, 225, '#38352f', '#8a4124', 'rooms', '', part('room')], [26, 232, '#6b4a3a', '#4f3529'],
-    [74, 225, '#2b2a27', '#9b4823', 'library', '', part('library')], [70, 225, '#35322d', '#874023', 'agents', '', part('agent')], [76, 225, '#2f2d2a', '#934525', 'exports', '', part('export')], [36, 204, '#978d75', '#6f664f'], [28, 228, '#4c3034', '#352023'], [46, 216, '#6f6c5b', '#504e42'],
+    [30, 214, '#5d5a52', '#44423c'], [118, 243, '#2b3c58', '#7f6a3a', 'MATH 1554', 'notes', 'https://math1554.amuhak.com/'], [100, 241, '#31435f', '#7f6a3a', 'MATH 1554', 'source', 'https://github.com/amuhak/MATH1554'], [22, 206, '#a3977c', '#7c725a'], [36, 226, '#6b4a3a', '#4f3529'],
+    [118, 238, '#2a2926', '#a54a24', 'LockIn', 'in progress', 'https://lockin.amuhak.com/'], [100, 236, '#33312d', '#8f4526', 'LockIn', 'source', 'https://github.com/amuhak/LockIn'], [26, 218, '#978d75', '#6f664f'], [58, 230, '#3b4a3c', '#6d6a48'], [44, 209, '#4c3034', '#7a5b3c'],
+    [50, 222, '#2f3b4a', '#1f2832'], [30, 198, '#8a7c5e', '#5f5540'], [62, 233, '#5a3a2a', '#3c2519'], [34, 212, '#46505a', '#8a8468'], [28, 228, '#6d6253', '#4c4438'], [46, 216, '#6f6c5b', '#504e42'],
 ];
 export function shelf(rand) {
     const make = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), canvas = make(W, H), g = canvas.getContext('2d', { alpha: false }); let x = 0, dirty = true, hot = null, down = null;
@@ -27,7 +27,7 @@ export function shelf(rand) {
     }
     const wood = make(W, H); { const k = wood.getContext('2d'); k.fillStyle = '#17110d'; k.fillRect(0, 0, W, H); for (let i = 0; i < 260; i++) { k.fillStyle = `rgba(${rand() < .5 ? '70,48,32' : '0,0,0'},${rand() * .22})`; k.fillRect(rand() * W - 200, rand() * H, 200 + rand() * 500, 1 + rand() * 2); } }
     return {
-        canvas, at: (u, v) => { const X = u * W, Y = v * H; return books.find(b => X >= b.x && X < b.x + b.w && Y > H - b.h - 6) || null; }, hover(b) { hot = b; }, press(b) { down = b; },
+        canvas, links: BOOKS.filter(b => b[6]).map(b => ({ url: b[6], name: `${b[4]}, ${b[5]}` })), at: (u, v) => { const X = u * W, Y = v * H; return books.find(b => X >= b.x && X < b.x + b.w && Y > H - b.h - 6) || null; }, hover(b) { hot = b; }, press(b) { down = b; },
         tick(dt, still) {
             for (const b of books) { const to = !b.url ? 0 : b === down ? 9 : b === hot ? 4 : 0, d = to - b.up; if (d) { b.up = still || Math.abs(d) < .1 ? to : b.up + d * Math.min(1, dt * 14); dirty = true; } }
             if (!dirty) return false; dirty = false; g.drawImage(wood, 0, 0); for (const b of books) { g.fillStyle = 'rgba(0,0,0,.45)'; g.fillRect(b.x - 2, H - b.h - b.up + 4, b.w + 4, H); g.drawImage(b.art, b.x, H - b.h - b.up); } return true;

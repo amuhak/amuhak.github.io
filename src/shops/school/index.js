@@ -5,13 +5,13 @@ import bank from './questions.js';
 import { shelf } from './spines.js';
 import { ballast } from './tube.js';
 
-export const surfaces = { blackboard: { w: 1536, h: 768 }, spines: { w: 1024, h: 256 }, tube: { w: 32, h: 8 } };
+export const surfaces = { blackboard: { w: 1536, h: 768 }, spines: { w: 1024, h: 256 }, tube: { w: 64, h: 8 } };
 export const sounds = ['chalk', 'wipe', 'tap', 'book'];
 
 // The wide board has the answers in a column at the right. A phone's is tall: question, working, answers two by two, and the class corner along the foot.
 const WIDE = { W: 1536, H: 768, EDGE: 1322, FOOT: 792, BAR: 1282, WORK: 728, NEXT: 1116, TALLY: [1366, 398], LOCK: [1345, 530, 1536, 710], FLOWER: [838, 676] };
 const TALL = { W: 1024, H: 1152, EDGE: 1050, FOOT: 990, BAR: 980, WORK: 640, NEXT: 806, TALLY: [420, 1040], LOCK: [30, 1010, 390, 1152], FLOWER: [900, 560] };
-const LEFT = 54, SPEED = 3000, LOCKIN = 'https://github.com/amuhak/LockIn', RETURN = [4, 12, 30];   // LockIn's own review intervals, in questions
+const LEFT = 54, SPEED = 3000, LOCKIN = 'https://lockin.amuhak.com/', RETURN = [4, 12, 30];   // LockIn's own review intervals, in questions
 const KAN = '〇一二三四五六七八九十', kanji = n => (n > 19 ? KAN[n / 10 | 0] : '') + (n > 9 ? '十' : '') + (n % 10 ? KAN[n % 10] : '');
 const today = () => { const d = new Date(); return kanji(d.getMonth() + 1) + '月' + kanji(d.getDate()) + '日'; };
 const plain = s => s.replace(/\[([^\]]*)\]/g, (_, m) => '[' + m.replace(/;/g, '; ') + ']').replace(/\^T/g, ' transpose').replace(/\^\{−1\}/g, ' inverse').replace(/\^\{?(−?\w+)\}?/g, ' to the $1').replace(/√\{(\w+)\}/g, 'root $1').replace(/[{}_]/g, '');
@@ -89,7 +89,7 @@ export async function open(ctx) {
     }
 
     // Real buttons for thumbs, keys and screen readers.
-    const controls = document.createElement('div'); controls.className = 'school-controls'; const btn = Array.from({ length: 5 }, (_, n) => { const b = document.createElement('button'); b.type = 'button'; b.onclick = () => n < 4 ? answer(n) : onward(); controls.append(b); return b; });
+    const controls = document.createElement('div'); controls.className = 'school-controls'; const btn = Array.from({ length: 5 }, (_, n) => { const b = document.createElement('button'); b.type = 'button'; b.onclick = () => n < 4 ? answer(n) : onward(); controls.append(b); return b; }); for (const { url, name } of books.links) { const b = document.createElement('button'); b.type = 'button'; b.textContent = name; b.onclick = () => visit(url); controls.append(b); }
     function label() { btn.forEach((b, n) => { b.hidden = n < 4 ? phase !== 'ask' : phase !== 'read'; b.textContent = n < 4 ? now ? plain(now.q.a[now.order[n]]) : '' : 'Next question'; }); }
 
     const at = (u, v) => { const x = u * W, y = v * H; const [a, b, c, d] = plan.LOCK; if (x > a && y > b && x < c && y < d) return 'lockin'; if (phase === 'read' && x < EDGE && y < plan.FOOT) return 'next'; if (phase === 'ask') { const n = rows.findIndex(r => x > r.x0 && x < r.x1 && y >= r.y0 && y < r.y1); return n < 0 ? null : n; } return null; };

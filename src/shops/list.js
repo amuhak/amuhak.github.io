@@ -4,7 +4,7 @@ export const SHOPS = {
     workshop: { name: 'Back Propagation', line: 'Draw a digit, a network written from scratch reads it' },
     station: { name: 'Looped Qwen3', line: 'A language model that decides how many laps to think', href: 'https://qwen3-looped.amuhak.com/' },
     jobs: { name: 'Tech Internships', line: 'Real listings, pinned as they open', href: 'https://jobs.amuhak.com/' },
-    school: { name: 'LockIn', line: 'A night school with a clock running', href: 'https://github.com/amuhak/LockIn' },
+    school: { name: 'LockIn', line: 'A night school with a clock running', href: 'https://lockin.amuhak.com/' },
     post: { name: 'E2EE Chat', line: 'Letters the post office cannot read', href: 'https://github.com/amuhak/chatapp' },
 };
 export const LINKS = {
