@@ -1,0 +1,27 @@
+"""Render many cameras of the street in one go, for the walking test.
+pwsh scene/run.ps1 scene/walk.py BLEND CAMS.json OUTDIR WxH SPP [beauty|data] [first last]
+CAMS.json: [{name, loc, aim, hfov, (ortho)}]. beauty: every light layer, noisy, with guides. data: positions and distances without fog.
+Finished files are skipped, so it can be stopped and started. It waits while .work/PAUSE_WALK exists."""
+import sys, os; ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path[:0] = [f'{ROOT}/.work/roller', f'{ROOT}/scene']
+from core import *; import time, json, math
+A = argv(); blend, cams, out, res, spp = A[:5]; out = os.path.abspath(out); mode = A[5] if len(A) > 5 else 'beauty'; W, H = map(int, res.split('x')); L = json.load(open(cams)); L = L[int(A[6]):int(A[7])] if len(A) > 7 else L; os.makedirs(out, exist_ok=True)
+bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend)); sc = bpy.context.scene; r, c = sc.render, sc.cycles; render_setup(sc, (W, H), int(spp), .03); use_gpu(sc); r.use_persistent_data = True; r.use_motion_blur = r.use_compositing = False; c.use_denoising = False; vl = sc.view_layers[0]; vl.use_pass_z = vl.use_pass_position = True; vl.cycles.denoising_store_passes = mode == 'beauty'; c.seed = 7
+if mode == 'data':
+    c.samples = 1; c.use_adaptive_sampling = False
+    for o in bpy.data.objects:
+        if 'Fog' in o.name or 'halo' in o.name.lower(): o.hide_render = True
+    for m in bpy.data.materials:      # one sample cannot be half there: clear umbrellas are solid, window glass and steam are not
+        for n in [n for n in (m.node_tree.nodes if m.node_tree else []) if n.type == 'MIX_SHADER']:
+            t = [i for i in (1, 2) if n.inputs[i].is_linked and n.inputs[i].links[0].from_node.type == 'BSDF_TRANSPARENT']
+            if t: [m.node_tree.links.remove(l) for l in list(n.inputs[0].links)]; n.inputs[0].default_value = (t[0] == 2) != (m.name == 'u_clear')
+s = r.image_settings; s.media_type = 'MULTI_LAYER_IMAGE'; s.file_format = 'OPEN_EXR_MULTILAYER'; s.color_depth = '32' if mode == 'data' else '16'; s.exr_codec = 'ZIP'
+d = bpy.data.cameras.new('walk'); o = bpy.data.objects.new('walk', d); sc.collection.objects.link(o); sc.camera = o; d.sensor_width = 36; d.sensor_fit = 'HORIZONTAL'; d.clip_start = .05; d.clip_end = 8000; T0 = time.time(); n = 0
+for q in L:
+    f = f'{out}/{q["name"]}{"_data" if mode == "data" else ""}.exr'
+    if os.path.exists(f): continue
+    while os.path.exists(f'{ROOT}/.work/PAUSE_WALK'): time.sleep(3)
+    o.location = q['loc']; o.rotation_euler = (Vector(q['aim']) - Vector(q['loc'])).to_track_quat('-Z', 'Y').to_euler()
+    if 'ortho' in q: d.type = 'ORTHO'; d.ortho_scale = q['ortho']
+    else: d.type = 'PERSP'; d.angle = math.radians(q['hfov'])
+    t = time.time(); r.filepath = f'{f[:-4]}.part.exr'; c.seed += 1; bpy.ops.render.render(write_still=True); os.replace(r.filepath, f); n += 1; print(f'[walk] {q["name"]} {mode} {time.time() - t:.1f}s', flush=True)
+print(f'[walk] {n} done in {time.time() - T0:.0f}s')
