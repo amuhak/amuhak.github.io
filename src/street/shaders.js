@@ -33,33 +33,52 @@ vec2 drops(vec2 p, float cell, float rate, float seed) {
 }
 vec2 slope(vec2 p, float d) {       // slope of the water at a road point, d metres away
     float near = exp(-d * .30); vec2 s = vec2(0.);
-    if (near > .02) { s += (drops(p, .34, 1.1, 1.) + drops(p + .17, .47, .9, 7.) + drops(p + .31, .27, 1.4, 13.)) * .055 * near; }
-    s += (vec2(noise(p * 3.1 + t * .35), noise(p * 3.1 + 9. - t * .3)) - .5) * .010 + (vec2(noise(p * 11. + t * .9), noise(p * 11. + 5. - t)) - .5) * .010 * exp(-d * .12);
+    if (near > .02) { s += (drops(p, .34, 1.1, 1.) + drops(p + .17, .47, .9, 7.) + drops(p + .31, .27, 1.4, 13.)) * .030 * near; }
+    s += (vec2(noise(p * 3.1 + t * .35), noise(p * 3.1 + 9. - t * .3)) - .5) * .005 + (vec2(noise(p * 11. + t * .9), noise(p * 11. + 5. - t)) - .5) * .004 * exp(-d * .12);
     for (int i = 0; i < 10; i++) {
         float a = t - rip[i].z; if (a < 0. || a > 4. || rip[i].w <= 0.) continue;
         vec2 q = p - rip[i].xy; float r = length(q) + 1e-3, x = (r - .42 * a) / (.05 + .10 * a); s += q / r * sin(x * 3.4) * exp(-x * x * .6) * rip[i].w * exp(-a * 1.1) / (1. + r * 2.2) * .13;
     }
     return s;
 }
+// where drops hit the asphalt: a short bright fleck, squeezed flat by the low view
+float splash(vec2 p, float water) {
+    vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); if (k > 16.) return 0.; vec2 w = cam.xy + d.xy * k; float s = 0.;
+    for (int j = 0; j < 2; j++) { float c = j == 0 ? .23 : .31, S = float(j) * 19. + 3.; vec2 i = floor(w / c); vec3 h = h3(i + S); float T = t * 1.7 + h.z * 7., n = floor(T), a = T - n; h = h3(i + S + n * 13.); vec2 q = w - (i + .2 + h.xy * .6) * c; float r = length(q), R = .006 + a * .05; s += step(h.z, rain * .7) * exp(-a * 16.) * smoothstep(.007 + .004 * k * .3, 0., abs(r - R)); }
+    return s * (1. - water) * smoothstep(16., 5., k);
+}
 float streaks(vec2 p, float D, float seed) {      // rain at D metres; p in picture heights
     float f = .5 / tanv.y, len = .20 * f / D, w = .030 * f / D * 6.; p.x += p.y * .045; float c = floor(p.x / w), h = h1(vec2(c, seed)); float y = p.y / (len * 7.) - t * 8.5 / D * f / (len * 7.) - h * 31., k = floor(y); vec3 q = h3(vec2(c, k + seed));
     if (q.z > rain) return 0.; float x = abs(p.x / w - c - .2 - .6 * q.x) * w, a = max(.0011 * f / D, .55 / size.y); float s = (fract(y) - q.y * .8) * 7.;
     return smoothstep(a, a * .2, x) * smoothstep(0., .5, s) * smoothstep(1.1, .7, s) * min(1., .0011 * f / D / a * 1.6);
 }
+// Nearness with clean outlines: where four neighbours disagree it is one side or the other, never something in between.
+float at(vec2 p) {
+    ivec2 S = textureSize(aux, 0); vec2 q = clamp(p, 0., 1.) * vec2(S) - .5, f = fract(q); ivec2 i = ivec2(floor(q)), m = S - 1;
+#define T(X, Y) texelFetch(aux, clamp(i + ivec2(X, Y), ivec2(0), m), 0).g
+    vec4 c = vec4(T(0, 0), T(1, 0), T(0, 1), T(1, 1)); float a = min(min(c.x, c.y), min(c.z, c.w)), b = max(max(c.x, c.y), max(c.z, c.w)), z = mix(mix(c.x, c.y, f.x), mix(c.z, c.w, f.x), f.y);
+    if (b - a > .02) z = z < (a + b) * .5 ? a : b; return 1. / max(exp2((z - .2) * 10.), near);
+}
+// The picture seen from a step aside: go from near to far and take the first thing that lands on this pixel. What was hidden behind someone is filled from right beside their outline.
+vec2 aside(vec2 p) {
+    vec2 s = sway / tanv * .5; float n = min(ceil(length(s / map.xy * size) / near / 4.), 10.); if (n < 1.) return p; float e = 1. / near / n, g = -1.;
+    for (float i = n; i >= 0.; i--) { float d = e * i, z = at(p + s * d); if (z >= d - e * .5 && z <= d + e * 1.5) { float y = at(p + s * z); return p + s * (abs(y - z) < e * .5 ? y : z); } if (z < d) g = d; }
+    if (g < 0.) return p; float a = g, b = max(g - e, 0.); for (int i = 0; i < 4; i++) { float m = (a + b) * .5; if (at(p + s * m) < m) a = m; else b = m; } return p + s * a;
+}
 void main() {
-    vec2 p = v * map.xy + map.zw, p0 = p; vec3 A = texture(aux, p).rgb; float Z = exp2((A.g - .2) * 10.);
-    p += sway / vec2(tanv.x, tanv.y) * .5 / max(Z, near); A = texture(aux, p).rgb; float road = A.r; Z = exp2((A.g - .2) * 10.); p = p0 + sway / tanv * .5 / max(Z, near);
+    vec2 p0 = v * map.xy + map.zw, p = aside(p0); vec3 A = texture(aux, p).rgb; float dry = A.b, road = max(A.r, .10 * dry), Z = exp2((A.g - .2) * 10.);
     vec2 g = p;
     if (road > .01) {
         vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); vec2 w = cam.xy + d.xy * k; vec2 s = slope(w, k) * wet;
         // beyond a few metres single waves are smaller than a pixel: what is left is a restless vertical smear
-        float far = smoothstep(2., 14., k); s.y += (noise(vec2(p.x * 260., p.y * 900. - t * 1.6)) - .5) * .010 * far * wet;
+        float far = smoothstep(2., 14., k); s.y += (noise(vec2(p.x * 260., p.y * 900. - t * 1.6)) - .5) * .0025 * far * wet;
         vec3 n = normalize(vec3(-s, 1.)), r = reflect(d, n); r.z = max(r.z, 2e-3); g = mix(p, unray(vec3(r.xy, -r.z)), road); g = clamp(g, vec2(.002), vec2(.998));
     }
-    vec3 c = texture(scene, g).rgb; if (texture(aux, g).r < .5 * road) c = texture(scene, p).rgb;
+    vec3 c = texture(scene, g).rgb; if (texture(aux, g).b < .5 * dry) c = texture(scene, p).rgb;
+    if (dry > .5 && rain > 0.) c += splash(p, A.r) * (texture(wide, p).rgb * .9 + .004);
     vec3 b = texture(glow, p).rgb, W = texture(wide, p).rgb;
     c += b * .045 + W * .010;
-    float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * smoothstep(8., 60., Z) * .11 * (1. - road);
+    float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * smoothstep(8., 60., Z) * .11 * (1. - dry);
     if (rain > 0.) { vec2 q = vec2(p0.x * tanv.x / tanv.y, p0.y); vec3 L = W * .55 + b * .35 + .0015; c += L * (streaks(q, 1.6, 3.) * .5 + streaks(q, 3.2, 5.) * .8 + streaks(q, 6., 9.) + (streaks(q, 11., 11.) + streaks(q, 11., 23.)) * .8); }
     vec2 e = v - .5; c *= 1. - dot(e, e) * .8;
     vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb;

@@ -1,4 +1,4 @@
-import { accuracy } from './net.js';
+import { accuracy, steps } from './net.js';
 const P = 128, H = 256;
 /** Ten glow tubes. A tube's light is the output itself; the canvas is sRGB, so the glow is laid on at p^(1/2.2). */
 export function tubes(canvas) {
@@ -28,5 +28,5 @@ export function plate(canvas) {
     for (let i = 0; i < 2600; i++) { g.fillStyle = rand() > .5 ? 'rgba(255,248,235,.05)' : 'rgba(25,20,15,.05)'; g.fillRect(rand() * 760 - 120, rand() * 256, 60 + rand() * 260, .8); }
     g.strokeStyle = g.fillStyle = '#17130f'; g.lineWidth = 2; g.strokeRect(13, 13, 614, 230); for (const x of [32, 608]) for (const y of [32, 224]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
     g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const line = (t, y, f) => { g.font = `${f} "Oboro"`; g.fillText(t, 320, y); }; line('784 → 10 → 10', 82, '600 56px'); g.fillRect(60, 104, 520, 2);
-    line(`7,960 parameters   ·   ${accuracy.toFixed(2)}% on 10,000 test digits`, 139, '500 21px'); line('trained from scratch in C++ and CUDA', 174, '500 21px'); const w = [...'141× faster than a naive single-threaded CPU version'.split(/(-)/)], at = w.map(t => g.measureText(t).width); let x = 320 - at.reduce((a, b) => a + b - 2.5, 2.5) / 2; g.textAlign = 'left'; w.forEach((t, i) => { g.fillText(t, x, 209); x += at[i] - 2.5; }); /* Inter sets this hyphen loose */ return canvas;
+    line(`7,960 parameters   ·   ${accuracy.toFixed(2)}% on 10,000 test digits`, 139, '500 21px'); line(`trained from scratch in C++ and CUDA   ·   ${steps.toLocaleString('en-US')} iterations`, 174, '500 21px'); const w = [...'141× faster than a naive single-threaded CPU version'.split(/(-)/)], at = w.map(t => g.measureText(t).width); let x = 320 - at.reduce((a, b) => a + b - 2.5, 2.5) / 2; g.textAlign = 'left'; w.forEach((t, i) => { g.fillText(t, x, 209); x += at[i] - 2.5; }); /* Inter sets this hyphen loose */ return canvas;
 }

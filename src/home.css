@@ -43,10 +43,6 @@ body:not(.keys) :is(#bar, #signs) :focus-visible { outline: none; text-decoratio
 #lost { visibility: hidden; position: fixed; z-index: 6; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 8px 14px; background: #050404d9; color: #ffe4bf; text-align: center; }
 .offline #lost { visibility: visible; }
 
-/* the small signs have no light of their own to turn up, so the picture behind them is brightened */
-#signs a.small::before { content: ''; position: absolute; inset: 10px; transition: backdrop-filter .2s; }
-#signs a.small:hover::before, .keys #signs a.small:focus::before { -webkit-backdrop-filter: brightness(1.8); backdrop-filter: brightness(1.8); }
-
 /* the word as a form, for keyboards and screen readers: seen only while a keyboard is in it */
 .arcade-controls { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .keys .arcade-controls:focus-within { position: fixed; bottom: 8px; width: auto; height: auto; max-width: calc(100vw - 32px); clip-path: none; white-space: normal; display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; padding: 10px 14px; background: #050404e6; color: #ffe4bf; }

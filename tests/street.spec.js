@@ -80,3 +80,8 @@ test('a lost connection says so, and the street and the arcade carry on after it
 });
 for (const [w, h] of [[800, 600], [1024, 768], [768, 1024], [1180, 820], [1000, 1000], [820, 860], [1366, 768], [2560, 1080]]) test(`window ${w}x${h}: every sign can be reached and nothing is cut`, async ({ page }) => { await page.setViewportSize({ width: w, height: h }); await live(page); await expect.poll(() => faults(page)).toEqual([]); await enter(page); await expect.poll(() => faults(page)).toEqual([]); });
 test('a keyboard sees where it is inside the arcade', async ({ page }) => { await live(page, '/#arcade'); await inside(page); const form = page.locator('.arcade-controls'); for (const n of ['input', 'button', 'a']) { for (let i = 0; i < 12 && !await form.locator(n).evaluate(e => e === document.activeElement); i++) await page.keyboard.press('Tab'); const b = await form.locator(n).boundingBox(); expect(b.width).toBeGreaterThan(30); await expect(form.locator(n)).toBeInViewport(); } });
+test('looking at a small sign lights that sign and no other', async ({ page }) => {
+    await live(page); const now = () => page.evaluate(() => ({ ...window.street.now })), rest = await now(); await page.locator('#signs a[data-k=bridge]').hover();
+    await expect.poll(async () => (await now()).bridge).toBeGreaterThan(.7); const on = await now(); for (const k of ['raytracing', 'onebrc', 'ghostwriter', 'city']) expect(on[k]).toBeCloseTo(rest[k], 2);
+    await page.mouse.move(1, 1); await expect.poll(async () => (await now()).bridge).toBeLessThan(.3);
+});

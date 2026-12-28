@@ -6,7 +6,7 @@ const FULL = [0, 0, 1, 1], NONE = [2, 2, 2, 2];
 const sub = (a, b) => a.map((v, i) => v - b[i]), norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
 /** Where the visible window starts in a picture of shape A, for a window of height sy: the middle, but high enough to keep the signs whole. */
-export const topOf = (sy, A) => Math.min((1 - sy) / 2, A > 1.5 ? .035 : .185);
+export const topOf = (sy, A) => Math.min((1 - sy) / 2, A > 1.5 ? .035 : Math.max(.185, .606 - .935 * sy));      // a square window: the hanging signs stay above the menu
 
 export class Street {
     /** meta: src/art/street/<view>.json; load(name) -> decoded image; tier: [w, h] of the files */
@@ -83,7 +83,7 @@ export class Street {
             this.level[k] = v; if (Math.abs((this.now[k] ?? -1) - out) > .0004) { this.now[k] = out; move = true; }
         }
         if (move) { this.compose(); this.dirty = false; }
-        const q = 1 - Math.exp(-dt * 3), idle = this.opt.reduced ? 0 : 1; for (const i of [0, 1]) this.sway[i] += ((this.mouse[i] + idle * Math.sin(t * (i ? .31 : .23)) * .25) * (i ? .10 : .30) - this.sway[i]) * q;
+        const q = 1 - Math.exp(-dt * 3), idle = this.opt.reduced ? 0 : 1; for (const i of [0, 1]) this.sway[i] += ((this.mouse[i] + idle * Math.sin(t * (i ? .31 : .23)) * .25) * (i ? .06 : .17) - this.sway[i]) * q;
         const rip = this.ripBuf ??= new Float32Array(40); rip.fill(0); this.rips.forEach((r, i) => rip.set(r, i * 4)); const c = this.view; this.to(null); const map = this.zoom ? this.closer(this.zoom) : this.map;
         this.use(this.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.layers.depth, tone: this.tone, map, near: 6, size: [this.w, this.h], t: t % 1000, wet: 1, rain: this.opt.reduced ? 0 : this.opt.rain ?? .55, grain: .022, fade: this.fade, cam: this.meta.cam.loc, F: c.F, R: c.R, U: c.U, tanv: c.tan, sway: this.sway, rip });
         gl.drawArrays(gl.TRIANGLES, 0, 3);

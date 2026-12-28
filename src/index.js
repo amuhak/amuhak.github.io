@@ -10,7 +10,7 @@ import port from './art/street/port.json';
 import toneUrl from './art/tone.bin';
 
 const ROOMS = { arcade };
-const files = require.context('./art/street', true, /\.(avif|webp)$/), roomFiles = require.context('./art/rooms', true, /\.(avif|webp)$/), $ = q => document.querySelector(q), ALL = { ...SHOPS, ...LINKS }, SIX = Object.keys(SHOPS);
+const files = require.context('./art/street', true, /\.(avif|webp)$/), roomFiles = require.context('./art/rooms', true, /\.(avif|webp)$/), $ = q => document.querySelector(q), ALL = { ...SHOPS, ...LINKS }, SIX = Object.keys(SHOPS), SMALL = Object.keys(LINKS);
 addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; document.body.classList.remove('keys'); if (!e.target.closest?.('#signs a')) { armed = null; $('#caption').classList.remove('on'); } }, true);
 const still = $('#still img'), canvas = $('#live'), signs = $('#signs'), caption = $('#caption'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, net = navigator.connection || {};
 let finger = false, armed = null, gone = false, room = null, going = 0, type = null, street, view, meta, lit = new Set(), born = performance.now(); const marks = window.marks = {}, mark = k => { marks[k] ??= Math.round(performance.now()); };
@@ -19,7 +19,7 @@ const pictured = () => { $('#still').classList.add('in'); document.body.classLis
 if (still.complete && still.naturalWidth) pictured(); else { still.addEventListener('load', pictured, { once: true }); }
 
 for (const [k, s] of Object.entries(ALL)) {      // real links, laid over the signs; they work without the canvas
-    const a = document.createElement('a'); a.href = ROOMS[k] ? `#${k}` : s.href || `projects.html#${k}`; a.dataset.k = k; a.innerHTML = '<span></span>'; a.firstChild.textContent = `${s.name}: ${s.line}`; a.classList.toggle('small', !SHOPS[k]); signs.append(a);
+    const a = document.createElement('a'); a.href = ROOMS[k] ? `#${k}` : s.href || `projects.html#${k}`; a.dataset.k = k; a.innerHTML = '<span></span>'; a.firstChild.textContent = `${s.name}: ${s.line}`; signs.append(a);
     const show = on => { caption.classList.toggle('on', on); if (on) { caption.innerHTML = '<b></b><i style="font-style:normal"></i>'; caption.children[0].textContent = s.name; caption.children[1].textContent = s.line; beside(a); } glow(k, on); };
     a.onpointerenter = () => show(true); a.onpointerleave = () => show(false); a.onfocus = () => { if (document.body.classList.contains('keys')) show(true); }; a.onblur = () => show(false);
     if (ROOMS[k]) a.addEventListener('pointerenter', () => { if (street) roomArt(k).catch(() => {}); }, { once: true });
@@ -29,9 +29,9 @@ for (const [k, s] of Object.entries(ALL)) {      // real links, laid over the si
 }
 /** The caption stands under its sign, or above it where the bar is in the way. */
 function beside(a) { const r = a.getBoundingClientRect(), w = caption.offsetWidth / 2 + 12, h = caption.offsetHeight, y = r.bottom + h > innerHeight - bar.offsetHeight - 8 ? Math.max(8, r.top - h) : r.bottom; Object.assign(caption.style, { left: `${Math.max(w, Math.min(innerWidth - w, (r.left + r.right) / 2))}px`, top: `${y}px` }); }
-const base = k => lit.has(k) ? 1 : .10, city = () => .085 + .915 * Math.pow(lit.size / 6, 1.3);
-function power(k) { if (!street) return; const t = street.t; if (lit.has(k) && !reduced) street.strike(k, base(k), t); else street.set(k, base(k)); street.set('city', city()); }
-function glow(k, on) { if (street?.layers[k]) street.set(k, on ? (lit.has(k) ? 1.45 : .42) : base(k)); }
+const city = () => .24 + .76 * Math.pow(lit.size / 6, 1.3), base = k => !SHOPS[k] ? city() : lit.has(k) ? 1 : .10, level = () => { for (const k of ['city', ...SMALL]) street.set(k, city()); };      // the small signs burn with the street until someone looks at them
+function power(k) { if (!street) return; const t = street.t; if (lit.has(k) && !reduced) street.strike(k, base(k), t); else street.set(k, base(k)); level(); }
+function glow(k, on) { if (street?.layers[k]) street.set(k, on ? Math.max(SHOPS[k] ? .42 : .75, base(k) * 1.45) : base(k)); }
 function place() {
     const w = innerWidth, h = innerHeight; street?.resize(w, h, Math.min(devicePixelRatio || 1, 3), 3840); if (room) { room.opt.bar = bar.offsetHeight; room.resize(); } if (!meta) return;
     const o = 1 / meta.over, A = meta.aspect, a = w / h, sx = Math.min(1, a / A) * o, sy = Math.min(1, A / a) * o, top = street ? street.map[3] : topOf(sy, A); still.style.objectPosition = `50% ${sy < o - .001 ? Math.max(0, (top - (1 - o) / 2) / (o - sy)) * 100 : 50}%`;
@@ -96,7 +96,7 @@ const wanted = () => { const a = innerWidth / innerHeight; return a <= 1.02 ? 'p
 async function turn() {
     if (plain) return litUp(); const s = street, inside = document.body.classList.contains('inside'), typing = document.activeElement?.matches('input, textarea') && innerWidth === wide; if (!s || !ready || typing) return;      // a phone's keyboard also shrinks the window
     const v = wanted(), rv = shape(), m = FRAMES[v]; let t = fit(m); if (v === view && t[0] <= s.tier[0]) { if (!room || room.v === rv) return; t = m.tiers.find(q => q[0] === s.tier[0]); } if (walk || (inside && !room)) { timer = setTimeout(turn, 300); return; }
-    const id = ++turning, old = room, get = n => picture(files(`./${v}-${t[0]}/${n}.${type}`)), names = ['depth', 'signs', 'name', 'city', ...SIX]; wide = innerWidth; if (v !== view && !old) canvas.classList.remove('on');
+    const id = ++turning, old = room, get = n => picture(files(`./${v}-${t[0]}/${n}.${type}`)), names = ['depth', 'signs', 'name', 'city', ...SMALL, ...SIX]; wide = innerWidth; if (v !== view && !old) canvas.classList.remove('on');
     try {
         const [A, B] = await Promise.all([Promise.all(names.map(get)), old && roomArt(old.k, rv).then(async a => ({ ...a, img: Object.fromEntries(await Promise.all(['base', 'live', 'depth'].map(async n => [n, await picture(a.get(n))]))) }))]);
         if (id !== turning || street !== s || room !== old || walk) { [...A, ...Object.values(B?.img || {})].forEach(i => i.close()); if (id === turning) timer = setTimeout(turn, 300); return; }
@@ -119,7 +119,7 @@ async function start() {
     type = /\.webp(\?|$)/.test(still.currentSrc) ? 'webp' : /\.avif/.test(still.currentSrc) ? 'avif' : null; if (!type) return none();
     const tier = fit(meta), load = n => picture(files(`./${view}-${tier[0]}/${n}.${type}`));
     const tone = await again(async i => { const r = await fetch(toneUrl, i ? { cache: 'reload' } : {}); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} tone`); return new Uint8Array(await r.arrayBuffer()); }); let s;
-    s = new Street(canvas, meta, tier, load, tone, { reduced }); await Promise.all(['depth', 'signs', 'name', 'city'].map(n => s.add(n))); mark('live'); street = s; window.street = s; s.set('name', 1, true); s.set('city', city(), true); place();
+    s = new Street(canvas, meta, tier, load, tone, { reduced }); await Promise.all(['depth', 'signs', 'name', 'city', ...SMALL].map(n => s.add(n))); mark('live'); street = s; window.street = s; s.set('name', 1, true); for (const k of ['city', ...SMALL]) s.set(k, city(), true); place();
     canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); canvas.classList.remove('on'); room = null; street = null; gone = true; document.body.classList.remove('inside'); });
     let last = performance.now(), shown = false; const loop = n => { if (street !== s) return; requestAnimationFrame(loop); if (document.hidden) { last = n; return; } const dt = Math.min(.1, (n - last) / 1000); last = n; if (room) room.frame(n / 1000, dt); else { walk?.(s.t ?? n / 1000); s.frame(n / 1000, dt); } if (!shown) { shown = true; canvas.classList.add('on'); } }; requestAnimationFrame(loop);
     let px = 0, py = 0; addEventListener('pointermove', e => { const x = e.clientX / innerWidth, y = e.clientY / innerHeight; if (e.pointerType === 'mouse') s.mouse = [x * 2 - 1, 1 - y * 2]; if (!room && Math.hypot(e.clientX - px, e.clientY - py) > 34 && s.ripple(x, y, .28)) { px = e.clientX; py = e.clientY; } }, { passive: true });
