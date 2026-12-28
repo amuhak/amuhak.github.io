@@ -115,6 +115,8 @@ export class DriveHud {
     onToggleGarage = null,
     onTogglePhoto = null,
     onToggleAutoDrive = null,
+    onToggleRival = null,
+    onTriggerEmp = null,
   } = {}) {
     this.container = container || null;
     this.onExitDrive = typeof onExitDrive === "function" ? onExitDrive : null;
@@ -129,6 +131,8 @@ export class DriveHud {
     this.onToggleGarage = typeof onToggleGarage === "function" ? onToggleGarage : null;
     this.onTogglePhoto = typeof onTogglePhoto === "function" ? onTogglePhoto : null;
     this.onToggleAutoDrive = typeof onToggleAutoDrive === "function" ? onToggleAutoDrive : null;
+    this.onToggleRival = typeof onToggleRival === "function" ? onToggleRival : null;
+    this.onTriggerEmp = typeof onTriggerEmp === "function" ? onTriggerEmp : null;
 
     this.active = false;
     this.mode = "voltage";
@@ -183,6 +187,8 @@ export class DriveHud {
       altText: "",
       flightActive: null,
       autoDrive: null,
+      rivalActive: null,
+      rivalText: "",
     };
 
     this._nearbyLandmark = null;
@@ -251,6 +257,7 @@ export class DriveHud {
         </div>
         <div class="drive-hud__circuit" data-ref="circuitPill">
           <span class="drive-hud__circuit-gate" data-ref="circuitText">GATE 0/6</span>
+          <span class="drive-hud__circuit-rival" data-ref="rivalBadge" hidden>RIVAL +00M</span>
           <span class="drive-hud__circuit-auto" data-ref="autoBadge" hidden>AUTOPILOT</span>
           <span class="drive-hud__circuit-alt" data-ref="altText" hidden>ALT 000M</span>
           <span class="drive-hud__circuit-drift" data-ref="driftText" hidden></span>
@@ -259,6 +266,10 @@ export class DriveHud {
           <span><kbd>WASD</kbd> Drive</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>U</kbd> Auto</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>B</kbd> Rival</span>
+          <span class="drive-hud__sep" aria-hidden="true">·</span>
+          <span><kbd>X</kbd> Scan</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
           <span><kbd>SPACE</kbd> Drift</span>
           <span class="drive-hud__sep" aria-hidden="true">·</span>
@@ -296,6 +307,12 @@ export class DriveHud {
           </div>
           <button type="button" class="drive-hud__btn drive-hud__btn--autodrive" data-action="autodrive" aria-pressed="false" title="Toggle Auto-Drive City Cruise (U)">
             <span data-ref="autoLabel">AUTO DRIVE</span>
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--rival" data-action="rival" aria-pressed="false" title="Toggle Cyber-Rival Ghost Race (B)">
+            <span data-ref="rivalLabel">RIVAL</span>
+          </button>
+          <button type="button" class="drive-hud__btn drive-hud__btn--emp" data-action="emp" title="Trigger Tactical LiDAR Scan Pulse (X)">
+            PING
           </button>
           <button type="button" class="drive-hud__btn drive-hud__btn--flight" data-action="flight" aria-pressed="false" title="Toggle Spinner VTOL Flight (T)">
             <span data-ref="flightLabel">FLIGHT</span>
@@ -416,6 +433,8 @@ export class DriveHud {
     this.refs.exitBtn = root.querySelector('[data-action="exit"]');
     this.refs.audioBtn = root.querySelector('[data-action="audio"]');
     this.refs.autoBtn = root.querySelector('[data-action="autodrive"]');
+    this.refs.rivalBtn = root.querySelector('[data-action="rival"]');
+    this.refs.empBtn = root.querySelector('[data-action="emp"]');
     this.refs.flightBtn = root.querySelector('[data-action="flight"]');
     this.refs.garageBtn = root.querySelector('[data-action="garage"]');
     this.refs.photoBtn = root.querySelector('[data-action="photo"]');
@@ -455,6 +474,12 @@ export class DriveHud {
     }
     if (this.refs.autoBtn) {
       addListener(this.refs.autoBtn, "click", () => this.onToggleAutoDrive?.());
+    }
+    if (this.refs.rivalBtn) {
+      addListener(this.refs.rivalBtn, "click", () => this.onToggleRival?.());
+    }
+    if (this.refs.empBtn) {
+      addListener(this.refs.empBtn, "click", () => this.onTriggerEmp?.());
     }
     if (this.refs.garageBtn) {
       addListener(this.refs.garageBtn, "click", () => this.onToggleGarage?.());
@@ -762,9 +787,10 @@ export class DriveHud {
     if (this.disposed || !ev) return;
     const now = typeof performance !== "undefined" ? performance.now() : Date.now();
     this._gateFlashUntil = now + 1800;
+    const prefix = ev.isAerial ? "SKY RING" : "GATE";
     this._gateFlashText = ev.lapCompleted
       ? `LAP ${Number(ev.bestLapSec || ev.lapTimeSec || 0).toFixed(1)}S · +NITRO`
-      : `GATE ${ev.gatesCleared}/${ev.totalGates} · +NITRO`;
+      : `${prefix} ${ev.gatesCleared}/${ev.totalGates} · +NITRO`;
     this.refs.circuitPill?.classList.add("is-flash");
   }
 
@@ -891,8 +917,8 @@ export class DriveHud {
       if (this.refs.touchBrakeBtn) this.refs.touchBrakeBtn.textContent = isFlight ? "DN ▼" : "BRK";
       if (this.refs.hintsBar) {
         this.refs.hintsBar.innerHTML = isFlight
-          ? `<span><kbd>WASD</kbd> Fly</span><span class="drive-hud__sep">·</span><span><kbd>U</kbd> Auto</span><span class="drive-hud__sep">·</span><span><kbd>SPACE</kbd> Climb</span><span class="drive-hud__sep">·</span><span><kbd>Q</kbd> Descend</span><span class="drive-hud__sep">·</span><span><kbd>SHIFT</kbd> Afterburner</span><span class="drive-hud__sep">·</span><span><kbd>T</kbd> Land</span><span class="drive-hud__sep">·</span><span><kbd>P</kbd> Photo</span>`
-          : `<span><kbd>WASD</kbd> Drive</span><span class="drive-hud__sep">·</span><span><kbd>U</kbd> Auto</span><span class="drive-hud__sep">·</span><span><kbd>SPACE</kbd> Drift</span><span class="drive-hud__sep">·</span><span><kbd>SHIFT</kbd> Boost</span><span class="drive-hud__sep">·</span><span><kbd>T</kbd> Fly</span><span class="drive-hud__sep">·</span><span><kbd>G</kbd> Garage</span><span class="drive-hud__sep">·</span><span><kbd>P</kbd> Photo</span><span class="drive-hud__sep">·</span><span><kbd>C</kbd> Cam</span><span class="drive-hud__sep">·</span><span><kbd>V</kbd> Radio</span><span class="drive-hud__sep">·</span><span><kbd>H</kbd> Horn</span>`;
+          ? `<span><kbd>WASD</kbd> Fly</span><span class="drive-hud__sep">·</span><span><kbd>U</kbd> Auto</span><span class="drive-hud__sep">·</span><span><kbd>X</kbd> Scan</span><span class="drive-hud__sep">·</span><span><kbd>SPACE</kbd> Climb</span><span class="drive-hud__sep">·</span><span><kbd>Q</kbd> Descend</span><span class="drive-hud__sep">·</span><span><kbd>SHIFT</kbd> Afterburner</span><span class="drive-hud__sep">·</span><span><kbd>T</kbd> Land</span><span class="drive-hud__sep">·</span><span><kbd>P</kbd> Photo</span>`
+          : `<span><kbd>WASD</kbd> Drive</span><span class="drive-hud__sep">·</span><span><kbd>U</kbd> Auto</span><span class="drive-hud__sep">·</span><span><kbd>B</kbd> Rival</span><span class="drive-hud__sep">·</span><span><kbd>X</kbd> Scan</span><span class="drive-hud__sep">·</span><span><kbd>SPACE</kbd> Drift</span><span class="drive-hud__sep">·</span><span><kbd>SHIFT</kbd> Boost</span><span class="drive-hud__sep">·</span><span><kbd>T</kbd> Fly</span><span class="drive-hud__sep">·</span><span><kbd>G</kbd> Garage</span><span class="drive-hud__sep">·</span><span><kbd>P</kbd> Photo</span><span class="drive-hud__sep">·</span><span><kbd>C</kbd> Cam</span><span class="drive-hud__sep">·</span><span><kbd>V</kbd> Radio</span><span class="drive-hud__sep">·</span><span><kbd>H</kbd> Horn</span>`;
       }
     }
     const isAuto = Boolean(telemetry.autoDrive);
@@ -902,6 +928,24 @@ export class DriveHud {
       this.refs.autoBtn?.setAttribute("aria-pressed", isAuto ? "true" : "false");
       if (this.refs.autoLabel) this.refs.autoLabel.textContent = isAuto ? "AUTO ON" : "AUTO DRIVE";
       if (this.refs.autoBadge) this.refs.autoBadge.hidden = !isAuto;
+    }
+
+    const rival = telemetry.rival;
+    const isRival = Boolean(rival?.active);
+    if (isRival !== this.cache.rivalActive) {
+      this.cache.rivalActive = isRival;
+      this.refs.rivalBtn?.classList.toggle("is-on", isRival);
+      this.refs.rivalBtn?.setAttribute("aria-pressed", isRival ? "true" : "false");
+      if (this.refs.rivalLabel) this.refs.rivalLabel.textContent = isRival ? "RIVAL ON" : "RIVAL";
+      if (this.refs.rivalBadge) this.refs.rivalBadge.hidden = !isRival;
+    }
+    if (isRival && this.refs.rivalBadge) {
+      const gap = Math.round(Number(rival?.gapMeters) || 0);
+      const rText = gap >= 0 ? `RIVAL +${gap}M` : `LEAD +${Math.abs(gap)}M`;
+      if (rText !== this.cache.rivalText) {
+        this.cache.rivalText = rText;
+        this.refs.rivalBadge.textContent = rText;
+      }
     }
     if (this.refs.altText) {
       const showAlt = isFlight || altM > 0;
@@ -924,12 +968,13 @@ export class DriveHud {
         this.refs.circuitPill.classList.remove("is-flash");
         const cleared = circuit.gatesCleared ?? 0;
         const total = circuit.totalGates ?? 6;
+        const prefix = circuit.isAerial ? "SKY RING" : "GATE";
         if (circuit.activeRun) {
-          gateText = `GATE ${cleared}/${total} · ${(circuit.lapTimeSec || 0).toFixed(1)}s`;
+          gateText = `${prefix} ${cleared}/${total} · ${(circuit.lapTimeSec || 0).toFixed(1)}s`;
         } else if (circuit.bestLapSec !== null && circuit.bestLapSec !== undefined) {
-          gateText = `BEST ${circuit.bestLapSec.toFixed(1)}s · GATE ${cleared}/${total}`;
+          gateText = `BEST ${circuit.bestLapSec.toFixed(1)}s · ${prefix} ${cleared}/${total}`;
         } else {
-          gateText = `GATE ${cleared}/${total} · ${circuit.activeGate?.name || "CIRCUIT"}`;
+          gateText = `${prefix} ${cleared}/${total} · ${circuit.activeGate?.name || "CIRCUIT"}`;
         }
       }
       if (gateText !== this.cache.circuitText) {
@@ -1201,6 +1246,34 @@ export class DriveHud {
       ctx.beginPath();
       ctx.arc(gx, gy, 2.8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+    }
+
+    // Cyber-Rival glowing magenta diamond blip (clamped cleanly to radar rim)
+    const rv = telemetry.rival;
+    if (rv && rv.active && Number.isFinite(rv.x) && Number.isFinite(rv.z)) {
+      const p = worldToMap(rv.x, rv.z);
+      let rx = p.x;
+      let ry = p.y;
+      const dx = rx - MINIMAP_HALF;
+      const dy = ry - MINIMAP_HALF;
+      const dist = Math.hypot(dx, dy);
+      const maxDist = r - 10;
+      if (dist > maxDist && dist > 0.001) {
+        rx = MINIMAP_HALF + (dx / dist) * maxDist;
+        ry = MINIMAP_HALF + (dy / dist) * maxDist;
+      }
+      ctx.save();
+      ctx.translate(rx, ry);
+      ctx.rotate(Math.PI / 4);
+      ctx.shadowColor = "#ff2a85";
+      ctx.shadowBlur = 9;
+      ctx.fillStyle = "#ff2a85";
+      ctx.fillRect(-4.2, -4.2, 8.4, 8.4);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.25;
+      ctx.strokeRect(-4.2, -4.2, 8.4, 8.4);
       ctx.restore();
     }
 

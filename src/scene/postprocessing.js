@@ -35,6 +35,7 @@ uniform vec2 uResolution;
 uniform float uTime;
 uniform float uBoost;
 uniform float uTxPulse;
+uniform float uSpeedNorm;
 uniform float uDuskGradeMix;
 uniform float uWireframeMix;
 uniform float uIridescentMix;
@@ -109,7 +110,19 @@ void main() {
     col *= scanline * refreshBar;
   }
 
-  // 4. Subtle Natural Lens Vignette framing the boulevard
+  // 4. Peripheral High-Speed Radial Anime Speed-Lines (strictly gated above ~85 MPH / Nitro)
+  float spdAmt = clamp( uSpeedNorm, 0.0, 1.0 );
+  if ( spdAmt > 0.02 ) {
+    float ang = atan( aspectVec.y, aspectVec.x );
+    float streakA = pow( max( 0.0, sin( ang * 34.0 + floor( uTime * 18.0 ) * 1.7 ) ), 18.0 );
+    float streakB = pow( max( 0.0, sin( ang * 58.0 - uTime * 24.0 ) ), 24.0 );
+    float radialMask = smoothstep( 0.42, 0.92, radialDist );
+    float speedLine = ( streakA * 0.65 + streakB * 0.55 ) * radialMask * spdAmt;
+    vec3 lineColor = mix( vec3( 0.85, 0.95, 1.0 ), uAccentPrimary, 0.45 );
+    col += lineColor * min( speedLine * 0.22, 0.14 * spdAmt );
+  }
+
+  // 5. Subtle Natural Lens Vignette framing the boulevard
   float vigRadius = length( centered * vec2( 1.12, 1.0 ) );
   float vigStrength = 0.22 + 0.08 * clamp( boostAmt, 0.0, 1.0 );
   float vignette = 1.0 - smoothstep( 0.34, 1.02, vigRadius ) * vigStrength;
@@ -208,6 +221,7 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
       uTime: { value: 0 },
       uBoost: { value: 0 },
       uTxPulse: { value: 0 },
+      uSpeedNorm: { value: 0 },
       uDuskGradeMix: { value: 1.0 },
       uWireframeMix: { value: initialPreset.wireframeMix },
       uIridescentMix: { value: initialPreset.iridescentMix },
@@ -291,8 +305,9 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
    * @param {import('./contracts.js').WorldModePreset} [modePreset]
    * @param {number} [boostAmount=0]
    * @param {number} [txPulse=0]
+   * @param {number} [speedNorm=0]
    */
-  function update(dt, time, modePreset, boostAmount = 0, txPulse = 0) {
+  function update(dt, time, modePreset, boostAmount = 0, txPulse = 0, speedNorm = 0) {
     if (!sharedUniforms && Number.isFinite(time)) {
       shared.uTime.value = time;
     }
@@ -336,6 +351,9 @@ export function createPostPipeline(THREE, renderer, scene, camera, sharedUniform
 
     cyberPass.uniforms.uBoost.value += (activeBoost - cyberPass.uniforms.uBoost.value) * 0.35;
     cyberPass.uniforms.uTxPulse.value = activeTx;
+    const targetSpeedNorm = Math.max(0, Math.min(1, Number.isFinite(speedNorm) ? speedNorm : 0));
+    cyberPass.uniforms.uSpeedNorm.value +=
+      (targetSpeedNorm - cyberPass.uniforms.uSpeedNorm.value) * alpha;
   }
 
   /**

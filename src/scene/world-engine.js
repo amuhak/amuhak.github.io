@@ -26,6 +26,7 @@ import { createCitySpectacle } from "./spectacle.js";
 import { createCarEffects } from "./car-fx.js";
 import { createSpeedGates } from "./gates.js";
 import { createStreetLife } from "./street-life.js";
+import { createCyberRival } from "./rival.js";
 
 const SKY_MOOD_OVERRIDES = {
   dawn: {
@@ -265,6 +266,7 @@ export class WorldEngine {
     this.carFx = createCarEffects(THREE, this.sharedUniforms);
     this.speedGates = createSpeedGates(THREE, this.sharedUniforms);
     this.streetLife = createStreetLife(THREE, this.sharedUniforms);
+    this.rival = createCyberRival(THREE, this.sharedUniforms);
 
     this.scene.add(
       this.weather.group,
@@ -273,10 +275,19 @@ export class WorldEngine {
       this.streetLife.group,
       this.spectacle.group,
       this.speedGates.group,
+      this.rival.group,
       this.playerCar.group,
       this.carFx.group,
       this.traffic.group
     );
+
+    // Tactical EMP / LiDAR scan pulse state
+    this._empPulse = {
+      active: false,
+      elapsedMs: 0,
+      durationMs: 900,
+      cooldownUntil: 0,
+    };
 
     // Atmosphere Director & Freeze-Frame Photo Studio state
     this._atmosphereOverride = { skyMood: "default", rainOverride: null };
@@ -425,6 +436,7 @@ export class WorldEngine {
       heading: WORLD.CAR_SPAWN.heading,
       cameraMode: this.driveController.cameraMode,
       circuit: this.speedGates.getState(),
+      rival: this.rival.getState(),
       district: this.city.districts[1] || WORLD.DISTRICTS[0],
       weatherLabel: `FREE DRIVE // ${initialPreset.weatherLabel}`,
       cityHalfSize: WORLD.CITY_HALF_SIZE,
@@ -725,6 +737,55 @@ export class WorldEngine {
     return Boolean(this.driveController.autoDrive);
   }
 
+  triggerEmpPulse() {
+    if (this.disposed) return false;
+    const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+    if (now < this._empPulse.cooldownUntil) return false;
+
+    this._empPulse.active = true;
+    this._empPulse.elapsedMs = 0;
+    this._empPulse.cooldownUntil = now + 1100;
+
+    if (!this._tx.active) {
+      this.sharedUniforms.uScanOrigin.value.set(
+        this.driveController.x,
+        this.driveController.y + 1.0,
+        this.driveController.z
+      );
+      this.sharedUniforms.uScanRadius.value = 0;
+      this.sharedUniforms.uScanActive.value = 0.05;
+    }
+
+    this.driveController.addCameraShake(0.14);
+    if (this.driveActive) {
+      this.driveController.addBoost(0.25);
+    }
+    this._syncLoop();
+    return true;
+  }
+
+  toggleRival() {
+    if (this.disposed) return false;
+    return this.rival.toggle({
+      x: this.driveController.x,
+      z: this.driveController.z,
+      heading: this.driveController.heading,
+    });
+  }
+
+  setRivalActive(active) {
+    if (this.disposed) return false;
+    return this.rival.setActive(active, {
+      x: this.driveController.x,
+      z: this.driveController.z,
+      heading: this.driveController.heading,
+    });
+  }
+
+  isRivalActive() {
+    return Boolean(this.rival?.isActive());
+  }
+
   setCarLivery(liveryId) {
     if (this.disposed) return false;
     return this.playerCar.setLivery(liveryId);
@@ -845,6 +906,8 @@ export class WorldEngine {
       driveActive: this.driveActive,
       flightActive: Boolean(this.driveController.flightActive),
       autoDrive: Boolean(this.driveController.autoDrive),
+      rivalActive: this.isRivalActive(),
+      rivalGap: this.rival ? this.rival.getState().gapMeters : 0,
       altitude: Number(Math.max(0, this.driveController.y - WORLD.CAR_SPAWN.y).toFixed(1)),
       photoActive: this.photoActive,
       speedKmh: Math.round(this._hudTelemetry.speedKmh || 0),
@@ -904,6 +967,7 @@ export class WorldEngine {
 
     this.driveController?.dispose?.();
     this.postPipeline?.dispose?.();
+    this.rival?.dispose?.();
     this.speedGates?.dispose?.();
     this.carFx?.dispose?.();
     this.spectacle?.dispose?.();
@@ -1383,8 +1447,35 @@ export class WorldEngine {
     // 1. Update 3D mode transition & spherical scan-wave
     const txPulse = this._updateTransition(dt);
 
+    // 1B. Update tactical EMP / LiDAR scan wave (mode transitions always take priority!)
+    let empTxPulse = 0;
+    if (this._empPulse.active) {
+      this._empPulse.elapsedMs += dt * 1000;
+      const rawT = clamp(this._empPulse.elapsedMs / this._empPulse.durationMs, 0, 1);
+      if (!this._tx.active) {
+        this.sharedUniforms.uScanOrigin.value.set(
+          this.driveController.x,
+          this.driveController.y + 1.0,
+          this.driveController.z
+        );
+        this.sharedUniforms.uScanRadius.value = rawT * SCAN_MAX_RADIUS;
+        const attack = smoothstep(0.0, 0.08, rawT);
+        const decay = 1.0 - smoothstep(0.72, 1.0, rawT);
+        this.sharedUniforms.uScanActive.value = attack * decay;
+      }
+      empTxPulse = Math.sin(Math.PI * rawT) * 0.45;
+      if (rawT >= 1) {
+        this._empPulse.active = false;
+        if (!this._tx.active) {
+          this.sharedUniforms.uScanActive.value = 0;
+          this.sharedUniforms.uScanRadius.value = 0;
+        }
+      }
+    }
+
     // 2. Step vehicle physics & camera (Free Drive owns camera; Scroll Tour owns camera otherwise)
     const driveTel = this.driveController.update(dt, this.elapsed);
+    driveTel.y = this.driveController.y;
 
     if (!this.driveActive) {
       this._updateTourCamera(dt, dt === 0);
@@ -1415,7 +1506,7 @@ export class WorldEngine {
     this.playerCar.group.updateMatrixWorld(true);
     this.carFx.update(dt, this.elapsed, driveTel, this.playerCar.group.matrixWorld);
 
-    // Update interactive Speed Gates circuit & drift scoring
+    // Update interactive Speed Gates / Aerial Sky-Rings circuit & drift scoring
     const gateEvent = this.speedGates.update(
       dt,
       this.elapsed,
@@ -1429,12 +1520,25 @@ export class WorldEngine {
       this.onGatePass?.(gateEvent);
     }
 
+    // Update holographic Cyber-Rival ghost racer
+    this.rival.update(dt, this.elapsed, driveTel, this.driveActive);
+
+    const speedNorm = this.driveActive
+      ? clamp(
+          ((driveTel.speedKmh * 0.621371 - 85) / 110) +
+            this.sharedUniforms.uBoostIntensity.value * 0.55,
+          0,
+          1
+        )
+      : 0;
+
     this.postPipeline.update(
       dt,
       this.elapsed,
       preset,
       this.sharedUniforms.uBoostIntensity.value,
-      txPulse
+      Math.max(txPulse, empTxPulse),
+      speedNorm
     );
 
     // 4. Populate & forward live Free Drive HUD + Audio telemetry
@@ -1457,6 +1561,7 @@ export class WorldEngine {
     ht.altitude = driveTel.altitude || 0;
     ht.photoActive = this.photoActive;
     ht.circuit = this.speedGates.getState();
+    ht.rival = this.rival.getState();
     ht.district = driveTel.district;
     ht.weatherLabel = `FREE DRIVE // ${preset.weatherLabel}`;
     ht.traffic = this.traffic.getTrafficPositions();

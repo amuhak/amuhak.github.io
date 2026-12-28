@@ -220,6 +220,29 @@ const boot = () => {
     return Boolean(renderer.setAutoDrive?.(val));
   };
 
+  const toggleRival = () => {
+    if (!supportsDrive) return false;
+    if (!driveActive) setDrive(true);
+    const active = Boolean(renderer.toggleRival?.());
+    audio.playTick();
+    return active;
+  };
+
+  const setRival = (val) => {
+    if (!supportsDrive) return false;
+    if (val && !driveActive) setDrive(true);
+    return Boolean(renderer.setRivalActive?.(val));
+  };
+
+  const triggerEmpPulse = () => {
+    if (!supportsDrive) return false;
+    const fired = Boolean(renderer.triggerEmpPulse?.());
+    if (fired) {
+      audio.playEmpPulse?.();
+    }
+    return fired;
+  };
+
   const toggleGarage = (forceState) => {
     if (!supportsDrive) return false;
     const next = typeof forceState === "boolean" ? forceState : !garageStudio?.garageOpen;
@@ -266,6 +289,8 @@ const boot = () => {
     onChangeAtmosphere: (opts) => renderer.setAtmosphereOverride?.(opts),
     onToggleFlight: () => toggleFlight(),
     onToggleAutoDrive: () => toggleAutoDrive(),
+    onToggleRival: () => toggleRival(),
+    onTriggerEmp: () => triggerEmpPulse(),
     onTogglePhoto: (open) => setPhotoMode(open),
     onChangePhotoParams: (params) => renderer.setPhotoParams?.(params),
     onSnapPhoto: (plate) => snapPhoto(plate),
@@ -316,6 +341,8 @@ const boot = () => {
     onToggleRadio: toggleRadio,
     onToggleFlight: toggleFlight,
     onToggleAutoDrive: toggleAutoDrive,
+    onToggleRival: toggleRival,
+    onTriggerEmp: triggerEmpPulse,
     onToggleGarage: () => toggleGarage(),
     onTogglePhoto: () => setPhotoMode(),
   });
@@ -332,6 +359,8 @@ const boot = () => {
     onCycleCamera: cycleCamera,
     onToggleFlight: toggleFlight,
     onToggleAutoDrive: toggleAutoDrive,
+    onToggleRival: toggleRival,
+    onTriggerEmp: triggerEmpPulse,
     onToggleGarage: () => toggleGarage(true),
     onTogglePhoto: () => setPhotoMode(true),
     onTeleportEdenFalls: () => {
@@ -366,6 +395,7 @@ const boot = () => {
       radio: Boolean(audio.radioEnabled),
       auto: controller.autoEnabled,
       drive: driveActive,
+      rival: Boolean(renderer.isRivalActive?.()),
     }),
     onTick: () => audio.playTick(),
   });
@@ -429,6 +459,16 @@ const boot = () => {
         e.preventDefault();
         toggleAutoDrive();
       }
+    } else if (e.key === "b" || e.key === "B") {
+      if (!e.repeat && supportsDrive) {
+        e.preventDefault();
+        toggleRival();
+      }
+    } else if (e.key === "x" || e.key === "X") {
+      if (!e.repeat && supportsDrive) {
+        e.preventDefault();
+        triggerEmpPulse();
+      }
     } else if (e.key === "g" || e.key === "G") {
       if (!e.repeat && supportsDrive) {
         e.preventDefault();
@@ -474,6 +514,9 @@ const boot = () => {
     setFlight: (v) => setFlight(v),
     toggleAutoDrive: () => toggleAutoDrive(),
     setAutoDrive: (v) => setAutoDrive(v),
+    toggleRival: () => toggleRival(),
+    setRival: (v) => setRival(v),
+    triggerEmpPulse: () => triggerEmpPulse(),
     setLivery: (id) => {
       const ok = Boolean(renderer.setCarLivery?.(id));
       garageStudio?.syncState({ livery: id });

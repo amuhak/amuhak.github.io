@@ -179,8 +179,34 @@
 
 .drive-hud__circuit-drift[hidden],
 .drive-hud__circuit-alt[hidden],
-.drive-hud__circuit-auto[hidden] {
+.drive-hud__circuit-auto[hidden],
+.drive-hud__circuit-rival[hidden] {
   display: none;
+}
+
+.drive-hud__circuit-rival {
+  padding: 0.08rem 0.38rem;
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: #ffffff;
+  background: #ff2a85;
+  border-radius: 2px;
+  text-shadow: none;
+}
+
+.drive-hud__btn--rival.is-on {
+  border-color: #ff2a85;
+  background: rgba(255, 42, 133, 0.24);
+  color: #ff7ab5;
+  box-shadow: var(--drive-shadow), 0 0 16px rgba(255, 42, 133, 0.42);
+}
+
+.drive-hud__btn--emp:hover,
+.drive-hud__btn--emp:active {
+  border-color: #38f4ff;
+  background: rgba(56, 244, 255, 0.22);
+  color: #38f4ff;
+  box-shadow: var(--drive-shadow), 0 0 14px rgba(56, 244, 255, 0.35);
 }
 
 .drive-hud__circuit-auto {
@@ -357,7 +383,8 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   align-items: center;
-  gap: 0.42rem;
+  max-width: min(620px, 50vw);
+  gap: 0.34rem;
   pointer-events: auto;
 }
 
@@ -981,6 +1008,8 @@
   .drive-hud__btn--cam,
   .drive-hud__btn--radio,
   .drive-hud__btn--autodrive,
+  .drive-hud__btn--rival,
+  .drive-hud__btn--emp,
   .drive-hud__btn--flight,
   .drive-hud__btn--garage,
   .drive-hud__btn--photo,
@@ -994,6 +1023,7 @@
     grid-template-columns: auto auto;
     justify-items: end;
     align-items: center;
+    max-width: none;
     gap: 0.36rem;
   }
 

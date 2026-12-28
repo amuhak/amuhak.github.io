@@ -183,6 +183,39 @@ function buildTrafficSedanGeometry(THREE) {
 }
 
 /**
+ * Builds 4 crisp recessed window quads (sloped windshield, rear fastback backlight,
+ * left/right side window strips) so AI sedans keep their clearcoat metallic roof & pillars.
+ */
+function buildTrafficGlassGeometry(THREE) {
+  const windshield = new THREE.BoxGeometry(1.14, 0.035, 0.62);
+  windshield.rotateX(0.56);
+  windshield.translate(0, 0.92, -0.78);
+
+  const rearGlass = new THREE.BoxGeometry(1.12, 0.035, 0.70);
+  rearGlass.rotateX(-0.43);
+  rearGlass.translate(0, 0.95, 1.10);
+
+  const sideL = new THREE.BoxGeometry(0.035, 0.26, 1.42);
+  sideL.rotateZ(-0.34);
+  sideL.translate(-0.62, 0.91, 0.14);
+
+  const sideR = new THREE.BoxGeometry(0.035, 0.26, 1.42);
+  sideR.rotateZ(0.34);
+  sideR.translate(0.62, 0.91, 0.14);
+
+  return mergeNormalized([windshield, rearGlass, sideL, sideR]);
+}
+
+/**
+ * Builds glowing amber rooftop TAXI cap sign positioned cleanly on the sedan roof.
+ */
+function buildTaxiCapGeometry(THREE) {
+  const cap = new THREE.BoxGeometry(0.46, 0.14, 0.22);
+  cap.translate(0, 1.29, 0.08);
+  return cap;
+}
+
+/**
  * Builds twin cool-white headlight strip geometry facing `-Z`.
  */
 function buildTrafficHeadlightsGeometry(THREE) {
@@ -482,10 +515,12 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   const spinnerCount = spinnerDefs.length;
 
   // =========================================================================
-  // 1. GROUND TRAFFIC INSTANCED MESHES (5 draw calls for 24 cars + shadows)
+  // 1. GROUND TRAFFIC INSTANCED MESHES (7 draw calls for 32 cars + glass + taxis + shadows)
   // =========================================================================
 
   const carBodyGeo = buildTrafficSedanGeometry(THREE);
+  const carGlassGeo = buildTrafficGlassGeometry(THREE);
+  const taxiCapGeo = buildTaxiCapGeometry(THREE);
   const carWheelsGeo = buildTrafficWheelsGeometry(THREE);
   const carHeadlightGeo = buildTrafficHeadlightsGeometry(THREE);
   const carTaillightGeo = buildTrafficTaillightsGeometry(THREE);
@@ -504,6 +539,24 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     sharedUniforms,
     { gridScale: 1.35, interiorDim: 0.14, iridescentStrength: 0.55 }
   );
+
+  const carGlassMat = new THREE.MeshStandardMaterial({
+    color: 0x060b14,
+    metalness: 0.28,
+    roughness: 0.12,
+    envMapIntensity: 1.25,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
+  });
+
+  const taxiCapMat = new THREE.MeshStandardMaterial({
+    color: 0xffc844,
+    emissive: 0xffaa22,
+    emissiveIntensity: 1.15,
+    roughness: 0.22,
+    metalness: 0.1,
+  });
 
   const carWheelMat = injectWorldModeShader(
     new THREE.MeshStandardMaterial({
@@ -544,13 +597,22 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     polygonOffsetUnits: -1,
   });
 
+  const taxiIndices = groundDefs.reduce(
+    (acc, d, idx) => (d.kind === "ground" && idx % 3 === 0 ? [...acc, idx] : acc),
+    []
+  );
+
   const trafficBodyMesh = new THREE.InstancedMesh(carBodyGeo, carBodyMat, groundCount);
+  const trafficGlassMesh = new THREE.InstancedMesh(carGlassGeo, carGlassMat, groundCount);
+  const trafficTaxiMesh = new THREE.InstancedMesh(taxiCapGeo, taxiCapMat, taxiIndices.length);
   const trafficWheelsMesh = new THREE.InstancedMesh(carWheelsGeo, carWheelMat, groundCount);
   const trafficHeadlightMesh = new THREE.InstancedMesh(carHeadlightGeo, carHeadlightMat, groundCount);
   const trafficTaillightMesh = new THREE.InstancedMesh(carTaillightGeo, carTaillightMat, groundCount);
   const trafficShadowMesh = new THREE.InstancedMesh(carShadowGeo, carShadowMat, groundCount);
 
   trafficBodyMesh.frustumCulled = false;
+  trafficGlassMesh.frustumCulled = false;
+  trafficTaxiMesh.frustumCulled = false;
   trafficWheelsMesh.frustumCulled = false;
   trafficHeadlightMesh.frustumCulled = false;
   trafficTaillightMesh.frustumCulled = false;
@@ -569,6 +631,8 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   group.add(
     trafficShadowMesh,
     trafficBodyMesh,
+    trafficGlassMesh,
+    trafficTaxiMesh,
     trafficWheelsMesh,
     trafficHeadlightMesh,
     trafficTaillightMesh
@@ -674,6 +738,7 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
 
     // 3A. Advance curved-boulevard + street + elevated viaduct traffic
     let posIdx = 0;
+    let taxiIdx = 0;
     for (let i = 0; i < groundCount; i += 1) {
       const car = groundDefs[i];
       let carY = WORLD.ROAD_Y;
@@ -722,9 +787,15 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
       dummy.updateMatrix();
 
       trafficBodyMesh.setMatrixAt(i, dummy.matrix);
+      trafficGlassMesh.setMatrixAt(i, dummy.matrix);
       trafficWheelsMesh.setMatrixAt(i, dummy.matrix);
       trafficHeadlightMesh.setMatrixAt(i, dummy.matrix);
       trafficTaillightMesh.setMatrixAt(i, dummy.matrix);
+
+      if (taxiIdx < taxiIndices.length && taxiIndices[taxiIdx] === i) {
+        trafficTaxiMesh.setMatrixAt(taxiIdx, dummy.matrix);
+        taxiIdx += 1;
+      }
 
       // Grounded contact shadow sits flat 1.2cm above deck/road surface
       shadowDummy.position.set(car.x, carY + 0.014, car.z);
@@ -743,6 +814,8 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     }
 
     trafficBodyMesh.instanceMatrix.needsUpdate = true;
+    trafficGlassMesh.instanceMatrix.needsUpdate = true;
+    trafficTaxiMesh.instanceMatrix.needsUpdate = true;
     trafficWheelsMesh.instanceMatrix.needsUpdate = true;
     trafficHeadlightMesh.instanceMatrix.needsUpdate = true;
     trafficTaillightMesh.instanceMatrix.needsUpdate = true;
@@ -823,11 +896,15 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
 
   function dispose() {
     carBodyGeo.dispose();
+    carGlassGeo.dispose();
+    taxiCapGeo.dispose();
     carWheelsGeo.dispose();
     carHeadlightGeo.dispose();
     carTaillightGeo.dispose();
     carShadowGeo.dispose();
     carBodyMat.dispose();
+    carGlassMat.dispose();
+    taxiCapMat.dispose();
     carWheelMat.dispose();
     carHeadlightMat.dispose();
     carTaillightMat.dispose();

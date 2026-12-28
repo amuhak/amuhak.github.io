@@ -65,6 +65,8 @@ export class CommandDeck {
     onCycleCamera,
     onToggleFlight,
     onToggleAutoDrive,
+    onToggleRival,
+    onTriggerEmp,
     onToggleGarage,
     onTogglePhoto,
     onTeleportEdenFalls,
@@ -83,6 +85,8 @@ export class CommandDeck {
     this.onCycleCamera = onCycleCamera;
     this.onToggleFlight = onToggleFlight;
     this.onToggleAutoDrive = onToggleAutoDrive;
+    this.onToggleRival = onToggleRival;
+    this.onTriggerEmp = onTriggerEmp;
     this.onToggleGarage = onToggleGarage;
     this.onTogglePhoto = onTogglePhoto;
     this.onTeleportEdenFalls = onTeleportEdenFalls;
@@ -213,9 +217,10 @@ export class CommandDeck {
         audio: Boolean(s.audio),
         auto: Boolean(s.auto),
         drive: Boolean(s.drive),
+        rival: Boolean(s.rival),
       };
     } catch {
-      return { mode: "voltage", zen: false, audio: false, auto: false, drive: false };
+      return { mode: "voltage", zen: false, audio: false, auto: false, drive: false, rival: false };
     }
   }
 
@@ -314,6 +319,26 @@ export class CommandDeck {
         keywords: "auto drive autopilot cruise self driving tour autonomous u",
         key: "U",
         run: () => this.onToggleAutoDrive?.(),
+      },
+      {
+        id: "ctrl-rival",
+        group: "CONTROLS",
+        title: "Toggle Cyber-Rival Ghost Race",
+        subtitle: "Spawn a holographic rival supercar racing the boulevard loop",
+        keywords: "rival ghost race duel opponent holographic b",
+        key: "B",
+        badge: (state) =>
+          state.rival ? { text: "ON", tone: "on" } : { text: "OFF", tone: "off" },
+        run: () => this.onToggleRival?.(),
+      },
+      {
+        id: "ctrl-emp",
+        group: "CONTROLS",
+        title: "Fire Tactical LiDAR Scan Pulse",
+        subtitle: "Sweep a 3D holographic scan wave across the city +25% Nitro",
+        keywords: "emp lidar scan pulse ping wave nitro x",
+        key: "X",
+        run: () => this.onTriggerEmp?.(),
       },
       {
         id: "ctrl-flight",

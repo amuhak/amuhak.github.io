@@ -5,11 +5,13 @@
  * tracks lap time + live drift score + top speed, and exposes next-gate coordinates for the minimap.
  */
 
-import { getBoulevardCenterX, getBoulevardSlope } from "./contracts.js";
+import { WORLD, getBoulevardCenterX, getBoulevardSlope } from "./contracts.js";
 
 const KMH_TO_MPH = 0.621371;
 const GATE_TRIGGER_RADIUS = 8.8;
 const GATE_TRIGGER_RADIUS_SQ = GATE_TRIGGER_RADIUS * GATE_TRIGGER_RADIUS;
+const SKY_TRIGGER_RADIUS = 10.5;
+const SKY_TRIGGER_RADIUS_SQ = SKY_TRIGGER_RADIUS * SKY_TRIGGER_RADIUS;
 const GATE_COOLDOWN_SEC = 1.0;
 
 const GATE_DEFS = [
@@ -19,6 +21,15 @@ const GATE_DEFS = [
   { id: 4, name: "NORTH EXPRESS TURN", x: 32, z: -48, yaw: -Math.PI * 0.5 },
   { id: 5, name: "EDEN FALLS OVERLOOK", x: 64, z: -14, yaw: Math.PI },
   { id: 6, name: "SOUTH RETURN CHICANE", x: 32, z: 48, yaw: Math.PI * 0.5 },
+];
+
+const SKY_GATE_DEFS = [
+  { id: 1, name: "NORTH CANYON ENTRY", x: getBoulevardCenterX(-6), y: 26, z: -6, yaw: Math.atan(getBoulevardSlope(-6)) },
+  { id: 2, name: "SKYBRIDGE OVERFLY", x: getBoulevardCenterX(-52), y: 34, z: -52, yaw: Math.atan(getBoulevardSlope(-52)) },
+  { id: 3, name: "SPIRE APEX RING", x: 16, y: 48, z: -108, yaw: -Math.PI * 0.35 },
+  { id: 4, name: "HIGHWAY EXPRESS SKY", x: 52, y: 40, z: -56, yaw: Math.PI * 0.92 },
+  { id: 5, name: "EDEN FALLS CREST", x: 44, y: 28, z: -8, yaw: Math.PI },
+  { id: 6, name: "BOULEVARD RETURN", x: 14, y: 24, z: 38, yaw: Math.PI * 0.45 },
 ];
 
 /**
@@ -114,6 +125,57 @@ export function createSpeedGates(THREE, sharedUniforms) {
     return { def, index, group: g, trimMat, curtainMat, chevrons };
   });
 
+  // Aerial Holographic Sky-Rings (shown strictly during Spinner VTOL Flight Mode)
+  const skyOuterGeo = trackGeo(new THREE.TorusGeometry(8.4, 0.24, 8, 28));
+  const skyInnerGeo = trackGeo(new THREE.TorusGeometry(7.5, 0.09, 6, 24));
+  const skyTickGeo = trackGeo(new THREE.BoxGeometry(0.32, 1.5, 0.32));
+
+  const skyGates = SKY_GATE_DEFS.map((def, index) => {
+    const g = new THREE.Group();
+    g.position.set(def.x, def.y, def.z);
+    g.rotation.y = def.yaw;
+    g.visible = false;
+    group.add(g);
+
+    const outerMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0x38f4ff,
+        transparent: true,
+        opacity: 0.18,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    const innerMat = trackMat(
+      new THREE.MeshBasicMaterial({
+        color: 0xfcee09,
+        transparent: true,
+        opacity: 0.14,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+
+    const outerRing = new THREE.Mesh(skyOuterGeo, outerMat);
+    outerRing.renderOrder = 5;
+    g.add(outerRing);
+
+    const innerRing = new THREE.Mesh(skyInnerGeo, innerMat);
+    innerRing.renderOrder = 5;
+    g.add(innerRing);
+
+    // 4 cardinal corner ticks
+    for (let k = 0; k < 4; k += 1) {
+      const ang = k * (Math.PI * 0.5);
+      const tick = new THREE.Mesh(skyTickGeo, outerMat);
+      tick.position.set(Math.cos(ang) * 9.0, Math.sin(ang) * 9.0, 0);
+      tick.rotation.z = ang + Math.PI * 0.5;
+      g.add(tick);
+    }
+
+    return { def, index, group: g, outerRing, innerRing, outerMat, innerMat };
+  });
+
   // Reusable expanding holographic shockwave torus ring
   const shockGeo = trackGeo(new THREE.TorusGeometry(1.0, 0.08, 10, 42));
   const shockMat = trackMat(
@@ -130,12 +192,21 @@ export function createSpeedGates(THREE, sharedUniforms) {
   shockRing.renderOrder = 6;
   group.add(shockRing);
 
-  // Circuit & drift state
+  // Ground circuit & drift state
   let activeGateIndex = 0;
   let gatesCleared = 0;
   let activeRun = false;
   let lapTimeSec = 0;
   let bestLapSec = null;
+
+  // Separate aerial Sky-Ring course state
+  let aerialGateIndex = 0;
+  let aerialCleared = 0;
+  let aerialRun = false;
+  let aerialLapSec = 0;
+  let aerialBestLapSec = null;
+  let isAerialMode = false;
+
   let cooldownSec = 0;
   let shockAge = 99;
   let currentDriftPts = 0;
@@ -146,6 +217,7 @@ export function createSpeedGates(THREE, sharedUniforms) {
   // Pre-allocated state payload returned by getState() (0 per-frame GC)
   const activeGateInfo = {
     x: GATE_DEFS[0].x,
+    y: 0,
     z: GATE_DEFS[0].z,
     index: 0,
     name: GATE_DEFS[0].name,
@@ -161,6 +233,7 @@ export function createSpeedGates(THREE, sharedUniforms) {
     bestDrift: 0,
     topSpeedMph: 0,
     activeRun: false,
+    isAerial: false,
   };
 
   // Pre-allocated pass event payload
@@ -174,6 +247,7 @@ export function createSpeedGates(THREE, sharedUniforms) {
     bestLapSec: null,
     lapCompleted: false,
     boostReward: 0.38,
+    isAerial: false,
   };
 
   function reset() {
@@ -181,6 +255,10 @@ export function createSpeedGates(THREE, sharedUniforms) {
     gatesCleared = 0;
     activeRun = false;
     lapTimeSec = 0;
+    aerialGateIndex = 0;
+    aerialCleared = 0;
+    aerialRun = false;
+    aerialLapSec = 0;
     cooldownSec = 0;
     currentDriftPts = 0;
     shockAge = 99;
@@ -188,20 +266,40 @@ export function createSpeedGates(THREE, sharedUniforms) {
   }
 
   function getState() {
-    const def = GATE_DEFS[activeGateIndex];
-    activeGateInfo.x = def.x;
-    activeGateInfo.z = def.z;
-    activeGateInfo.index = activeGateIndex;
-    activeGateInfo.name = def.name;
+    if (isAerialMode) {
+      const def = SKY_GATE_DEFS[aerialGateIndex];
+      activeGateInfo.x = def.x;
+      activeGateInfo.y = def.y;
+      activeGateInfo.z = def.z;
+      activeGateInfo.index = aerialGateIndex;
+      activeGateInfo.name = def.name;
 
-    statePayload.gatesCleared = gatesCleared;
-    statePayload.lapTimeSec = lapTimeSec;
-    statePayload.bestLapSec = bestLapSec;
+      statePayload.gatesCleared = aerialCleared;
+      statePayload.totalGates = SKY_GATE_DEFS.length;
+      statePayload.lapTimeSec = aerialLapSec;
+      statePayload.bestLapSec = aerialBestLapSec;
+      statePayload.activeRun = aerialRun;
+      statePayload.isAerial = true;
+    } else {
+      const def = GATE_DEFS[activeGateIndex];
+      activeGateInfo.x = def.x;
+      activeGateInfo.y = 0;
+      activeGateInfo.z = def.z;
+      activeGateInfo.index = activeGateIndex;
+      activeGateInfo.name = def.name;
+
+      statePayload.gatesCleared = gatesCleared;
+      statePayload.totalGates = GATE_DEFS.length;
+      statePayload.lapTimeSec = lapTimeSec;
+      statePayload.bestLapSec = bestLapSec;
+      statePayload.activeRun = activeRun;
+      statePayload.isAerial = false;
+    }
+
     statePayload.currentDriftPts = Math.round(currentDriftPts);
     statePayload.totalDriftScore = Math.round(totalDriftScore);
     statePayload.bestDrift = Math.round(bestDrift);
     statePayload.topSpeedMph = Math.round(topSpeedMph);
-    statePayload.activeRun = activeRun;
     return statePayload;
   }
 
@@ -218,11 +316,15 @@ export function createSpeedGates(THREE, sharedUniforms) {
     const accentPrimary = sharedUniforms?.uAccentPrimary?.value;
     const accentSecondary = sharedUniforms?.uAccentSecondary?.value;
 
-    // 1. Show holographic speed gates strictly in Free Drive so portfolio hero stays pure & cinematic
+    const isFlight = Boolean(driveActive && carState?.flightActive);
+    isAerialMode = isFlight;
+
+    // 1A. Ground speed gates visible strictly in ground Free Drive
+    const showGround = Boolean(driveActive && !isFlight);
     for (let i = 0; i < gates.length; i += 1) {
       const gate = gates[i];
-      gate.group.visible = Boolean(driveActive);
-      if (!driveActive) continue;
+      gate.group.visible = showGround;
+      if (!showGround) continue;
 
       const isNext = i === activeGateIndex;
 
@@ -252,6 +354,28 @@ export function createSpeedGates(THREE, sharedUniforms) {
       }
     }
 
+    // 1B. Aerial Sky-Rings visible strictly during Spinner VTOL Flight Mode
+    for (let i = 0; i < skyGates.length; i += 1) {
+      const ring = skyGates[i];
+      ring.group.visible = isFlight;
+      if (!isFlight) continue;
+
+      const isNext = i === aerialGateIndex;
+      if (accentSecondary) ring.outerMat.color.copy(accentSecondary);
+      if (accentPrimary) ring.innerMat.color.copy(accentPrimary);
+
+      if (isNext) {
+        const pulse = 0.5 + 0.5 * Math.sin(time * 4.5);
+        ring.outerMat.opacity = 0.48 + 0.2 * pulse; // capped <= 0.68 to avoid bloom whiteout
+        ring.innerMat.opacity = 0.36 + 0.18 * pulse;
+        ring.innerRing.rotation.z = time * 0.9;
+        ring.outerRing.rotation.z = -time * 0.28;
+      } else {
+        ring.outerMat.opacity = 0.18;
+        ring.innerMat.opacity = 0.1;
+      }
+    }
+
     // 2. Expanding shockwave ring animation
     if (shockAge < 0.65) {
       shockAge += safeDt;
@@ -269,9 +393,12 @@ export function createSpeedGates(THREE, sharedUniforms) {
       return null;
     }
 
-    // 3. Track lap timer, top speed, and drift score
-    if (activeRun) {
+    // 3. Track lap timers, top speed, and drift score
+    if (!isFlight && activeRun) {
       lapTimeSec += safeDt;
+    }
+    if (isFlight && aerialRun) {
+      aerialLapSec += safeDt;
     }
     if (cooldownSec > 0) {
       cooldownSec = Math.max(0, cooldownSec - safeDt);
@@ -283,7 +410,7 @@ export function createSpeedGates(THREE, sharedUniforms) {
       topSpeedMph = speedMph;
     }
 
-    if (carState.drifting && speedKmh > 32) {
+    if (!isFlight && carState.drifting && speedKmh > 32) {
       currentDriftPts += safeDt * speedKmh * 2.4;
     } else if (currentDriftPts > 0) {
       if (currentDriftPts >= 40) {
@@ -295,51 +422,103 @@ export function createSpeedGates(THREE, sharedUniforms) {
       currentDriftPts = 0;
     }
 
-    // 4. Pass-through detection against active next gate
+    // 4. Pass-through detection against active ground gate or 3D aerial Sky-Ring
     if (cooldownSec <= 0) {
-      const def = GATE_DEFS[activeGateIndex];
-      const dx = carState.x - def.x;
-      const dz = carState.z - def.z;
-      if (dx * dx + dz * dz <= GATE_TRIGGER_RADIUS_SQ) {
-        const passedIndex = activeGateIndex;
-        const passedName = def.name;
-        let lapCompleted = false;
+      if (isFlight) {
+        const def = SKY_GATE_DEFS[aerialGateIndex];
+        const carY = Number.isFinite(carState.y)
+          ? carState.y
+          : WORLD.CAR_SPAWN.y + (Number(carState.altitude) || 0);
+        const dx = carState.x - def.x;
+        const dy = carY - def.y;
+        const dz = carState.z - def.z;
+        if (dx * dx + dy * dy + dz * dz <= SKY_TRIGGER_RADIUS_SQ) {
+          const passedIndex = aerialGateIndex;
+          const passedName = def.name;
+          let lapCompleted = false;
 
-        if (!activeRun && passedIndex === 0) {
-          activeRun = true;
-          lapTimeSec = 0;
-          gatesCleared = 1;
-        } else {
-          if (!activeRun) {
+          if (!aerialRun) {
+            aerialRun = true;
+            aerialLapSec = 0;
+            aerialCleared = 1;
+          } else {
+            aerialCleared += 1;
+            if (aerialCleared >= SKY_GATE_DEFS.length) {
+              lapCompleted = true;
+              if (aerialBestLapSec === null || aerialLapSec < aerialBestLapSec) {
+                aerialBestLapSec = aerialLapSec;
+              }
+              aerialLapSec = 0;
+              aerialCleared = 0;
+            }
+          }
+
+          shockRing.position.set(def.x, def.y, def.z);
+          shockRing.rotation.set(0, def.yaw, 0);
+          shockAge = 0;
+
+          aerialGateIndex = (aerialGateIndex + 1) % SKY_GATE_DEFS.length;
+          cooldownSec = GATE_COOLDOWN_SEC;
+
+          passEvent.gateIndex = passedIndex;
+          passEvent.gateName = passedName;
+          passEvent.gatesCleared = aerialCleared;
+          passEvent.totalGates = SKY_GATE_DEFS.length;
+          passEvent.lapTimeSec = aerialLapSec;
+          passEvent.bestLapSec = aerialBestLapSec;
+          passEvent.lapCompleted = lapCompleted;
+          passEvent.boostReward = 0.4;
+          passEvent.isAerial = true;
+          return passEvent;
+        }
+      } else {
+        const def = GATE_DEFS[activeGateIndex];
+        const dx = carState.x - def.x;
+        const dz = carState.z - def.z;
+        if (dx * dx + dz * dz <= GATE_TRIGGER_RADIUS_SQ) {
+          const passedIndex = activeGateIndex;
+          const passedName = def.name;
+          let lapCompleted = false;
+
+          if (!activeRun && passedIndex === 0) {
             activeRun = true;
             lapTimeSec = 0;
-          }
-          gatesCleared += 1;
-          if (gatesCleared >= GATE_DEFS.length) {
-            lapCompleted = true;
-            if (bestLapSec === null || lapTimeSec < bestLapSec) {
-              bestLapSec = lapTimeSec;
+            gatesCleared = 1;
+          } else {
+            if (!activeRun) {
+              activeRun = true;
+              lapTimeSec = 0;
             }
-            lapTimeSec = 0;
-            gatesCleared = 0;
+            gatesCleared += 1;
+            if (gatesCleared >= GATE_DEFS.length) {
+              lapCompleted = true;
+              if (bestLapSec === null || lapTimeSec < bestLapSec) {
+                bestLapSec = lapTimeSec;
+              }
+              lapTimeSec = 0;
+              gatesCleared = 0;
+            }
           }
+
+          // Fire expanding holographic shockwave at the passed gate
+          shockRing.position.set(def.x, 3.6, def.z);
+          shockRing.rotation.set(0, def.yaw, 0);
+          shockAge = 0;
+
+          activeGateIndex = (activeGateIndex + 1) % GATE_DEFS.length;
+          cooldownSec = GATE_COOLDOWN_SEC;
+
+          passEvent.gateIndex = passedIndex;
+          passEvent.gateName = passedName;
+          passEvent.gatesCleared = gatesCleared;
+          passEvent.totalGates = GATE_DEFS.length;
+          passEvent.lapTimeSec = lapTimeSec;
+          passEvent.bestLapSec = bestLapSec;
+          passEvent.lapCompleted = lapCompleted;
+          passEvent.boostReward = 0.38;
+          passEvent.isAerial = false;
+          return passEvent;
         }
-
-        // Fire expanding holographic shockwave at the passed gate
-        shockRing.position.set(def.x, 3.6, def.z);
-        shockRing.rotation.set(0, def.yaw, 0);
-        shockAge = 0;
-
-        activeGateIndex = (activeGateIndex + 1) % GATE_DEFS.length;
-        cooldownSec = GATE_COOLDOWN_SEC;
-
-        passEvent.gateIndex = passedIndex;
-        passEvent.gateName = passedName;
-        passEvent.gatesCleared = gatesCleared;
-        passEvent.lapTimeSec = lapTimeSec;
-        passEvent.bestLapSec = bestLapSec;
-        passEvent.lapCompleted = lapCompleted;
-        return passEvent;
       }
     }
 

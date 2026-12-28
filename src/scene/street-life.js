@@ -5,6 +5,7 @@
  * - Giant counter-rotating holographic orbital monument floating above the 140m north spire
  */
 
+import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
 import { getBoulevardCenterX, getBoulevardSlope } from "./contracts.js";
 
 const PED_COUNT = 48;
@@ -24,6 +25,57 @@ function createRng(seed) {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
+}
+
+function mergeNormalized(list) {
+  const prepped = list.map((src) => {
+    const g = src.index ? src.toNonIndexed() : src.clone();
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (g.attributes.uv) g.deleteAttribute("uv");
+    return g;
+  });
+  const merged = BufferGeometryUtils.mergeGeometries(prepped, false);
+  for (let i = 0; i < prepped.length; i += 1) prepped[i].dispose();
+  for (let i = 0; i < list.length; i += 1) list[i].dispose();
+  return merged;
+}
+
+function buildPedestrianBodyGeometry(THREE) {
+  const skirt = new THREE.CylinderGeometry(0.16, 0.24, 0.78, 8);
+  skirt.translate(0, 0.39, 0);
+
+  const torso = new THREE.CylinderGeometry(0.21, 0.15, 0.56, 8);
+  torso.translate(0, 1.02, 0);
+
+  const shoulders = new THREE.BoxGeometry(0.42, 0.16, 0.20);
+  shoulders.translate(0, 1.28, 0);
+
+  const collar = new THREE.CylinderGeometry(0.14, 0.16, 0.12, 8);
+  collar.translate(0, 1.38, 0);
+
+  const head = new THREE.SphereGeometry(0.115, 8, 7);
+  head.translate(0, 1.54, 0);
+
+  return mergeNormalized([skirt, torso, shoulders, collar, head]);
+}
+
+function buildUmbrellaDomeGeometry(THREE) {
+  const pts = [
+    new THREE.Vector2(0.0, 0.34),
+    new THREE.Vector2(0.14, 0.325),
+    new THREE.Vector2(0.30, 0.28),
+    new THREE.Vector2(0.44, 0.205),
+    new THREE.Vector2(0.54, 0.115),
+    new THREE.Vector2(0.61, 0.045),
+    new THREE.Vector2(0.64, 0.0),
+  ];
+  const dome = new THREE.LatheGeometry(pts, 14);
+  const stem = new THREE.CylinderGeometry(0.014, 0.014, 0.54, 6);
+  stem.translate(0, -0.18, 0);
+
+  const merged = mergeNormalized([dome, stem]);
+  merged.translate(0, 1.76, 0);
+  return merged;
 }
 
 /**
@@ -53,8 +105,7 @@ export function createStreetLife(THREE, sharedUniforms) {
   // =========================================================================
   // A. 48 CYBERPUNK RAIN-UMBRELLA PEDESTRIANS (2 InstancedMesh draw calls)
   // =========================================================================
-  const pedBodyGeo = trackGeo(new THREE.CylinderGeometry(0.16, 0.24, 1.52, 7));
-  pedBodyGeo.translate(0, 0.76, 0);
+  const pedBodyGeo = trackGeo(buildPedestrianBodyGeometry(THREE));
 
   const pedBodyMat = trackMat(
     new THREE.MeshStandardMaterial({
@@ -69,14 +120,13 @@ export function createStreetLife(THREE, sharedUniforms) {
   pedBodyMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   group.add(pedBodyMesh);
 
-  const pedUmbrellaGeo = trackGeo(new THREE.ConeGeometry(0.62, 0.28, 10, 1, true));
-  pedUmbrellaGeo.translate(0, 1.88, 0);
+  const pedUmbrellaGeo = trackGeo(buildUmbrellaDomeGeometry(THREE));
 
   const pedUmbrellaMat = trackMat(
     new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.78,
+      opacity: 0.72,
       side: THREE.DoubleSide,
     })
   );

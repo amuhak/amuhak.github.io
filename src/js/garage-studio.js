@@ -29,6 +29,8 @@ export class GarageStudio {
     onChangeAtmosphere = null,
     onToggleFlight = null,
     onToggleAutoDrive = null,
+    onToggleRival = null,
+    onTriggerEmp = null,
     onTogglePhoto = null,
     onChangePhotoParams = null,
     onSnapPhoto = null,
@@ -40,6 +42,8 @@ export class GarageStudio {
     this.onChangeAtmosphere = onChangeAtmosphere;
     this.onToggleFlight = onToggleFlight;
     this.onToggleAutoDrive = onToggleAutoDrive;
+    this.onToggleRival = onToggleRival;
+    this.onTriggerEmp = onTriggerEmp;
     this.onTogglePhoto = onTogglePhoto;
     this.onChangePhotoParams = onChangePhotoParams;
     this.onSnapPhoto = onSnapPhoto;
@@ -130,6 +134,8 @@ export class GarageStudio {
       <div class="gs-actions">
         <button type="button" class="gs-cta gs-cta--cyan" data-action="flight">SPINNER FLIGHT <kbd>T</kbd></button>
         <button type="button" class="gs-cta" data-action="photo">PHOTO STUDIO <kbd>P</kbd></button>
+        <button type="button" class="gs-cta" data-action="rival">CYBER RIVAL <kbd>B</kbd></button>
+        <button type="button" class="gs-cta" data-action="emp">LIDAR SCAN <kbd>X</kbd></button>
         <button type="button" class="gs-cta" data-action="autodrive" style="grid-column: 1 / -1;">AUTO DRIVE CRUISE <kbd>U</kbd></button>
       </div>
     `;
@@ -197,6 +203,14 @@ export class GarageStudio {
 
     on(this.garageEl.querySelector('[data-action="autodrive"]'), "click", () => {
       this.onToggleAutoDrive?.();
+    });
+
+    on(this.garageEl.querySelector('[data-action="rival"]'), "click", () => {
+      this.onToggleRival?.();
+    });
+
+    on(this.garageEl.querySelector('[data-action="emp"]'), "click", () => {
+      this.onTriggerEmp?.();
     });
 
     on(this.garageEl.querySelector('[data-action="photo"]'), "click", () => {

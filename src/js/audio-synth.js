@@ -320,6 +320,64 @@ export class CyberAudioEngine {
     osc.stop(now + 0.48);
   }
 
+  playEmpPulse() {
+    if (this.destroyed || !this.enabled || this._isDocumentHidden()) return;
+    const ctx = this._ensureContext();
+    if (!ctx) return;
+    if (ctx.state === "suspended") this._resumeContext(ctx);
+
+    const now = ctx.currentTime + 0.004;
+
+    // 1. Sub-bass sine drop (115 Hz -> 34 Hz)
+    const subOsc = ctx.createOscillator();
+    const subGain = ctx.createGain();
+    subOsc.type = "sine";
+    subOsc.frequency.setValueAtTime(115, now);
+    subOsc.frequency.exponentialRampToValueAtTime(34, now + 0.42);
+
+    subGain.gain.setValueAtTime(0.0001, now);
+    subGain.gain.linearRampToValueAtTime(0.28, now + 0.014);
+    subGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.44);
+
+    subOsc.connect(subGain);
+    subGain.connect(this.sfxBus);
+    subOsc.onended = () => {
+      subOsc.disconnect();
+      subGain.disconnect();
+    };
+    subOsc.start(now);
+    subOsc.stop(now + 0.46);
+
+    // 2. Resonant crystalline LiDAR sonar sweep (420 -> 1680 -> 980 Hz)
+    const pingOsc = ctx.createOscillator();
+    const pingFilter = ctx.createBiquadFilter();
+    const pingGain = ctx.createGain();
+
+    pingOsc.type = "triangle";
+    pingOsc.frequency.setValueAtTime(420, now);
+    pingOsc.frequency.exponentialRampToValueAtTime(1680, now + 0.22);
+    pingOsc.frequency.exponentialRampToValueAtTime(980, now + 0.55);
+
+    pingFilter.type = "bandpass";
+    pingFilter.frequency.setValueAtTime(1100, now);
+    pingFilter.Q.setValueAtTime(4.5, now);
+
+    pingGain.gain.setValueAtTime(0.0001, now);
+    pingGain.gain.linearRampToValueAtTime(0.15, now + 0.02);
+    pingGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.56);
+
+    pingOsc.connect(pingFilter);
+    pingFilter.connect(pingGain);
+    pingGain.connect(this.sfxBus);
+    pingOsc.onended = () => {
+      pingOsc.disconnect();
+      pingFilter.disconnect();
+      pingGain.disconnect();
+    };
+    pingOsc.start(now);
+    pingOsc.stop(now + 0.58);
+  }
+
   setMode(modeId) {
     if (this.destroyed) return;
     this.mode = clampMode(modeId);
