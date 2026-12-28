@@ -22,9 +22,14 @@ export function tubes(canvas) {
         }
     };
 }
+/** The ten lamps on the cards, one for each hidden neuron. */
+export function cells(canvas) {
+    const g = canvas.getContext('2d', { alpha: false }), at = new Float32Array(10).fill(-1);
+    return { canvas, tick(v, light) { let drew = false; for (let i = 0; i < 10; i++) { const a = Math.round(Math.min(1, v[i] / 9) ** .6 * light * 60) / 60; if (a === at[i]) continue; at[i] = a; drew = true; const x = i * 102 + 51; g.globalAlpha = 1; g.fillStyle = '#000'; g.fillRect(i * 102, 0, 102, 36); g.fillStyle = '#2a0f04'; g.beginPath(); g.arc(x, 18, 11, 0, 7); g.fill(); if (!a) continue; const c = g.createRadialGradient(x, 18, 3, x, 18, 46); c.addColorStop(0, 'rgba(255,120,30,.75)'); c.addColorStop(1, 'rgba(255,90,10,0)'); g.globalAlpha = a; g.fillStyle = c; g.fillRect(i * 102, 0, 102, 36); g.fillStyle = '#ffc27a'; g.beginPath(); g.arc(x, 18, 11, 0, 7); g.fill(); } return drew; } };
+}
 /** The spec plate: bare metal and black-filled engraving; the room lights it. */
 export function plate(canvas) {
-    const g = canvas.getContext('2d'); g.fillStyle = '#8f877a'; g.fillRect(0, 0, 640, 256); let r = 7; const rand = () => (r = r * 48271 % 2147483647) / 2147483647;
+    const g = canvas.getContext('2d'); g.fillStyle = '#c9c1b2'; g.fillRect(0, 0, 640, 256); let r = 7; const rand = () => (r = r * 48271 % 2147483647) / 2147483647;
     for (let i = 0; i < 2600; i++) { g.fillStyle = rand() > .5 ? 'rgba(255,248,235,.05)' : 'rgba(25,20,15,.05)'; g.fillRect(rand() * 760 - 120, rand() * 256, 60 + rand() * 260, .8); }
     g.strokeStyle = g.fillStyle = '#17130f'; g.lineWidth = 2; g.strokeRect(13, 13, 614, 230); for (const x of [32, 608]) for (const y of [32, 224]) { g.beginPath(); g.arc(x, y, 6, 0, 7); g.fill(); }
     g.textAlign = 'center'; g.textBaseline = 'alphabetic'; const line = (t, y, f) => { g.font = `${f} "Oboro"`; g.fillText(t, 320, y); }; line('784 → 10 → 10', 82, '600 56px'); g.fillRect(60, 104, 520, 2);

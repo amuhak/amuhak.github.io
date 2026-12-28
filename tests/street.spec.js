@@ -13,7 +13,7 @@ const test = base.extend({      // every test also fails on console errors, page
 });
 const live = async (page, path = '/') => { await page.goto(path); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); };
 const inside = page => page.waitForFunction(() => window.room, null, { timeout: 60_000 });
-const enter = async page => { await page.evaluate(() => { location.hash = 'arcade'; }); await inside(page); };
+const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop'];
 
 /** What is cut off, covered, overlapping or too small, in words. */
 const faults = page => page.evaluate(SIX => {
@@ -31,7 +31,7 @@ for (const [name, [up, side, full]] of Object.entries(PHONES)) test.describe(`ph
     test.skip(({ browserName }) => browserName !== (name.startsWith('iPhone') ? 'webkit' : 'chromium'), 'each phone in its own browser'); test.use({ isMobile: true, hasTouch: true, viewport: { width: up[0], height: up[1] } });
     test('nothing is cut off, whichever way it is held', async ({ page }) => {
         await live(page); const sizes = { up, side, full, 'full sideways': [full[1], full[0]] };
-        for (const where of ['street', 'arcade']) { if (where === 'arcade') await enter(page); for (const [k, [width, height]] of Object.entries(sizes)) { await page.setViewportSize({ width, height }); await expect.poll(() => faults(page), { message: `${where}, ${k}` }).toEqual([]); await expect.poll(() => page.evaluate(() => (window.street.meta.aspect > 1) === (innerWidth / innerHeight > 1.02))).toBe(true); } }
+        for (const where of ['street', ...ROOMS]) { if (where !== 'street') await enter(page, where); for (const [k, [width, height]] of Object.entries(sizes)) { await page.setViewportSize({ width, height }); await expect.poll(() => faults(page), { message: `${where}, ${k}` }).toEqual([]); await expect.poll(() => page.evaluate(() => (window.street.meta.aspect > 1) === (innerWidth / innerHeight > 1.02))).toBe(true); } }
     });
 });
 
@@ -70,7 +70,7 @@ test('one lost download does not stop the street', async ({ page }) => { test.in
 test('full screen button on a phone', async ({ browser, browserName, baseURL }) => {
     test.skip(browserName !== 'chromium', 'iPhones do not offer it'); const c = await browser.newContext({ baseURL, isMobile: true, hasTouch: true, viewport: { width: 360, height: 648 } }), page = await c.newPage(); await live(page); await page.tap('#full'); await expect(page.locator('#full')).toHaveAttribute('aria-label', 'Leave full screen'); await enter(page); expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true); await c.close();
 });
-test('accessibility: street and arcade', async ({ page }) => { await live(page); for (const where of ['street', 'arcade']) { if (where === 'arcade') await enter(page); const r = await new Axe({ page }).analyze(); expect(r.violations.map(v => `${where}: ${v.id}: ${v.nodes.map(n => n.target).join(' ')}`)).toEqual([]); } });
+test('accessibility: street and arcade', async ({ page }) => { await live(page); for (const where of ['street', ...ROOMS]) { if (where !== 'street') await enter(page, where); const r = await new Axe({ page }).analyze(); expect(r.violations.map(v => `${where}: ${v.id}: ${v.nodes.map(n => n.target).join(' ')}`)).toEqual([]); } });
 for (const p of ['about', 'projects']) test(`${p} page has its styles, without WebGL or with`, async ({ page }) => { await page.goto(`/${p}.html`); expect(await page.evaluate(() => [...document.styleSheets].reduce((n, s) => n + s.cssRules.length, 0))).toBeGreaterThan(20); });
 test('a tap before the street is ready still leads into the arcade', async ({ page }) => { await page.route(/\/art\/(depth|city)\./, async r => { await new Promise(q => setTimeout(q, 2500)); await r.continue(); }); await page.goto('/', { waitUntil: 'commit' }); await page.locator('#signs a[data-k=arcade]').click(); expect(await page.evaluate(() => !!window.marks.live)).toBe(false); await inside(page); await expect(page).toHaveURL(/\/#arcade$/); });
 test('a lost connection says so, and the street and the arcade carry on after it', async ({ page, context }) => {
@@ -84,4 +84,10 @@ test('looking at a small sign lights that sign and no other', async ({ page }) =
     await live(page); const now = () => page.evaluate(() => ({ ...window.street.now })), rest = await now(); await page.locator('#signs a[data-k=bridge]').hover();
     await expect.poll(async () => (await now()).bridge).toBeGreaterThan(.7); const on = await now(); for (const k of ['raytracing', 'onebrc', 'ghostwriter', 'city']) expect(on[k]).toBeCloseTo(rest[k], 2);
     await page.mouse.move(1, 1); await expect.poll(async () => (await now()).bridge).toBeLessThan(.3);
+});
+
+test('the workshop reads a digit from a key, and one drawn with the pointer', async ({ page }) => {
+    await live(page, '/#workshop'); await inside(page); await page.waitForTimeout(1500); await page.keyboard.press('3'); await expect(page.locator('#said')).toHaveText(/reads 3/, { timeout: 15_000 });
+    const [a, b, , d] = await page.evaluate(() => { const r = window.room, s = r.surf.find(s => s.k === 'scope'), m = r.map; return s.q.map(q => [(q[0] - m[2]) / m[0] * innerWidth, (q[1] - m[3]) / m[1] * innerHeight]); }), spot = (u, v) => [a[0] + (b[0] - a[0]) * u + (d[0] - a[0]) * v, a[1] + (b[1] - a[1]) * u + (d[1] - a[1]) * v];
+    await page.mouse.move(...spot(.35, .2)); await page.mouse.down(); await page.mouse.move(...spot(.35, .8), { steps: 20 }); await page.mouse.up(); await expect(page.locator('#said')).toHaveText(/reads 1/);
 });
