@@ -42,6 +42,15 @@ def carve():
     return n
 MOVE = {'p_scoot.007': (0, -2.6), 'who_waiter.001': (0, -5.2), 'who_talk.001': (0, -5.0), 'who_stand.002': (0, -4.0), 'who_couple_a.002': (0, -3.4), 'who_smoker': (.6, 1.9), 'who_office.001': (0, -4.6), 'who_skirt.001': (0, -4.6), 'Bicycle': (0, 3.6), 'Bicycle.001': (0, 3.6), 'Bicycle.002': (0, 1.2), 'Bicycle.004': (0, 2.4), 'Bicycle.005': (0, 2.6), 'Bicycle.006': (0, -5.4)}
 RAILS = {(1, -31.5, -22.0): [(1, -28.0, -22.0)], (1, -60.0, -46.0): [(1, -56.8, -50.0)], (-1, -62.0, -47.0): [(-1, -62.0, -53.6), (-1, -50.0, -47.0)], (-1, -96.0, -74.0): [(-1, -96.0, -76.0)]}
+def lanterns():
+    """The street's red lanterns were made to be seen from far away: round and ribbed now, darker towards the rim."""
+    b = C.CB(); n = 11; r = lambda z: .105 + .185 * math.sqrt(max(0, 1 - (z / .305) ** 2)); P = []
+    for i in range(n * 4 + 1): z = .30 - .60 * i / (n * 4); P.append((r(z) - .009 * math.cos(2 * math.pi * i / 4) ** 2, z))
+    b.revolve(P, 48, 'lantern', 'Z'); [b.revolve([(0, z), (.115, z), (.115, z + .045), (0, z + .045)], 32, 'black', 'Z') for z in (.29, -.335)]; me = b.mesh('lantern_near', 50)
+    for o in bpy.data.objects:
+        if o.name.startswith('p_lantern'): o.data = me
+    t = C.MT['lantern'].node_tree; e = next(q for q in t.nodes if q.type == 'EMISSION'); w = t.nodes.new('ShaderNodeLayerWeight'); w.inputs['Blend'].default_value = .5; m = t.nodes.new('ShaderNodeMapRange'); m.inputs['To Min'].default_value = e.inputs['Strength'].default_value * 1.15; m.inputs['To Max'].default_value = e.inputs['Strength'].default_value * .28
+    t.links.new(w.outputs['Facing'], m.inputs['Value']); t.links.new(m.outputs[0], e.inputs['Strength'])
 def pavement():
     """People, bicycles and guard rails leave the doors free; the two small signs hang over their own shops."""
     for n, (x, y) in MOVE.items():
@@ -167,7 +176,7 @@ def post(k, P):
     k.done('eave', smooth=50); b = k.b; [P.pole(b, (-E, y, zz(y) - .068), (E, y, zz(y) - .068), .030, 'susx', 70 + i, .33, 'nodes', bloom=False) for i, y in enumerate((f - e + .12, f - .16))]; b.M = Matrix(); [b.tube((x, f - .02, 2.44), (x, f - e + .14, zz(f - e + .14) - .08), .020, 10, 'lamd') for x in (-E + .1, -D - .05, D + .05, E - .1)]; k.done('eave_beams', smooth=50)
     # the name on a plank, under two small lamps
     b = k.b; b.M = Matrix(); b.bx(-1.75, 1.75, f - .07, f - .01, 3.30, 3.98, 'lamd'); [b.bx(p, q, f - .085, f - .005, u, v, 'lamdz') for p, q, u, v in ((-1.80, -1.75, 3.25, 4.03), (1.75, 1.80, 3.25, 4.03), (-1.75, 1.75, 3.25, 3.30), (-1.75, 1.75, 3.98, 4.03))]; C.text(b, '朧郵便局', (-.42, f - .078, 3.64), (1, 0, 0), (0, 0, 1), .46, 'gilt', bold=.012); C.text(b, '〒', (1.26, f - .078, 3.71), (1, 0, 0), (0, 0, 1), .30, 'vermil', bold=.02); C.text(b, 'POST OFFICE', (1.26, f - .078, 3.44), (1, 0, 0), (0, 0, 1), .088, 'gilt', bold=.01); k.done('plank', .002); [goose(k, x, f - .02, 4.02, .50, 9) for x in (-1.0, 1.0)]
-    M_ = T(-1.42, f - .52, 2.23); P.lantern(k, M_, .165, .43, '〒'); k.lamp((-1.42, f - .52, 1.92), (0, 0, 0), 7, (1, .62, .30), .07, kind='POINT', glossy=False)
+    M_ = T(-1.42, f - .52, 2.23, 25); P.lantern(k, M_, .165, .43, '〒', .17); k.lamp((-1.42, f - .52, 1.92), (0, 0, 0), 7, (1, .62, .30), .07, kind='POINT', glossy=False)
     # the old round postbox
     b = k.b; B = T(1.62, f - .50, 0); lathe(b, B, [(0, 0), (.235, 0), (.235, .10), (.205, .13), (.198, .16), (.198, 1.13), (.225, 1.145), (.230, 1.175), (.205, 1.20), (.200, 1.24), (.150, 1.325), (.050, 1.365), (.030, 1.39), (0, 1.40)], 'vermil', 56); b.M = B; b.bx(-.105, .105, -.217, -.18, 1.00, 1.075, 'vermil'); b.bx(-.082, .082, -.219, -.19, 1.022, 1.052, 'black'); b.bx(-.085, .085, -.206, -.18, .30, .62, 'vermil'); b.bx(.055, .068, -.214, -.20, .44, .49, 'brass2'); b.bx(-.075, .075, -.2055, -.18, .70, .92, 'dye'); C.text(b, '郵便', (0, -.2075, .855), (1, 0, 0), (0, 0, 1), .068, 'inkred', bold=.012); [b.bx(-.055, .055, -.2065, -.2055, z, z + .006, 'silkk') for z in (.735, .755, .775, .795)]; k.done('postbox', .004, smooth=40)
     for x, y, q, s in ((-2.35, f - .42, 2.5, 3), (2.45, f - .38, 2.2, 5)): P.potted(k, T(x, y, 0) @ Matrix.Scale(q, 4), .66, s, 7)
@@ -181,7 +190,7 @@ def post(k, P):
     from rooms.parts import carton
     for i, (y, z, w, d, h) in enumerate(((-2.0, .455, .34, .26, .22), (-1.62, .455, .26, .24, .16), (-1.98, .675, .24, .20, .14))): carton(k, T(2.20, y, z, 90 + r.uniform(-7, 7)) @ T(0, -.28, 0), w, d, h, 'kraft')
     k.done('side_parcels', .002); P.penpot(k, T(-2.34, -1.3, 1.025)); [P.bundle(k, T(-2.34, y, 1.025, 80), 5) for y in (-1.75, -2.1)]
-    for x, y in ((-.95, -1.75), (.95, -1.75)): M_ = T(x, y, 2.33); P.lantern(k, M_, .15, .36, '〒'); k.lamp((x, y, 2.05), (0, 0, 0), 15, (1, .72, .42), .07, kind='POINT', glossy=False)
+    for x, y in ((-.95, -1.75), (.95, -1.75)): M_ = T(x, y, 2.33); P.lantern(k, M_, .15, .36, '〒', .15); k.lamp((x, y, 2.05), (0, 0, 0), 15, (1, .72, .42), .07, kind='POINT', glossy=False)
     k.lamp((0, f + .4, 2.35), (0, f - 3, 0), 16, (1, .70, .40), 1.6, .3, glossy=False)
 def pole(P, b, x, y, z0, z1, r, m, seed, n, step=.26): P.pole(b, (x, y, z0), (x, y, z1), r, m, seed, step, 'node' if m[0] == 'b' else 'nodes', n=n, bloom=m[0] == 'b')
 def pole2(P, b, a, c, r, m, seed): P.pole(b, a, c, r, m, seed, .30, n=12)
@@ -212,7 +221,7 @@ def station(k, S):
     b = k.b; b.M = Matrix(); b.bx(-1.45, 1.45, g0 - .02, g0 + .12, 2.24, 2.60, 'enamel2'); b.nquad((-1.42, g0 - .023, 2.27), (1.42, g0 - .023, 2.27), (1.42, g0 - .023, 2.57), (-1.42, g0 - .023, 2.57), 'signw'); b.bx(-1.42, 1.42, g0 - .025, g0 - .023, 2.27, 2.31, 'tealw'); C.text(b, '1', (-1.18, g0 - .028, 2.44), (1, 0, 0), (0, 0, 1), .20, 'ink', bold=.014); C.text(b, '環状線', (-.52, g0 - .028, 2.44), (1, 0, 0), (0, 0, 1), .17, 'ink', bold=.012); C.text(b, 'Loop Line', (.42, g0 - .028, 2.44), (1, 0, 0), (0, 0, 1), .13, 'ink', bold=.012)
     b.tube((1.20, g0 - .027, 2.36), (1.20, g0 - .027, 2.52), .011, 8, 'ink'); [b.tube((1.20 + s * .06, g0 - .027, 2.46), (1.20, g0 - .027, 2.525), .011, 8, 'ink') for s in (-1, 1)]; [b.tube((x, g0 + .05, 2.6), (x, g0 + .05, 2.86), .012, 10, 'steel') for x in (-1.2, 1.2)]; k.done('gate_sign', .003)
     # the clerk's window on the left, blind half down; ticket machines on the right under the fare board
-    b = k.b; b.M = Matrix(); y = p0; b.bx(-2.80, -1.70, y - .05, y + .02, .96, 1.02, 'steel'); [b.bx(*z, 'steel') for z in ((-2.76, -2.72, y - .03, y + .06, 1.0, 1.96), (-1.78, -1.74, y - .03, y + .06, 1.0, 1.96), (-2.76, -1.74, y - .03, y + .06, 1.92, 1.96))]; b.nquad((-2.72, y + .02, 1.02), (-1.78, y + .02, 1.02), (-1.78, y + .02, 1.92), (-2.72, y + .02, 1.92), 'sh_pane'); [b.quad((-2.72, y + .05, z), (-1.78, y + .05, z), (-1.78, y + .068, z + .020), (-2.72, y + .068, z + .020), 'vend') for z in np.arange(1.42, 1.92, .024)]; b.quad((-2.9, y + .7, .4), (-1.55, y + .7, .4), (-1.55, y + .7, 2.3), (-2.9, y + .7, 2.3), 'shelf'); k.done('clerk', .002); k.lamp((-2.25, y + .45, 2.1), (-2.25, y + .1, .9), 9, (1, .72, .42), .5, glossy=False)
+    b = k.b; b.M = Matrix(); y = p0; b.bx(-2.80, -1.70, y - .05, y + .02, .96, 1.02, 'steel'); [b.bx(*z, 'steel') for z in ((-2.76, -2.72, y - .03, y + .06, 1.0, 1.96), (-1.78, -1.74, y - .03, y + .06, 1.0, 1.96), (-2.76, -1.74, y - .03, y + .06, 1.92, 1.96))]; b.nquad((-2.72, y + .02, 1.02), (-1.78, y + .02, 1.02), (-1.78, y + .02, 1.92), (-2.72, y + .02, 1.92), 'sh_pane'); [b.quad((-2.72, y + .05, z), (-1.78, y + .05, z), (-1.78, y + .068, z + .020), (-2.72, y + .068, z + .020), 'vend') for z in np.arange(1.42, 1.92, .024)]; b.quad((-2.9, y + .7, .4), (-1.55, y + .7, .4), (-1.55, y + .7, 2.3), (-2.9, y + .7, 2.3), 'gtile'); k.done('clerk', .002); k.lamp((-2.25, y + .10, 2.2), (-2.2, y + .5, 1.1), 34, (1, .80, .55), .4, glossy=False); life.ME.setdefault('in_c', next(o.data for o in bpy.data.objects if o.name.startswith('who_in_c'))); life.place(k.col, 'in_c', -2.18, y + .42, 0, 0)
     b = k.b; b.M = Matrix(); C.text(b, '窓口', (-2.25, y - .012, 2.16), (1, 0, 0), (0, 0, 1), .17, 'silk', bold=.012); C.text(b, 'きっぷ', (2.24, y - .012, 2.62), (1, 0, 0), (0, 0, 1), .14, 'silk', bold=.012); b.bx(1.66, 2.82, y - .05, y, 1.72, 2.50, 'enamel2'); poster(k, T(2.24, y - .053, 2.11), 1.10, .72, 'fares'); k.done('fares_board', .002)
     for x in (1.97, 2.52):
         b = k.b; b.M = T(x, y, 0); b.bx(-.25, .25, -.10, 0, .52, 1.62, 'steel'); b.bx(-.21, .21, -.112, -.10, 1.02, 1.36, 'bake'); poster(k, T(x, y - .114, 1.19), .38, .30, 'fareui'); b.M = T(x, y, 0); [b.bx(p, q, -.114, -.10, u, v, m) for p, q, u, v, m in ((-.20, -.06, 1.42, 1.50, 'bake'), (.02, .20, 1.40, 1.52, 'tealw'), (-.19, .19, .62, .74, 'black'), (.06, .19, .80, .96, 'bake'), (.10, .15, .90, .92, 'ledg'), (-.19, -.02, .80, .94, 'steel'))]; k.done('ticket', .004)
@@ -268,7 +277,7 @@ def school(k, S):
     piers(k, x0, x1, f, 2.72, 'tile', .24); bx(k, 'tile', (-D - .42, -D - .08, f, f + .30, 0, 2.72), (D + .08, D + .72, f, f + .30, 0, 2.72)); wx0, wx1 = D + .72, x1 - .24; wall(k, wx0, wx1, f, f + .22, 0, 2.72, 'tile', [(wx0 + .10, wx1 - .10, .92, 2.42)]); k.done('front_wall')
     b = k.b; b.M = Matrix(); [b.bx(a, c, f + .06, f + .14, .92, 2.42, 'sash') for a, c in ((x - .022, x + .022) for x in np.linspace(wx0 + .12, wx1 - .12, 5))]; [b.bx(wx0 + .10, wx1 - .10, f + .06, f + .14, z, z + .04, 'sash') for z in (.92, 1.94, 2.38)]; b.bx(wx0 + .05, wx1 - .05, f - .05, f + .22, .88, .92, 'concw'); b.nquad((wx0 + .1, f + .10, .92), (wx1 - .1, f + .10, .92), (wx1 - .1, f + .10, 2.42), (wx0 + .1, f + .10, 2.42), 'sh_pane'); k.done('front_sash', .003)
     # doors: aluminium and glass, the right one standing open
-    b = k.b; b.M = Matrix(); [b.bx(*q, 'sash') for q in ((-D - .08, -D, f + .08, f + .18, 0, 2.72), (D, D + .08, f + .08, f + .18, 0, 2.72), (-D, D, f + .08, f + .18, 2.18, 2.26), (-D, D, f + .08, f + .18, 2.64, 2.72))]; b.nquad((-D, f + .13, 2.26), (D, f + .13, 2.26), (D, f + .13, 2.64), (-D, f + .13, 2.64), 'sh_pane'); C.text(b, '夜間学校', (0, f + .118, 2.45), (1, 0, 0), (0, 0, 1), .20, 'silk', bold=.012); k.done('door_frame', .003)
+    b = k.b; b.M = Matrix(); [b.bx(*q, 'sash') for q in ((-D - .08, -D, f + .08, f + .18, 0, 2.72), (D, D + .08, f + .08, f + .18, 0, 2.72), (-D, D, f + .08, f + .18, 2.18, 2.26), (-D, D, f + .08, f + .18, 2.64, 2.72))]; b.nquad((-D, f + .13, 2.26), (D, f + .13, 2.26), (D, f + .13, 2.64), (-D, f + .13, 2.64), 'whitep'); C.text(b, '夜間学校', (0, f + .118, 2.45), (1, 0, 0), (0, 0, 1), .20, 'silkk', bold=.012); k.done('door_frame', .003)
     for s, an in ((-1, 90), (1, -88)):
         b = k.b; b.M = T(s * D, f + .13, 0) @ Matrix.Rotation(math.radians(an), 4, 'Z') if True else None; w = (D - .005) * (-s); q = lambda u, v, z0, z1, m='sash', t=.02: b.bx(*sorted((u, v)), -t, t, z0, z1, m); q(0, w * .07, 0, 2.17); q(w * .93, w, 0, 2.17); q(0, w, 0, .20); q(0, w, 2.09, 2.17); q(0, w, .98, 1.03); b.nquad((0, 0, .2), (w, 0, .2), (w, 0, 2.09), (0, 0, 2.09), 'sh_pane'); [b.tube((w * .90, y, .80), (w * .90, y, 1.25), .013, 10, 'chrome2') for y in (-.05, .05)]; k.done('door_glass', .003)
     # canopy, name, plaque, clock
@@ -345,7 +354,7 @@ FRONT = dict(post=post, station=station, workshop=workshop, school=school, jobs=
 
 def main(street, out, view='land', *names):
     global VIEW; VIEW = view; import time; t = time.time(); bpy.ops.wm.open_mainfile(filepath=os.path.abspath(street)); C.MT.clear(); C.MT.update({m.name: m for m in bpy.data.materials}); random.seed(5)
-    if 'Street_rails' not in bpy.data.objects: pavement()
+    if 'Street_rails' not in bpy.data.objects: pavement(); lanterns()
     for n in names or FRONT:
         clear(n); k = Kit(n); s = bring(k, n); extra(n); FRONT[n](k, importlib.import_module(f'rooms.{n}')); settle(k, n, s)
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(out), compress=True); print(f'[fronts] saved in {time.time() - t:.0f}s')

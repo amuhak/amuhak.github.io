@@ -96,13 +96,13 @@ def boxes(k, F, nx, nz, w=.150, h=.112, first=1, seed=3):
             if (i, j) == (nx - 2, nz - 2):      # someone's key, left in the lock
                 b.M = M @ T(0, -.0100, -.020); b.bx(-.0008, .0008, -.012, 0, -.0028, .0028, 'brass2'); lathe(b, M @ T(0, -.021, -.020) @ Matrix.Rotation(X2, 4, 'Y'), [(.0038, -.0012), (.0082, -.0012), (.0082, .0012), (.0038, .0012), (.0038, -.0012)], 'brass2', 22); sweep(b, [M @ Vector(p) for p in ((0, -.027, -.022), (.002, -.026, -.036), (.001, -.020, -.052))], .0009, 'lacq', 7, 6); b.M = M; b.bx(-.007, .009, -.0205, -.0195, -.078, -.052, 'lacq')
             k.done('door', .0010)
-def lantern(k, M, R=.105, H=.27, ch='郵便'):
+def lantern(k, M, R=.105, H=.27, ch='郵便', size=.078):
     b = k.b; n = 15; P = []
     for i in range(n * 5 + 1): t = i / (n * 5); z = -H / 2 + H * t; q = R * (1 - .34 * abs(2 * t - 1) ** 3.2); P.append((q - .0032 * abs(math.cos(math.pi * t * n)) ** 8, z))
     lathe(b, M, P, 'washi', 56); k.done('lantern', smooth=60); b = k.b
     for i in range(1, n): t = i / n; q = R * (1 - .34 * abs(2 * t - 1) ** 3.2) - .0030; z = -H / 2 + H * t; sweep(b, [M @ Vector((q * math.cos(a), q * math.sin(a), z)) for a in (j * math.tau / 40 for j in range(41))], .0009, 'bamx', 5, 1, False)
     q = R * .66 + .003; [lathe(b, M @ T(0, 0, s * H / 2), [(q - .012, -.010), (q, -.010), (q + .001, 0), (q, .010), (q - .012, .010), (q - .012, -.010)], 'lacq', 48) for s in (-1, 1)]; lathe(b, M @ T(0, 0, -H / 2 - .006), [(0, 0), (q - .011, 0), (q - .011, .003), (0, .003)], 'lamd', 40); sweep(b, [M @ Vector(p) for p in ((-q + .006, 0, H / 2), (-q * .8, 0, H / 2 + .040), (0, 0, H / 2 + .058), (q * .8, 0, H / 2 + .040), (q - .006, 0, H / 2))], .0016, 'cord', 8, 8); b.tube(M @ Vector((0, 0, H / 2 + .056)), M @ Vector((0, 0, H / 2 + 1.2)), .0020, 8, 'cord'); k.done('lantern_fit', smooth=50)
-    for i, c in enumerate(ch): label(k.b, M, c, 0, (.5 - i - .5 + (len(ch) - 1) / 2) * .088 + .0, .078, -R + .0005, 'inkred' if c == '〒' else 'silkk', bold=.014)
+    for i, c in enumerate(ch): label(k.b, M, c, 0, (.5 - i - .5 + (len(ch) - 1) / 2) * .088 + .0, size, -R + (.0005 if size < .1 else -.003), 'inkred' if c == '〒' else 'silkk', bold=.014)
     k.done('lantern_text')
 def potted(k, M, h=.62, seed=8, culms=5):
     """The one living bamboo, in a glazed pot."""
