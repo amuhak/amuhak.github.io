@@ -59,6 +59,7 @@ module.exports = {
             patterns: [
                 { from: 'robots.txt', to: '.' },
                 { from: '_headers', to: '.' },
+                { from: 'src/app', to: '.' },
                 { from: 'src/data', to: 'data' },
             ],
         }),

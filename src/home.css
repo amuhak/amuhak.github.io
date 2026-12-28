@@ -20,10 +20,14 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #said, #under { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 #hands { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
 #out { display: none; }
+#bar #full { padding: 12px 10px; margin-right: -10px; }
+.inside #full { position: absolute; right: 26px; bottom: calc(18px + env(safe-area-inset-bottom)); }
+#full svg { display: block; }
+#full[aria-pressed=true] svg { transform: scale(.8); }
 .inside #signs, .inside #bar a:not(#out) { display: none; }
 .inside #out { display: block; }
 .inside #bar { justify-content: flex-start; pointer-events: none; background: none; }
-.inside #bar a { pointer-events: auto; text-shadow: 0 0 2px #000, 0 1px 10px #000; }
+.inside #bar a, .inside #bar button { pointer-events: auto; text-shadow: 0 0 2px #000, 0 1px 10px #000; }
 @media (max-aspect-ratio: 17/20) { .inside #bar { justify-content: center; } }
 #bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 18px 26px calc(18px + env(safe-area-inset-bottom)); display: flex; justify-content: center; gap: clamp(18px, 3vw, 40px); font-size: 15px; background: linear-gradient(#0000, #000a); }
 #bar a, #bar button { color: #e9d9c2; text-decoration: none; padding: 8px 2px; opacity: .82; background: none; border: 0; font: inherit; cursor: pointer; }

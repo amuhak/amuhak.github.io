@@ -61,6 +61,13 @@ canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if
 canvas.addEventListener('pointermove', e => { if (!room) return; if (grip) { if (grip[1] === e.pointerId) room.shop.pointer?.(...((q) => [q[0], 'move', q[1], q[2]])(room.on(grip[0], ...spot(e)))); return; } const q = room.at(...spot(e)); canvas.style.cursor = (q && room.shop.cursor?.(...q)) || ''; if (q && e.pointerType === 'mouse') room.shop.pointer?.(q[0], 'move', q[1], q[2]); });
 for (const type of ['up', 'cancel']) canvas.addEventListener('pointer' + type, e => { if (!grip || grip[1] !== e.pointerId) return; if (room) { const q = room.on(grip[0], ...spot(e)); room.shop.pointer?.(q[0], type, q[1], q[2]); } grip = null; });
 
+// ---- full screen: phones only, only when asked, and not when opened from the home screen (already without bars)
+const full = $('#full');
+if (document.fullscreenEnabled && matchMedia('(pointer: coarse)').matches && !matchMedia('(display-mode: fullscreen), (display-mode: standalone)').matches) {
+    full.hidden = false; full.onclick = () => (document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen({ navigationUI: 'hide' })).catch(() => {});
+    document.addEventListener('fullscreenchange', () => { const on = !!document.fullscreenElement; full.setAttribute('aria-pressed', on); full.setAttribute('aria-label', on ? 'Leave full screen' : 'Full screen'); });
+}
+
 // ---- the window changed shape (a turned phone, a resized window): take the other frame of the street, or a sharper one
 const wanted = () => innerWidth / innerHeight < .85 ? 'port' : 'land', FRAMES = { port, land }; let ready = false, turning = 0, timer = 0, wide = innerWidth, plain = false;
 async function turn() {
