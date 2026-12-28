@@ -1,0 +1,49 @@
+:root {
+  /* Fonts */
+  --font-display: "Chakra Petch", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Normalized layout-invariant sizing tokens (prevents vertical shift on mode switch) */
+  --container-max: 1080px;
+  --header-height: 64px;
+  --section-pad-y: clamp(4rem, 8vh, 6rem);
+  --card-pad: 1.5rem;
+  --border-w: 1px;
+
+  /* Typography scale */
+  --hero-title-base: clamp(2.4rem, 5.4vw, 3.85rem);
+  --section-title-base: clamp(1.65rem, 3vw, 2.25rem);
+  --display-scale: 1;
+  --display-tracking: -0.01em;
+  --body-size: 0.95rem;
+  --body-lh: 1.65;
+
+  /* Themeable surface defaults */
+  --bg-base: #09090d;
+  --bg-surface: rgba(17, 17, 26, 0.9);
+  --bg-surface-hover: rgba(24, 24, 36, 0.96);
+  --bg-header: rgba(9, 9, 13, 0.86);
+  --text-primary: #f4f4f8;
+  --text-secondary: #c4c4d4;
+  --text-muted: #8a8aa3;
+  --accent-primary: #fcee09;
+  --accent-secondary: #ff003c;
+  --accent-contrast: #09090d;
+  --border-subtle: rgba(252, 238, 9, 0.24);
+  --border-accent: #fcee09;
+  --glow-primary: rgba(252, 238, 9, 0.2);
+  --glow-secondary: rgba(255, 0, 60, 0.22);
+  --radius: 0px;
+  --radius-sm: 0px;
+  --surface-blur: 0px;
+  --card-clip: none;
+  --btn-clip: none;
+
+  /* Z-index stack */
+  --z-canvas: 0;
+  --z-legacy: 1;
+  --z-ambient: 2;
+  --z-app: 10;
+  --z-header: 30;
+  --z-transition: 50;
+}
