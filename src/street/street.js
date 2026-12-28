@@ -73,7 +73,7 @@ export class Street {
     }
     bloom() {
         const { gl } = this; let s = this.main; this.chain.forEach((c, i) => { this.to(c); this.use(this.pg.down, { tex: s.t, px: [1 / s.w, 1 / s.h], first: i ? 0 : 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3); s = c; });
-        gl.enable(gl.BLEND); for (let i = this.chain.length - 2; i >= 1; i--) { const a = this.chain[i + 1], b = this.chain[i]; this.to(b); this.use(this.pg.up, { tex: a.t, px: [1 / a.w, 1 / a.h], gain: .9 }); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.disable(gl.BLEND);
+        gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); for (let i = this.chain.length - 2; i >= 1; i--) { const a = this.chain[i + 1], b = this.chain[i]; this.to(b); this.use(this.pg.up, { tex: a.t, px: [1 / a.w, 1 / a.h], gain: .9 }); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.disable(gl.BLEND);
     }
     frame(t, dt) {
         const { gl } = this; this.t = t; if (!this.layers.depth || gl.isContextLost()) return; this.now ??= {}; let move = this.dirty;
