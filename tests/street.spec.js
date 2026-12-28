@@ -54,6 +54,12 @@ test('the way into the arcade and out of it is on foot, every time: it can be se
         await sign.click(); await expect(body).toHaveClass(/strolling/); await page.getByRole('button', { name: 'Skip' }).click(); await inside(page);
     }
 });
+test('a phone held upright walks too: in, seen through with a finger, and out', async ({ browser, browserName }) => {
+    test.skip(browserName !== 'chromium'); test.setTimeout(120_000); const c = await browser.newContext({ viewport: { width: 360, height: 772 }, deviceScaleFactor: 2, hasTouch: true, isMobile: true }), page = await c.newPage(); await live(page); await page.waitForFunction(() => window.way?.ready, null, { timeout: 90_000 }); expect(await page.evaluate(() => window.way.v)).toBe('port'); const body = page.locator('body');
+    await page.locator('#signs a[data-k=arcade]').tap(); await expect(body).toHaveClass(/strolling/); for (const b of ['#out', '#skip', '#xray']) { const q = await page.locator(b).boundingBox(); expect(q.x).toBeGreaterThanOrEqual(0); expect(q.x + q.width).toBeLessThanOrEqual(360); }
+    await page.locator('#xray').dispatchEvent('pointerdown', { pointerId: 1 }).catch(() => {}); await page.evaluate(() => { window.way.held = true; }); await expect.poll(() => page.evaluate(() => window.way.xray), { timeout: 20_000 }).toBe(1); await page.evaluate(() => { window.way.held = false; });
+    await page.locator('#skip').tap(); await inside(page); await page.locator('#out').tap(); await expect(body).toHaveClass(/homeward/); await page.locator('#skip').tap(); await expect(body).not.toHaveClass(/inside|strolling/, { timeout: 30_000 }); await c.close();
+});
 test('another shop can be opened while walking out of the arcade', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox'); test.setTimeout(120_000); await live(page, '#arcade'); await inside(page); await page.waitForFunction(() => window.way?.ready, null, { timeout: 90_000 }); await page.keyboard.press('Escape'); await expect(page.locator('body')).toHaveClass(/homeward/); await page.evaluate(() => { location.hash = '#workshop'; }); await expect(page.locator('body')).not.toHaveClass(/homeward|strolling/); await expect.poll(() => page.evaluate(() => window.room?.k), { timeout: 30_000 }).toBe('workshop');
 });

@@ -25,6 +25,8 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 .strolling :is(#skip, #xray) { display: block; }
 #bar #xray { touch-action: none; }
 .strolling #full, .inside.homeward #out { display: none; }
+/* the bare model is bright: dark words on it */
+.strolling:has(#xray[aria-pressed=true]) #bar :is(a, button) { color: #06080f !important; text-shadow: 0 0 6px rgb(255 255 255 / .35); transition: color .3s .15s; }
 #bar #xray[aria-pressed=true] { opacity: 1; color: #7fe3ee; }
 @media (pointer: coarse) { #xray span { display: none; } }
 #bar #full { padding: 12px 10px; margin-right: -10px; }
