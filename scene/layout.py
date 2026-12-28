@@ -33,8 +33,8 @@ CAMS = {
     'land': dict(loc=(-2.5, 1.0, 1.3), aim=(.3, -60, 5.6), hfov=58.7),
     'mid': dict(loc=(-2.5, 1.0, 1.3), aim=(.3, -60, 5.6), hfov=58.7),      # the wide street with more sky and road, for tablets and squarer windows; render 2268x1701 from the land scene
     'port': dict(loc=(-1.2, 2.5, 1.3), aim=(0, -60, 12.5), vfov=74),
-    'arcade_land': dict(loc=(-22.35, -38.1, 2.02), aim=(-24.1, -38.1, 1.62), hfov=82.62),      # 2.6:1, so a phone held sideways still shows the keys; render 3932x1512
-    'arcade_port': dict(loc=(-22.45, -38.1, 2.10), aim=(-24.1, -38.1, 1.72), vfov=55),
+    'arcade_land': dict(loc=(0, -1.15, 1.37), aim=(0, .30, 1.205), hfov=84.5, fstop=2.0),      # 2.6:1, so a phone held sideways still shows the keys
+    'arcade_port': dict(loc=(0, -1.42, 1.66), aim=(0, .32, 1.30), vfov=52.5, fstop=2.0),
     'workshop_land': dict(loc=(.25, -1.24, 1.20), aim=(.25, .30, 1.055), hfov=80.8, fstop=2.0),      # 2.6:1 like the arcade; rooms outside the street have their own origin
     'workshop_port': dict(loc=(0, -1.12, 1.33), aim=(0, .30, 1.20), vfov=59.5, fstop=2.0),
     'arcade_door': dict(loc=(-11.5, -36.0, 1.6), aim=(-22, -38.1, 1.7), hfov=62),
