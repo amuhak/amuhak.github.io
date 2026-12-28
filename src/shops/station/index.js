@@ -2,7 +2,7 @@
 import { gate, results, site } from './data.js';
 import { makeBoard } from './board.js';
 import { makeMap } from './map.js';
-export const surfaces = { board: { w: 1536, h: 640 }, map: { w: 1024, h: 1024 } };
+export const surfaces = { board: { w: 1024, h: 680 }, map: { w: 1024, h: 1024 } };
 export const sounds = ['flaps', 'train', 'gate', 'lever'];
 
 export async function open(ctx) {
@@ -21,7 +21,7 @@ export async function open(ctx) {
     function panel() {
         const el = document.createElement('div'); el.className = 'station-panel';
         el.innerHTML = `<style>
-.station-panel{display:flex;flex-wrap:wrap;gap:10px;align-items:stretch;font:500 17px/1 Oboro,sans-serif;color:#ffe4bf}
+.station-panel{font:500 17px/1 Oboro,sans-serif;color:#ffe4bf}
 .station-panel fieldset{display:flex;margin:0;padding:0;border:2px solid #4a463d;border-radius:4px;background:#0b0c0e;min-width:0}
 .station-panel legend{position:absolute;clip-path:inset(50%)}
 .station-panel label{position:relative;display:grid;place-items:center;min-width:60px;height:48px;cursor:pointer;color:#a89f8e;font-variant-numeric:tabular-nums}
@@ -53,7 +53,7 @@ export async function open(ctx) {
         },
         cursor(surface, u, v) { if (surface !== 'map') return ''; const h = map.hit(u, v); return h === 'dial' ? (held ? 'grabbing' : 'grab') : h ? 'pointer' : ''; },
         key(e) {
-            if (e.target?.closest?.('button,a,input') || e.ctrlKey || e.metaKey || e.altKey) return false;
+            if (e.ctrlKey || e.metaKey || e.altKey) return false;
             if (e.key === 'ArrowRight' || e.key === 'ArrowUp') choose(Math.min(3, set + 1)); else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') choose(Math.max(0, set - 1));
             else if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) send(); else return false; return true;
         },

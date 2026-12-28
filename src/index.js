@@ -5,12 +5,13 @@ import { Street, topOf } from './street/street.js';
 import { Room } from './street/room.js';
 import arcade from './art/rooms/arcade.json';
 import workshop from './art/rooms/workshop.json';
+import station from './art/rooms/station.json';
 import land from './art/street/land.json';
 import mid from './art/street/mid.json';
 import port from './art/street/port.json';
 import toneUrl from './art/tone.bin';
 
-const ROOMS = { arcade, workshop };
+const ROOMS = { arcade, workshop, station };
 const files = require.context('./art/street', true, /\.(avif|webp)$/), roomFiles = require.context('./art/rooms', true, /\.(avif|webp)$/), $ = q => document.querySelector(q), ALL = { ...SHOPS, ...LINKS }, SIX = Object.keys(SHOPS), SMALL = Object.keys(LINKS);
 addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; document.body.classList.remove('keys'); if (!e.target.closest?.('#signs a')) { armed = null; $('#caption').classList.remove('on'); } }, true);
 const still = $('#still img'), canvas = $('#live'), signs = $('#signs'), caption = $('#caption'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, net = navigator.connection || {};

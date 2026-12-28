@@ -1,13 +1,14 @@
 // The split-flap departure board. Each cell turns through its whole drum, one flap at a time, as the real ones do.
 import { gate, results } from './data.js';
-const W = 1536, H = 640, CW = 46, FW = 43, FH = 54, DRUM = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-↓', STEP = .042;
-const X0 = 44, COL = [772, 1040, 1308], ROW = i => i ? 206 + (i - 1) * 60 : 106, INK = ['#efe9dc', '#ffb45e'];
+const FH = 54, DRUM = ' ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:-↓', STEP = .042;
+const W = 1024, H = 680, CW = 42, FW = 40, X0 = 16, NAME = 10, N = NAME + 12, COL = [480, 664, 848], ROW = i => i ? 230 + (i - 1) * 62 : 126;
+const SHORT = { '8K PERPLEXITY↓': '8K PPL↓', 'BFCL V3 TOOLS': 'BFCL V3', 'GPQA-DIAMOND': 'GPQA' }, INK = ['#efe9dc', '#ffb45e'];
 
 export function makeBoard(reduced, sound) {
     const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = canvas.getContext('2d', { alpha: false });
     const atlas = drums(), cells = [], moving = new Set();
-    for (let r = 0; r < 8; r++) for (let c = 0; c < 26; c++) cells.push(cell(c < 14 ? X0 + c * CW : COL[(c - 14) >> 2] + ((c - 14) & 3) * CW, ROW(r), .05 * r + .012 * c));
-    const clock = [0, 1, 2, 3, 4].map(i => cell(W - 44 - 5 * CW + i * CW + 3, 22, .02 * i));
+    for (let r = 0; r < 8; r++) for (let c = 0; c < N; c++) cells.push(cell(c < NAME ? X0 + c * CW : COL[(c - NAME) >> 2] + ((c - NAME) & 3) * CW, ROW(r), .05 * r + .012 * c));
+    const clock = [0, 1, 2, 3, 4].map(i => cell(W - X0 - 5 * CW + i * CW + 3, 22, .02 * i));
     function cell(x, y, lag) { return { x, y, lag, at: 0, to: 0, ink: 0, was: 0, p: 0, wait: 0 }; }
 
     g.fillStyle = '#000'; g.fillRect(0, 0, W, H); print(g); for (const c of [...cells, ...clock]) still(c);
@@ -28,13 +29,13 @@ export function makeBoard(reduced, sound) {
         }
         if (moving.size && !reduced) sound('flaps');
     }
-    const row = (r, a, b) => cells.slice(r * 26 + a, r * 26 + b); let dirty = true, minute = '';
+    const row = (r, a, b) => cells.slice(r * N + a, r * N + b); let dirty = true, minute = '';
     const api = {
         canvas,
-        gate(i) { const s = gate[i]; set(row(0, 0, 14), `GATE ${s.q} ${s.toks}`); set(row(0, 14, 18), s.times); set(row(0, 18, 22), s.laps); set(row(0, 22, 26), s.gsm); },
-        results() { results.forEach((r, i) => { set(row(i + 1, 0, 14), r.name); r.v.forEach((v, k) => set(row(i + 1, 14 + 4 * k, 18 + 4 * k), v, +(k === r.best))); }); },
+        gate(i) { const s = gate[i]; set(row(0, 0, NAME), `GATE ${s.q}`); [s.toks, s.times, s.gsm].forEach((v, k) => set(row(0, NAME + 4 * k, NAME + 4 + 4 * k), v)); },
+        results() { results.forEach((r, i) => { set(row(i + 1, 0, NAME), SHORT[r.name] ?? r.name); r.v.forEach((v, k) => set(row(i + 1, NAME + 4 * k, NAME + 4 + 4 * k), v, +(k === r.best))); }); },
         /** Sends one row round its drums again. */
-        riffle(v) { if (reduced) return; const r = v * H < 170 ? 0 : Math.floor((v * H - 203) / 60) + 1; if (r < 0 || r > 7) return; for (const c of row(r, 0, 26)) if (c.to && !moving.has(c)) { c.wait = c.lag; c.lap = true; moving.add(c); } sound('flaps'); },
+        riffle(v) { if (reduced) return; const r = v * H < 190 ? 0 : Math.floor((v * H - 227) / 62) + 1; if (r < 0 || r > 7) return; for (const c of row(r, 0, N)) if (c.to && !moving.has(c)) { c.wait = c.lag; c.lap = true; moving.add(c); } sound('flaps'); },
         tick(dt) {
             const d = new Date(), now = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; if (now !== minute) set(clock, minute = now);
             for (const c of moving) {
@@ -64,8 +65,7 @@ function drums() {
 /** What is printed on the frame rather than flapped. */
 function print(g) {
     const t = (s, x, y, size, color, w = 500, f = 'Oboro', align = 'left', gap = 0) => { g.font = `${w} ${size}px ${f}, 'Oboro JP', sans-serif`; g.fillStyle = color; g.textAlign = align; g.letterSpacing = `${gap}px`; g.fillText(s, x, y); g.letterSpacing = '0px'; };
-    t('朧環状線', 44, 58, 42, '#ffe4bf', 400, "'Oboro JP'", 'left', 4); t('Oboro Loop Line', 246, 56, 30, '#ffe4bf', 500, 'Oboro', 'left', .5);
-    const head = '#9a958a', c = i => COL[i], y = 97, y2 = 195;
-    t('Exit gate threshold', 44, y, 22, head); t('Tokens/s, H200, 2K', X0 + 10 * CW, y, 22, head); t('Speed vs 3 laps', c(0), y, 22, head); t('Laps per token', c(1), y, 22, head); t('GSM8K %', c(2), y, 22, head);
-    t('0.6B models, % right. ↓ Less is better', 44, y2, 22, head); t('One pass, 6B tokens', c(0), y2, 22, head); t('Looped, 6B tokens', c(1), y2, 22, head); t('Looped, 20B + RL', c(2), y2, 22, head);
+    t('朧環状線', X0, 58, 42, '#ffe4bf', 400, "'Oboro JP'", 'left', 4); t('Oboro Loop Line', X0 + 202, 56, 30, '#ffe4bf', 500, 'Oboro', 'left', .5);
+    const head = '#a8a294', line = (y, size, a, c) => { t(a, X0, y, size, head); c.forEach((w, i) => t(w, COL[i], y, size, head)); };
+    line(114, 29, 'Exit gate', ['Tokens/s', 'vs 3 laps', 'GSM8K %']); line(216, 29, '% right. ↓ Less is better', ['6B one pass', '6B looped', '20B + RL']);
 }

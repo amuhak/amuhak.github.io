@@ -40,14 +40,14 @@ export function makeMap(reduced, sound, arrive) {
             lit(b, '#000', 21, 0, p => { p.moveTo(CX + (R[2] - 4) * c, CY + (R[2] - 4) * s); p.lineTo(CX + (R[0] + 4) * c, CY + (R[0] + 4) * s); });
             lit(b, '#e9eef0', 15, 3, p => { p.moveTo(CX + (R[2] - 4) * c, CY + (R[2] - 4) * s); p.lineTo(CX + (R[0] + 4) * c, CY + (R[0] + 4) * s); });
             lit(b, '#0a0c0e', 9, 0, p => { p.moveTo(CX + (R[2] - 4) * c, CY + (R[2] - 4) * s); p.lineTo(CX + (R[0] + 4) * c, CY + (R[0] + 4) * s); });
-            b.textBaseline = 'middle'; text(b, i + 4, CX + (R[0] + 36) * c, CY + (R[0] + 36) * s, 20, '#8b9196', 500, 'center'); b.textBaseline = 'alphabetic';
+            b.textBaseline = 'middle'; text(b, i + 4, CX + (R[0] + 36) * c, CY + (R[0] + 36) * s, 24, '#8b9196', 500, 'center'); b.textBaseline = 'alphabetic';
         }
-        for (let i = 0; i < 8; i++) { const x = i < 4 ? x0 + (i + .5) * dx : S - x0 - (7.5 - i) * dx; b.fillStyle = '#e9eef0'; b.beginPath(); b.arc(x, Y, 13, 0, TAU); b.fill(); b.fillStyle = '#0a0c0e'; b.beginPath(); b.arc(x, Y, 8, 0, TAU); b.fill(); text(b, i < 4 ? i : i + 20, x, Y + 42, 20, '#8b9196', 500, 'center'); }
+        for (let i = 0; i < 8; i++) { const x = i < 4 ? x0 + (i + .5) * dx : S - x0 - (7.5 - i) * dx; b.fillStyle = '#e9eef0'; b.beginPath(); b.arc(x, Y, 13, 0, TAU); b.fill(); b.fillStyle = '#0a0c0e'; b.beginPath(); b.arc(x, Y, 8, 0, TAU); b.fill(); text(b, i < 4 ? i : i + 20, x, Y + 44, 24, '#8b9196', 500, 'center'); }
         jp(b, '序奏', 64, Y + 100, 40, '#eef2f4', 'left', 4); text(b, 'Prelude', 164, Y + 97, 27, '#eef2f4');
         jp(b, '終結', 960 - 4, Y + 100, 40, '#eef2f4', 'right', 4); text(b, 'Coda', 860, Y + 97, 27, '#eef2f4', 500, 'right');
         // exit sign, as in any Japanese station: black on yellow
         b.fillStyle = '#ffd23a'; b.beginPath(); b.roundRect(EXIT.x, EXIT.y, EXIT.w, EXIT.h, 6); b.fill(); jp(b, '出口', EXIT.x + 16, EXIT.y + 47, 36, '#111'); text(b, 'Exit', EXIT.x + 98, EXIT.y + 45, 25, '#111', 600);
-        text(b, 'One train, one token. Laps drawn from measured exits, GSM8K, n = 1,319', CX, 1008, 18, '#82888d', 500, 'center');
+        text(b, 'One train is one token. Laps follow measured GSM8K exits.', CX, 1010, 24, '#82888d', 500, 'center');
     }
 
     function face() { // the dial in the middle
@@ -58,9 +58,9 @@ export function makeMap(reduced, sound, arrive) {
         QS.forEach((q, i) => { const a = dialAt(q), c = Math.cos(a), n = Math.sin(a), on = i === set; g.fillStyle = on ? '#ffe4bf' : '#59626a'; g.beginPath(); g.arc(CX + DIAL * c, CY + DIAL * n, 7, 0, TAU); g.fill(); text(g, gate[i].q, CX + (DIAL + 50) * c, CY + (DIAL + 50) * n, 23, on ? '#ffe4bf' : '#8b9196', on ? 600 : 500, 'center'); });
         g.textBaseline = 'alphabetic';
         const kx = CX + DIAL * Math.cos(at), ky = CY + DIAL * Math.sin(at); g.fillStyle = '#000'; g.beginPath(); g.arc(kx, ky, 19, 0, TAU); g.fill(); g.fillStyle = '#ffe4bf'; g.beginPath(); g.arc(kx, ky, 14, 0, TAU); g.fill();
-        jp(g, '開門', CX, CY - 106, 30, '#ffe4bf', 'center', 6); text(g, 'Gate opens at confidence', CX, CY - 72, 22, '#b3aa9a', 500, 'center');
+        jp(g, '開門', CX, CY - 106, 30, '#ffe4bf', 'center', 6); text(g, 'Gate opens at confidence', CX, CY - 72, 25, '#b3aa9a', 500, 'center');
         text(g, s.q, CX, CY + 32, 112, '#fff3df', 300, 'center', -3);
-        s.exits.forEach((p, i) => { const x = CX + (i - 1) * 108; text(g, (p % 100 ? p.toFixed(1) : p) + '%', x, CY + 88, 30, p ? LAP[i] : '#4a5157', 600, 'center'); text(g, `${i + 1} lap${i ? 's' : ''}`, x, CY + 117, 21, '#9aa1a6', 500, 'center'); });
+        s.exits.forEach((p, i) => { const x = CX + (i - 1) * 108; text(g, (p % 100 ? p.toFixed(1) : p) + '%', x, CY + 88, 30, p ? LAP[i] : '#4a5157', 600, 'center'); text(g, `${i + 1} lap${i ? 's' : ''}`, x, CY + 119, 25, '#9aa1a6', 500, 'center'); });
     }
     function gateBox() {
         const open = lamp?.open, on = lamp && lamp.t > 0, k = on ? Math.min(1, lamp.t * 3) : 0, x = CX - GW, y = 688, w = 2 * GW, h = 124, c = open ? '#61ff82' : LAP[Math.min(2, lamp?.lap ?? 0)];

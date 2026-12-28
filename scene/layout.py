@@ -37,6 +37,8 @@ CAMS = {
     'arcade_port': dict(loc=(0, -1.42, 1.66), aim=(0, .32, 1.30), vfov=52.5, fstop=2.0),
     'workshop_land': dict(loc=(.25, -1.24, 1.20), aim=(.25, .30, 1.055), hfov=80.8, fstop=2.0),      # 2.6:1 like the arcade; rooms outside the street have their own origin
     'workshop_port': dict(loc=(0, -1.12, 1.33), aim=(0, .30, 1.20), vfov=59.5, fstop=2.0),
+    'station_land': dict(loc=(0, -2.6, 1.15), aim=(0, 0, 1.42), hfov=80, fstop=2.8),
+    'station_port': dict(loc=(0, -2.6, 1.55), aim=(0, 0, 1.50), vfov=55, fstop=2.8),
     'arcade_door': dict(loc=(-11.5, -36.0, 1.6), aim=(-22, -38.1, 1.7), hfov=62),
     'arcade_in': dict(loc=(-18.2, -37.7, 1.62), aim=(-25, -38.1, 1.55), hfov=62),
 }

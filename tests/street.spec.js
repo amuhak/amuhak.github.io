@@ -13,7 +13,7 @@ const test = base.extend({      // every test also fails on console errors, page
 });
 const live = async (page, path = '/') => { await page.goto(path); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); };
 const inside = page => page.waitForFunction(() => window.room, null, { timeout: 60_000 });
-const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop'];
+const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop', 'station'];
 
 /** What is cut off, covered, overlapping or too small, in words. */
 const faults = page => page.evaluate(SIX => {
@@ -91,5 +91,9 @@ test('the workshop reads a digit from a key, and one drawn with the pointer', as
     const [a, b, , d] = await page.evaluate(() => { const r = window.room, s = r.surf.find(s => s.k === 'scope'), m = r.map; return s.q.map(q => [(q[0] - m[2]) / m[0] * innerWidth, (q[1] - m[3]) / m[1] * innerHeight]); }), spot = (u, v) => [a[0] + (b[0] - a[0]) * u + (d[0] - a[0]) * v, a[1] + (b[1] - a[1]) * u + (d[1] - a[1]) * v];
     await page.waitForTimeout(1700); const sway = () => page.evaluate(() => [...window.room.sway]);
     await page.mouse.move(...spot(.35, .2)); await page.mouse.down(); const held = await sway(); await page.mouse.move(...spot(.35, .8), { steps: 20 }); await page.waitForTimeout(300); expect(await sway()).toEqual(held); await page.mouse.up(); await expect(page.locator('#said')).toHaveText(/reads 1/);
+});
+test('the station: arrow keys turn the gate, Enter sends a train and its laps are read out', async ({ page }) => {
+    await live(page, '/#station'); await inside(page); await page.waitForTimeout(1000); await page.keyboard.press('ArrowRight'); await expect(page.locator('#said')).toHaveText(/Gate opens at 0\.70/, { timeout: 15_000 });
+    await page.keyboard.press('Enter'); await expect(page.locator('#said')).toHaveText(/Off after \d lap/, { timeout: 45_000 });
 });
 test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect(page.locator('#caption')).toHaveClass(/on/); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });
