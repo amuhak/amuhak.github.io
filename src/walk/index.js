@@ -33,7 +33,7 @@ function lens({ loc, F }, tan, map, w, h) {
     return { view, vp, lens: [fx, fy, cx, cy], F, R, U, loc };
 }
 class Walk {
-    constructor(street) { this.st = street; this.gl = street.gl; const gl = this.gl; this.none = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 128, 0, 255])); this.gain = 1; }
+    constructor(street) { this.st = street; this.gl = street.gl; const gl = this.gl; this.none = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0, 255])); this.gain = 1; }
     size(w, h) { if (this.main?.w === w && this.main?.h === h) return; [this.main, this.back, ...(this.chain || [])].forEach(t => t?.free()); this.main = target(this.gl, w, h); this.back = target(this.gl, w, h); this.chain = []; for (let i = 1; i <= 7; i++) this.chain.push(target(this.gl, Math.max(4, w >> i), Math.max(4, h >> i))); }
     /** The picture before the lens, in linear light. `gain`: [everything else, the arcade]. */
     light(kind, cam, s, w, h, gain = [1, this.gain]) {
@@ -41,9 +41,9 @@ class Walk {
         this.keys.draw(kind === 'both' ? this.back.f : this.main.f, w, h, cam.vp, s, gain); if (kind === 'both') this.extra.draw(this.main.f, w, h, cam.view, cam.lens, gain[1], this.back.t);
     }
     /** Bloom, rain, haze, tone: the street's own last pass. */
-    finish(cam, tan, t, fade = 1, rain = 1, over = 1) {
+    finish(cam, tan, t, fade = 1, rain = 1, over = 1, veil = null) {
         const s = this.st, { gl } = this, keep = [s.main, s.chain]; s.main = this.main; s.chain = this.chain; s.bloom(); [s.main, s.chain] = keep; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, s.w, s.h);
-        s.use(s.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.none, tone: s.tone, map: [1, 1, 0, 0], near: 6, size: [s.w, s.h], t: t % 1000, wet: 0, rain: reduced ? 0 : .55 * rain, grain: .022, fade, cam: cam.loc, F: cam.F, R: cam.R, U: cam.U, tanv: tan, sway: [0, 0], rip: new Float32Array(40) }); if (over < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, over); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
+        s.use(s.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: veil || this.none, veil: 1, tone: s.tone, map: [1, 1, 0, 0], near: 6, size: [s.w, s.h], t: t % 1000, wet: 0, rain: reduced ? 0 : .55 * rain, grain: .022, fade, cam: cam.loc, F: cam.F, R: cam.R, U: cam.U, tanv: tan, sway: [0, 0], rip: new Float32Array(40) }); if (over < 1) { gl.enable(gl.BLEND); gl.blendColor(0, 0, 0, over); gl.blendFunc(gl.CONSTANT_ALPHA, gl.ONE_MINUS_CONSTANT_ALPHA); } gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
     }
     pixels() { const { gl } = this, { w, h, f } = this.main, a = new Float32Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, a); const o = new Uint16Array(w * h * 3); for (let i = 0; i < w * h; i++) for (let j = 0; j < 3; j++) o[i * 3 + j] = Math.min(65535, Math.log1p(Math.min(12, Math.max(0, a[i * 4 + j])) * 80) / 6.867974 * 65535 + .5); return o; }
 }
@@ -67,7 +67,7 @@ class Walk {
         const w0 = st.w, h0 = st.h; st.resize(innerWidth, innerHeight, devicePixelRatio, +(Q.get('cap') || 1920)); if (room && (st.w !== w0 || st.h !== h0)) room.resize(); const h = land.hot.arcade; arrived = s >= 1 ? arrived + dt : 0; if (arrived > .6 && room) return enter(t, dt);
         if (kind === 'push') { st.zoom = s > 0 ? { at: [(h[0] + h[2]) / 2, h[3] + .06], k: 1 + 1.5 * s } : null; st.fade = Math.min(1, (1 - s) * 2.2); st.frame(t, dt); if (arrived) enter(t, dt); return; }
         const over = walking ? smooth((performance.now() - walking) / 350) : s > 0 ? 1 : 0; if (over < 1) { st.zoom = null; st.fade = 1; st.frame(t, dt); if (!over) return; }      // out of the live street before the first step
-        const { e, tan, map } = eye(s), k = Math.min(1, Math.sqrt(budget / (st.w * st.h))), w = Math.round(st.w * k), hh = Math.round(st.h * k), c = lens(e, tan, map, w, hh); W.size(w, hh); W.light(kind, c, s, w, hh); W.finish(c, tan, t, 1, 1 - smooth((s - .78) / .06), over); if (arrived) enter(t, dt);
+        const { e, tan, map } = eye(s), k = Math.min(1, Math.sqrt(budget / (st.w * st.h))), w = Math.round(st.w * k), hh = Math.round(st.h * k), c = lens(e, tan, map, w, hh); W.size(w, hh); W.light(kind, c, s, w, hh); W.finish(c, tan, t, 1, 1 - smooth((s - .78) / .06), over, kind === 'splats' ? null : W.keys.veil); if (arrived) enter(t, dt);
     };
     // millions of pixels the walk may draw; the last pass (rain, grain, tone) always runs at the screen's own size
     let budget = +(Q.get('budget') || (matchMedia('(pointer: coarse)').matches ? 2.2 : 3.8)) * 1e6, late = [];

@@ -20,7 +20,7 @@ export const FRAME = `#version 300 es
 precision highp float; precision highp sampler3D;
 in vec2 v; out vec4 o;
 uniform sampler2D scene, glow, wide, aux; uniform sampler3D tone;
-uniform vec4 map; uniform vec2 size; uniform float t, near, wet, rain, grain, fade; uniform vec3 cam, F, R, U; uniform vec2 tanv, sway; uniform vec4 rip[10];
+uniform vec4 map; uniform vec2 size; uniform float t, near, wet, rain, grain, fade, veil; uniform vec3 cam, F, R, U; uniform vec2 tanv, sway; uniform vec4 rip[10];
 float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 h3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + 1.), f.x), f.y); }
@@ -66,7 +66,7 @@ vec2 aside(vec2 p) {
     if (g < 0.) return p; float a = g, b = max(g - e, 0.); for (int i = 0; i < 4; i++) { float m = (a + b) * .5; if (at(p + s * m) < m) a = m; else b = m; } return p + s * a;
 }
 void main() {
-    vec2 p0 = v * map.xy + map.zw, p = aside(p0); vec3 A = texture(aux, p).rgb; float dry = A.b, road = max(A.r, .10 * dry), Z = exp2((A.g - .2) * 10.);
+    vec2 p0 = v * map.xy + map.zw, p = aside(p0); vec3 A = texture(aux, p).rgb; float dry = A.b, road = veil > 0. ? 0. : max(A.r, .10 * dry), Z = exp2((A.g - .2) * 10.);
     vec2 g = p;
     if (road > .01) {
         vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); vec2 w = cam.xy + d.xy * k; vec2 s = slope(w, k) * wet;
@@ -78,7 +78,7 @@ void main() {
     if (dry > .5 && rain > 0.) c += splash(p, A.r) * (texture(wide, p).rgb * .9 + .004);
     vec3 b = texture(glow, p).rgb, W = texture(wide, p).rgb;
     c += b * .045 + W * .010;
-    float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * smoothstep(8., 60., Z) * .11 * (1. - dry);
+    float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * (veil > 0. ? A.r : smoothstep(8., 60., Z) * (1. - dry)) * .11;
     if (rain > 0.) { vec2 q = vec2(p0.x * tanv.x / tanv.y, p0.y); vec3 L = W * .55 + b * .35 + .0015; c += L * (streaks(q, 1.6, 3.) * .5 + streaks(q, 3.2, 5.) * .8 + streaks(q, 6., 9.) + (streaks(q, 11., 11.) + streaks(q, 11., 23.)) * .8); }
     vec2 e = v - .5; c *= 1. - dot(e, e) * .8;
     vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb;

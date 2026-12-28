@@ -87,6 +87,11 @@ def relief(o, px=1.5):
     for m in o.data.materials:
         if m.name.startswith('WetAsphalt'): m.displacement_method = 'DISPLACEMENT'
     s = o.modifiers.new('relief', 'SUBSURF'); s.subdivision_type = 'SIMPLE'; s.levels = 0; s.use_adaptive_subdivision = True; s.adaptive_space = 'PIXEL'; s.adaptive_pixel_size = px
+def cut(cam, W, H):
+    """Cut the road by angle, whatever the resolution. Coarser stones turn into a smooth, brighter sheet of water and finer ones go dark, so every picture has to use the approved still's cut (2688 x 1512 and 1512 x 3276 at 1.5 px)."""
+    f = max(W, H) / 2 / math.tan(cam.data.angle / 2) if cam.data.sensor_fit == 'AUTO' else (H / 2 / math.tan(cam.data.angle_y / 2) if cam.data.sensor_fit == 'VERTICAL' else W / 2 / math.tan(cam.data.angle_x / 2)); px = (.00069 if H > W else .000628) * f
+    for m in [m for o in bpy.data.objects for m in o.modifiers if m.type == 'SUBSURF' and m.use_adaptive_subdivision]: m.adaptive_pixel_size = px
+    return px
 def glow():
     """Neon counts GLOW times in reflections, the big lantern and its haze only half; fog, walls and windows stay as they are."""
     for m in bpy.data.materials:

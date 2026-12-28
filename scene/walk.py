@@ -3,9 +3,9 @@ pwsh scene/run.ps1 scene/walk.py BLEND CAMS.json OUTDIR WxH SPP [beauty|data] [f
 CAMS.json: [{name, loc, aim, hfov, (ortho)}]. beauty: every light layer, noisy, with guides. data: positions and distances without fog.
 Finished files are skipped, so it can be stopped and started. It waits while .work/PAUSE_WALK exists."""
 import sys, os; ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path[:0] = [f'{ROOT}/.work/roller', f'{ROOT}/scene']
-from core import *; import time, json, math
+from core import *; import time, json, math, asphalt
 A = argv(); blend, cams, out, res, spp = A[:5]; out = os.path.abspath(out); mode = A[5] if len(A) > 5 else 'beauty'; W, H = map(int, res.split('x')); L = json.load(open(cams)); L = L[int(A[6]):int(A[7])] if len(A) > 7 else L; os.makedirs(out, exist_ok=True)
-bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend)); sc = bpy.context.scene; r, c = sc.render, sc.cycles; render_setup(sc, (W, H), int(spp), .03); use_gpu(sc); r.use_persistent_data = False; r.use_motion_blur = r.use_compositing = False; c.use_denoising = False; vl = sc.view_layers[0]; vl.use_pass_z = vl.use_pass_position = True; vl.cycles.denoising_store_passes = mode == 'beauty'; c.seed = 7
+bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend)); sc = bpy.context.scene; r, c = sc.render, sc.cycles; render_setup(sc, (W, H), int(spp), float(os.environ.get('THR', .03))); use_gpu(sc); r.use_persistent_data = False; r.use_motion_blur = r.use_compositing = False; c.use_denoising = False; vl = sc.view_layers[0]; vl.use_pass_z = vl.use_pass_position = True; vl.cycles.denoising_store_passes = mode == 'beauty'; c.seed = 7; c.adaptive_min_samples = 64 if 'THR' in os.environ else 0
 if mode == 'data':
     c.samples = 1; c.use_adaptive_sampling = False
     for o in bpy.data.objects:
@@ -23,9 +23,6 @@ for q in L:
     o.location = q['loc']; o.rotation_euler = (Vector(q['aim']) - Vector(q['loc'])).to_track_quat('-Z', 'Y').to_euler()
     if 'ortho' in q: d.type = 'ORTHO'; d.ortho_scale = q['ortho']
     else: d.type = 'PERSP'; d.angle = math.radians(q['hfov'])
-    if 'ortho' not in q:      # cut the road by angle, as fine as in the still: coarser stones turn into a smooth, brighter sheet of water
-        for b in bpy.data.objects:
-            for m in b.modifiers:
-                if m.type == 'SUBSURF' and m.use_adaptive_subdivision: m.adaptive_pixel_size = (.00065 if H > W else .0004) * W / 2 / math.tan(d.angle / 2)
+    if 'ortho' not in q: asphalt.cut(o, W, H)
     t = time.time(); r.filepath = f'{f[:-4]}.part.exr'; c.seed += 1; bpy.ops.render.render(write_still=True); os.replace(r.filepath, f); n += 1; print(f'[walk] {q["name"]} {mode} {time.time() - t:.1f}s', flush=True)
 print(f'[walk] {n} done in {time.time() - T0:.0f}s')

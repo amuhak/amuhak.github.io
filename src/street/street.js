@@ -85,7 +85,7 @@ export class Street {
         if (move) { this.compose(); this.dirty = false; }
         const q = 1 - Math.exp(-dt * 3), idle = this.opt.reduced ? 0 : 1; for (const i of [0, 1]) this.sway[i] += ((this.mouse[i] + idle * Math.sin(t * (i ? .31 : .23)) * .25) * (i ? .06 : .17) - this.sway[i]) * q;
         const rip = this.ripBuf ??= new Float32Array(40); rip.fill(0); this.rips.forEach((r, i) => rip.set(r, i * 4)); const c = this.view; this.to(null); const map = this.zoom ? this.closer(this.zoom) : this.map;
-        this.use(this.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.layers.depth, tone: this.tone, map, near: 6, size: [this.w, this.h], t: t % 1000, wet: 1, rain: this.opt.reduced ? 0 : this.opt.rain ?? .55, grain: .022, fade: this.fade, cam: this.meta.cam.loc, F: c.F, R: c.R, U: c.U, tanv: c.tan, sway: this.sway, rip });
+        this.use(this.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.layers.depth, veil: 0, tone: this.tone, map, near: 6, size: [this.w, this.h], t: t % 1000, wet: 1, rain: this.opt.reduced ? 0 : this.opt.rain ?? .55, grain: .022, fade: this.fade, cam: this.meta.cam.loc, F: c.F, R: c.R, U: c.U, tanv: c.tan, sway: this.sway, rip });
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
     free() { this.dead = true; this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
