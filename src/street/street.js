@@ -8,7 +8,7 @@ const sub = (a, b) => a.map((v, i) => v - b[i]), norm = a => { const l = Math.hy
 export class Street {
     /** meta: src/art/street/<view>.json; load(name) -> decoded image; tier: [w, h] of the files */
     constructor(canvas, meta, tier, load, tone, opt = {}) {
-        Object.assign(this, { canvas, meta, tier, load, opt }); this.layers = {}; this.level = {}; this.goal = {}; this.flick = {}; this.mouse = [0, 0]; this.sway = [0, 0]; this.rips = []; this.fade = 1; this.dirty = true;
+        Object.assign(this, { canvas, meta, tier, load, opt }); this.layers = {}; this.level = {}; this.goal = {}; this.flick = {}; this.mouse = [0, 0]; this.sway = [0, 0]; this.rips = []; this.fade = 1; this.dirty = true; this.t = performance.now() / 1000;      // same clock as the frames: signs can strike before the first one
         const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
         if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('no float render targets');
         // compile everything first, then check: drivers do it in parallel
