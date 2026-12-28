@@ -5,6 +5,9 @@ import { LAYER_V, LAYER_F, DOWN, UP, FRAME, ROOM } from './shaders.js';
 const FULL = [0, 0, 1, 1], NONE = [2, 2, 2, 2];
 const sub = (a, b) => a.map((v, i) => v - b[i]), norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 
+/** Where the visible window starts in a picture of shape A, for a window of height sy: the middle, but high enough to keep the signs whole. */
+export const topOf = (sy, A) => Math.min((1 - sy) / 2, A > 1.5 ? .035 : .185);
+
 export class Street {
     /** meta: src/art/street/<view>.json; load(name) -> decoded image; tier: [w, h] of the files */
     constructor(canvas, meta, tier, load, tone, opt = {}) {
@@ -42,12 +45,12 @@ export class Street {
     }
     resize(cssW, cssH, dpr, cap) {
         const gl = this.gl, w = Math.round(Math.min(cssW * dpr, cap || 1e9)), h = Math.round(w * cssH / cssW); if (w === this.w && h === this.h) return; Object.assign(this, { w, h, cssW, cssH }); this.canvas.width = w; this.canvas.height = h;
-        const A = this.tier[0] / this.tier[1], a = w / h, o = 1 / this.meta.over, sx = Math.min(1, a / A) * o, sy = Math.min(1, A / a) * o; this.map = [sx, sy, (1 - sx) / 2, (1 - sy) / 2];
+        const A = this.tier[0] / this.tier[1], a = w / h, o = 1 / this.meta.over, sx = Math.min(1, a / A) * o, sy = Math.min(1, A / a) * o; this.map = [sx, sy, (1 - sx) / 2, topOf(sy, this.meta.aspect)];
         this.chain?.forEach(c => c.free()); this.main?.free();      // the composed picture keeps the files' own resolution, never more than the screen needs
         const s = Math.min(1, 1.15 * Math.max(w / sx / this.tier[0], h / sy / this.tier[1])), W = Math.round(this.tier[0] * s), H = Math.round(this.tier[1] * s); this.main = target(gl, W, H); this.chain = []; for (let i = 1; i <= 7; i++) this.chain.push(target(gl, Math.max(4, W >> i), Math.max(4, H >> i))); this.dirty = true;
     }
     /** The picture window for a step towards something: { at: [x, y] in the picture, k: 1 = whole street, 2 = twice as close }. */
-    closer({ at, k }) { const m = this.map, w = m[0] / k, h = m[1] / k, e = Math.min(1, (k - 1) * 1.6), f = (c, s) => Math.min(1 - s, Math.max(0, c - s / 2)); return [w, h, f(.5 + (at[0] - .5) * e, w), f(.5 + (at[1] - .5) * e, h)]; }
+    closer({ at, k }) { const m = this.map, w = m[0] / k, h = m[1] / k, e = Math.min(1, (k - 1) * 1.6), f = (c, s) => Math.min(1 - s, Math.max(0, c - s / 2)); return [w, h, f(.5 + (at[0] - .5) * e, w), f(m[3] + m[1] / 2 + (at[1] - m[3] - m[1] / 2) * e, h)]; }
     rect(r) { const m = this.map; return { x: (r[0] - m[2]) / m[0], y: (r[1] - m[3]) / m[1], w: (r[2] - r[0]) / m[0], h: (r[3] - r[1]) / m[1] }; }
     use(p, u) {
         const gl = this.gl; gl.useProgram(p.p); let unit = 0;

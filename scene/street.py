@@ -14,6 +14,9 @@ def shop_signs(col):
         C.blade(b, 0, o0, o1, z0, z1, *a); grouped(b.build(f'Sign_{k}', col), k)
         x = sg * (x0 - o1 - .4); zc, h = (z0 + z1) / 2, z1 - z0        # soft lamp in front of the sign: spill on road, wall and haze
         l = light(f'Lamp_{k}', col, 'AREA', (x, s_ + .8, zc), (x * .1, s_ + 9, 0), POWER[k], C.COL[a[2]], o1 - o0, h); l.visible_camera = l.visible_glossy = False; grouped(l, k)
+T0, W0 = C.text, C.text_w
+def words(mb, s, O, R, U, size, mat, vertical=False, *a, **k): s = SWAP.get(s, s); return T0(mb, s.replace('ー', '丨') if vertical else s, O, R, U, size, mat, vertical, *a, **k)      # the long-vowel mark stands upright in a column
+C.text = words; C.text_w = lambda s, *a, **k: W0(SWAP.get(s, s), *a, **k)
 def lettering(body, size, bevel=0.0):
     """Properly kerned text -> mesh data in the XZ plane, centred. bevel > 0: only the outline, as a tube of that radius."""
     cu = bpy.data.curves.new('n', 'FONT'); cu.body = body; cu.size = size; cu.align_x = cu.align_y = 'CENTER'; cu.space_character = 1.12; cu.resolution_u = 10

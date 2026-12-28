@@ -60,6 +60,7 @@ module.exports = {
                 { from: 'robots.txt', to: '.' },
                 { from: '_headers', to: '.' },
                 { from: 'src/app', to: '.' },
+                { from: 'src/404.html', to: '.' },      // without it Cloudflare answers every missing file with the home page
                 { from: 'src/data', to: 'data' },
             ],
         }),

@@ -56,7 +56,7 @@ def arcade(b, col, F, w, h, kind_k='arcade'):
     # shell and front
     b.quad((.2, 0, z0), (w - .2, 0, z0), (w - .2, D, z0), (.2, D, z0), 'tilef'); b.quad((.2, D, H), (w - .2, D, H), (w - .2, 0, H), (.2, 0, H), 'ceilk'); b.quad((.2, D, z0), (w - .2, D, z0), (w - .2, D, H), (.2, D, H), 'lam_plum'); b.quad((.2, 0, z0), (.2, D, z0), (.2, D, H), (.2, 0, H), 'concd'); b.quad((w - .2, D, z0), (w - .2, 0, z0), (w - .2, 0, H), (w - .2, D, H), 'concd')
     for a, c in ((0, .3), (w - .3, w)): b.bx(a, c, -.02, .35, 0, h, 'concd')
-    b.bx(0, w, 0, .3, H, h, 'concd'); b.bx(.3, w - .3, -.12, .02, H - .02, H + .82, 'metald'); C.panel(b, (cx, -.13, H + .40), (1, 0, 0), w - 1.0, .66, 'neon', 'mag', '遊技場', None, 'cool')
+    b.bx(0, w, 0, .3, H, h, 'concd'); b.bx(.3, w - .3, -.12, .02, H - .02, H + .82, 'metald'); C.panel(b, (cx, -.13, H + .40), (1, 0, 0), w - 1.0, .66, 'neon', 'mag', 'ゲームセンター', None, 'cool')
     ox0, ox1 = cx - 1.35, cx + 1.35
     for a, c in ((.3, ox0), (ox1, w - .3)):      # show windows each side of the opening
         b.bx(a, c, .02, .14, z0, .62, 'lam_black'); b.bx(a, c, .03, .13, H - .10, H, 'metald'); [b.bx(x - .03, x + .03, .03, .13, .62, H, 'metald') for x in (a + .03, (a + c) / 2, c - .03)]
@@ -68,7 +68,7 @@ def arcade(b, col, F, w, h, kind_k='arcade'):
     for y in np.arange(1.2, D, 1.55): b.bx(.2, w - .2, y - .05, y + .05, H - .16, H - .02, 'metald')
     b.tube((cx + 2.6, .4, H - .28), (cx + 2.6, D, H - .28), .13, 14, 'metal'); b.tube((cx - 2.75, .4, H - .22), (cx - 2.75, D, H - .22), .06, 10, 'metalr'); [b.bx(cx + 2.44, cx + 2.76, y, y + .05, H - .43, H - .13, 'metald') for y in np.arange(1.0, D, 1.55)]
     # rows along both walls, backs to the wall, two of them being played
-    r = random.Random(3); sc = ('led_waves', 'led_bars', 'led_sun', 'led_eye'); bd = ('lam_red', 'lam_blue', 'lam_black', 'lam_teal', 'lam_plum', 'lam_cream'); nm = ('鯉伝', 'NOX', '雨走', 'KAZE', '電波', '霧影', 'TAXI', '銀河', 'BLITZ', '龍虎')
+    r = random.Random(3); sc = ('led_waves', 'led_bars', 'led_sun', 'led_eye'); bd = ('lam_red', 'lam_blue', 'lam_black', 'lam_teal', 'lam_plum', 'lam_cream'); nm = ('鯉伝', 'NOX', '疾走', 'KAZE', '電光', '夜霧', 'TAXI', '銀河', 'BLITZ', '龍虎')
     for s in (-1, 1):
         for i in range(8):
             x = cx + s * (w / 2 - .2 - .87); y = 1.0 + .86 * i; a = -s * math.pi / 2

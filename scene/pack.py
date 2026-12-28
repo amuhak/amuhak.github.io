@@ -4,7 +4,7 @@ import sys, os, json, subprocess, numpy as np, OpenImageIO as oiio; sys.path.ins
 import grade, layout; from concurrent.futures import ThreadPoolExecutor
 R = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); K, M = 80.0, 12.0
 enc = lambda x: np.log1p(np.clip(x, 0, M) * K) / np.log1p(M * K); dec = lambda e: np.expm1(e * np.log1p(M * K)) / K
-TIERS = {'land': (2016, 2688, 4032), 'port': (1134, 1512)}; OVER = 1.05; DARK = dict(city=.055, name=1.0)
+TIERS = {'land': (2016, 2688, 4032), 'mid': (1512, 2268), 'port': (1134, 1512)}; OVER = 1.05; DARK = dict(city=.085, name=1.0)
 def size(a, w, h=None):
     h = h or round(a.shape[0] * w / a.shape[1])
     if (h, w) == a.shape[:2]: return a.astype('f4')
@@ -25,7 +25,7 @@ def mirrored(Z, cam):
 
 
 def main(view, src, speed=0):
-    d = np.load(src); g = {k: d[k].astype('f4') for k in d.files if k[0] != '_'}; q = grade.read(src[:-4] + '_data.exr'); P, Z = q['Position'], q['Depth'][..., 0]; H, W = Z.shape; hit = Z < 1e9; S = {'land': layout.LAND, 'port': layout.PORT}[view]; keys = ['name', *S]; cam = layout.CAMS[view]
+    d = np.load(src); g = {k: d[k].astype('f4') for k in d.files if k[0] != '_'}; q = grade.read(src[:-4] + '_data.exr'); P, Z = q['Position'], q['Depth'][..., 0]; H, W = Z.shape; hit = Z < 1e9; S = {'land': layout.LAND, 'mid': layout.LAND, 'port': layout.PORT}[view]; keys = ['name', *S]; cam = layout.CAMS[view]
     def box(m):
         ys, xs = np.where(m); return None if len(xs) < 30 else [float(xs.min() / W), float(ys.min() / H), float((xs.max() + 1) / W), float((ys.max() + 1) / H)]
     X, Y, V = P[..., 0], P[..., 1], np.where(hit, P[..., 2], 1e6); hot = {}
@@ -42,7 +42,7 @@ def main(view, src, speed=0):
         Q(enc(G['city']), f'{o}/city', 15, speed)
         for k in keys: Q(enc(size(np.maximum(g[k], 0), w // 2, h // 2)), f'{o}/{k}', 17, speed)
         # sign faces stay sharp: crops of each sign's own layer, shelf-packed
-        rows, x, y, rh, at = [], 0, 0, 0, {}; AW = w // 2 if view == 'land' else w
+        rows, x, y, rh, at = [], 0, 0, 0, {}; AW = w if view == 'port' else w // 2
         for k in sorted(keys, key=lambda k: hot[k][1] - hot[k][3]):
             b = hot[k]; m = 6 / w; x0, y0, x1, y1 = [int(v) for v in ((b[0] - m) * w, (b[1] - m) * h, (b[2] + m) * w + 1, (b[3] + m) * h + 1)]; x0, y0, x1, y1 = max(x0, 0), max(y0, 0), min(x1, w), min(y1, h); cw, ch = x1 - x0, y1 - y0
             if x + cw > AW: x = 0; y += rh; rh = 0

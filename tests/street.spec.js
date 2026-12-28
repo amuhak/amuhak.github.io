@@ -1,0 +1,82 @@
+import { test as base, expect } from '@playwright/test'; import Axe from '@axe-core/playwright';
+
+// CSS px: upright and sideways with the browser's bars, then the whole screen. The S22 is measured from screenshots; the rest are estimates.
+const PHONES = { 'S22 Ultra': [[360, 648], [702, 278], [360, 772]], 'S24 Ultra': [[360, 656], [710, 278], [360, 780]], Pixel: [[412, 785], [863, 313], [412, 915]], 'iPhone 16 Pro': [[402, 681], [750, 332], [402, 874]], 'iPhone 14 Pro and 15': [[393, 659], [734, 323], [393, 852]] };
+const SIX = ['arcade', 'workshop', 'station', 'jobs', 'school', 'post'];
+
+const test = base.extend({      // every test also fails on console errors, page errors, failed requests and calls to other sites
+    quiet: [async ({ page, baseURL }, use, info) => {
+        const bad = [], here = new URL(baseURL).origin; page.on('pageerror', e => bad.push(`page error: ${e.message}`)); page.on('console', m => m.type() === 'error' && bad.push(`console: ${m.text()}`));
+        page.on('request', r => { const u = new URL(r.url()); if (/^http/.test(u.protocol) && u.origin !== here) bad.push(`outside request: ${u.origin}`); }); page.on('response', r => r.status() >= 400 && bad.push(`${r.status()} ${r.url()}`));
+        await use(bad); if (!info.annotations.some(a => a.type === 'noisy')) expect(bad).toEqual([]);
+    }, { auto: true }],
+});
+const live = async (page, path = '/') => { await page.goto(path); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); };
+const inside = page => page.waitForFunction(() => window.room, null, { timeout: 60_000 });
+const enter = async page => { await page.evaluate(() => { location.hash = 'arcade'; }); await inside(page); };
+
+/** What is cut off, covered, overlapping or too small, in words. */
+const faults = page => page.evaluate(SIX => {
+    const W = innerWidth, H = innerHeight, bad = [], over = b => Math.max(0, -b[0], -b[1], b[2] - W, b[3] - H), s = window.street, bar = [...document.querySelectorAll('#bar a, #bar button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect());
+    bar.forEach((e, i) => { if (e.left < 0 || e.right > W || e.bottom > H) bad.push('bar item off screen'); if (i && bar[i - 1].right > e.left) bad.push('bar items overlap'); });
+    if (!window.room) {
+        const r = s.rect(s.meta.hot.name), n = over([r.x * W, r.y * H, (r.x + r.w) * W, (r.y + r.h) * H]); if (n > 0) bad.push(`name cut by ${Math.ceil(n)}px`);
+        for (const a of document.querySelectorAll('#signs a')) { const q = a.getBoundingClientRect(), x = Math.min(q.right, W) - Math.max(q.left, 0), y = Math.min(q.bottom, H) - Math.max(q.top, 0); if (x < 24 || y < 24) bad.push(`${a.dataset.k} sign is ${Math.round(x)}x${Math.round(y)}`); if (bar.some(e => e.left < q.right - 10 && e.right > q.left + 10 && e.top < q.bottom - 10 && e.bottom > q.top + 10)) bad.push(`${a.dataset.k} sign is under the menu`); } return bad;
+    }
+    const m = window.room.map; for (const f of window.room.surf) { const X = f.q.map(q => (q[0] - m[2]) / m[0] * W), Y = f.q.map(q => (q[1] - m[3]) / m[1] * H), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], n = over(b); if (n > 0) bad.push(`${f.k} cut by ${Math.ceil(n)}px`); if (bar.some(e => e.left < b[2] && e.right > b[0] && e.top < b[3] - 1 && e.bottom > b[1])) bad.push(`${f.k} is under the bar`); }
+    return bad;
+}, SIX);
+
+for (const [name, [up, side, full]] of Object.entries(PHONES)) test.describe(`phone ${name}`, () => {
+    test.skip(({ browserName }) => browserName !== (name.startsWith('iPhone') ? 'webkit' : 'chromium'), 'each phone in its own browser'); test.use({ isMobile: true, hasTouch: true, viewport: { width: up[0], height: up[1] } });
+    test('nothing is cut off, whichever way it is held', async ({ page }) => {
+        await live(page); const sizes = { up, side, full, 'full sideways': [full[1], full[0]] };
+        for (const where of ['street', 'arcade']) { if (where === 'arcade') await enter(page); for (const [k, [width, height]] of Object.entries(sizes)) { await page.setViewportSize({ width, height }); await expect.poll(() => faults(page), { message: `${where}, ${k}` }).toEqual([]); await expect.poll(() => page.evaluate(() => (window.street.meta.aspect > 1) === (innerWidth / innerHeight > 1.02))).toBe(true); } }
+    });
+});
+
+test('walk in by clicking the sign, out by Escape, Back and the link; focus returns to the sign', async ({ page }) => {
+    await live(page); const sign = page.locator('#signs a[data-k=arcade]');
+    for (const way of ['Escape', 'back', 'link']) {
+        await sign.click(); await inside(page); await expect(page).toHaveTitle(/WordleSolver/); await expect(page.locator('#out')).toBeFocused();
+        if (way === 'Escape') await page.keyboard.press('Escape'); else if (way === 'back') await page.goBack(); else await page.locator('#out').click();
+        await expect(sign).toBeFocused(); expect(await page.evaluate(() => [location.hash, document.body.classList.contains('inside'), document.title])).toEqual(['', false, 'Amulya Jain']);
+        await page.waitForFunction(() => { window.room = null; return true; });
+    }
+});
+test('a deep link opens the arcade', async ({ page }) => { await page.goto('/#arcade'); await inside(page); await expect(page.locator('#out')).toBeVisible(); });
+test('the cabinet finds a word typed on the keyboard', async ({ page }) => { await live(page, '/#arcade'); await inside(page); await page.waitForTimeout(1500); await page.keyboard.type('mouse', { delay: 60 }); await page.keyboard.press('Enter'); await expect(page.locator('#said')).toHaveText(/Caught in \d/, { timeout: 60_000 }); });
+test('a word that is not a word is refused', async ({ page }) => { await live(page, '/#arcade'); await inside(page); await page.waitForTimeout(1500); await page.keyboard.type('zzzzz', { delay: 60 }); await page.keyboard.press('Enter'); await expect(page.locator('#said')).toHaveText(/not in the word list/); });
+test('Enter with too few letters says so and stays in the arcade', async ({ page }) => { await live(page, '/#arcade'); await inside(page); await page.waitForTimeout(1500); await page.keyboard.type('mou', { delay: 60 }); await page.keyboard.press('Enter'); await expect(page.locator('#said')).toHaveText(/five letters/); expect(await page.evaluate(() => location.hash)).toBe('#arcade'); });
+test('leaving by the link leaves no step behind it', async ({ page }) => { await page.goto('/about.html'); await live(page); await page.locator('#signs a[data-k=arcade]').click(); await inside(page); await page.locator('#out').click(); await expect.poll(() => page.evaluate(() => location.hash)).toBe(''); await page.goBack(); await expect(page).toHaveURL(/about/); });
+test('a finger is told where a sign leads before it leaves the site', async ({ browser, browserName, baseURL }) => {
+    const c = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 393, height: 659 } }), page = await c.newPage(); await live(page); const sign = page.locator('#signs a[href*="github.com"]').first(); await sign.tap(); await expect(page.locator('#caption')).toContainText('Tap again for github.com'); expect(new URL(page.url()).pathname).toBe('/'); await c.close();
+});
+test('turning the window keeps the game', async ({ page }) => {
+    await live(page, '/#arcade'); await inside(page); await page.waitForTimeout(1500); await page.keyboard.type('mou', { delay: 60 }); const word = page.locator('#hands input'); await expect(word).toHaveValue(/mou/i);
+    await page.setViewportSize({ width: 400, height: 800 }); await expect.poll(() => page.evaluate(() => window.room.meta.aspect < 1)).toBe(true); await expect(word).toHaveValue(/mou/i);
+});
+test('signs still light when the first frame comes late', async ({ page }) => {
+    await page.addInitScript(() => { const r = requestAnimationFrame.bind(window); let first = true; window.requestAnimationFrame = f => { if (!first) return r(f); first = false; setTimeout(() => r(f), 2500); return 0; }; });
+    await live(page); await expect.poll(() => page.evaluate(SIX => SIX.filter(k => !(window.street.now?.[k] > .06)), SIX), { timeout: 40_000 }).toEqual([]);
+});
+test('without WebGL: the lit picture, and signs lead to the projects page', async ({ page }) => {
+    await page.addInitScript(() => { const f = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === 'webgl2' ? null : f.call(this, t, ...a); }; });
+    await page.goto('/'); await expect.poll(() => page.locator('#still img').evaluate(i => i.currentSrc)).toMatch(/\/lit\./); await page.locator('#signs a[data-k=arcade]').click(); await expect(page).toHaveURL(/projects\.html/);
+});
+test.describe('no script', () => { test.use({ javaScriptEnabled: false }); test('without JavaScript: the lit picture and the links', async ({ page }) => { await page.goto('/'); await expect(page.locator('#lit img')).toBeVisible(); for (const n of ['Projects', 'About', 'GitHub', 'LinkedIn']) await expect(page.locator('#bar').getByRole('link', { name: n })).toBeVisible(); }); });
+test('reduced motion: no rain, no walk, signs come straight on', async ({ page }) => { await page.emulateMedia({ reducedMotion: 'reduce' }); await live(page); expect(await page.evaluate(() => [window.street.opt.reduced, Object.keys(window.street.flick).length])).toEqual([true, 0]); await enter(page); });
+test('one lost download does not stop the street', async ({ page }) => { test.info().annotations.push({ type: 'noisy' }); let n = 0; await page.route(/\/art\/city\./, r => n++ ? r.continue() : r.abort()); await live(page); expect(n).toBeGreaterThan(1); });
+test('full screen button on a phone', async ({ browser, browserName, baseURL }) => {
+    test.skip(browserName !== 'chromium', 'iPhones do not offer it'); const c = await browser.newContext({ baseURL, isMobile: true, hasTouch: true, viewport: { width: 360, height: 648 } }), page = await c.newPage(); await live(page); await page.tap('#full'); await expect(page.locator('#full')).toHaveAttribute('aria-label', 'Leave full screen'); await enter(page); expect(await page.evaluate(() => !!document.fullscreenElement)).toBe(true); await c.close();
+});
+test('accessibility: street and arcade', async ({ page }) => { await live(page); for (const where of ['street', 'arcade']) { if (where === 'arcade') await enter(page); const r = await new Axe({ page }).analyze(); expect(r.violations.map(v => `${where}: ${v.id}: ${v.nodes.map(n => n.target).join(' ')}`)).toEqual([]); } });
+for (const p of ['about', 'projects']) test(`${p} page has its styles, without WebGL or with`, async ({ page }) => { await page.goto(`/${p}.html`); expect(await page.evaluate(() => [...document.styleSheets].reduce((n, s) => n + s.cssRules.length, 0))).toBeGreaterThan(20); });
+test('a tap before the street is ready still leads into the arcade', async ({ page }) => { await page.route(/\/art\/(depth|city)\./, async r => { await new Promise(q => setTimeout(q, 2500)); await r.continue(); }); await page.goto('/', { waitUntil: 'commit' }); await page.locator('#signs a[data-k=arcade]').click(); expect(await page.evaluate(() => !!window.marks.live)).toBe(false); await inside(page); await expect(page).toHaveURL(/\/#arcade$/); });
+test('a lost connection says so, and the street and the arcade carry on after it', async ({ page, context }) => {
+    test.info().annotations.push({ type: 'noisy' }); let first = true; await page.route(/\/art\/city\./, async r => { if (first) { first = false; await context.setOffline(true); await r.abort(); } else await r.continue(); });
+    await page.goto('/'); await expect(page.locator('#lost')).toBeVisible(); await context.setOffline(false); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); await expect(page.locator('#lost')).toBeHidden();
+    await context.setOffline(true); await page.evaluate(() => { location.hash = 'arcade'; }); await expect(page.locator('#lost')).toBeVisible(); await context.setOffline(false); await inside(page); await expect(page).toHaveURL(/#arcade$/);
+});
+for (const [w, h] of [[800, 600], [1024, 768], [768, 1024], [1180, 820], [1000, 1000], [820, 860], [1366, 768], [2560, 1080]]) test(`window ${w}x${h}: every sign can be reached and nothing is cut`, async ({ page }) => { await page.setViewportSize({ width: w, height: h }); await live(page); await expect.poll(() => faults(page)).toEqual([]); await enter(page); await expect.poll(() => faults(page)).toEqual([]); });
+test('a keyboard sees where it is inside the arcade', async ({ page }) => { await live(page, '/#arcade'); await inside(page); const form = page.locator('.arcade-controls'); for (const n of ['input', 'button', 'a']) { for (let i = 0; i < 12 && !await form.locator(n).evaluate(e => e === document.activeElement); i++) await page.keyboard.press('Tab'); const b = await form.locator(n).boundingBox(); expect(b.width).toBeGreaterThan(30); await expect(form.locator(n)).toBeInViewport(); } });

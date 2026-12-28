@@ -1,0 +1,9 @@
+{
+  "name": "site-tests",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@axe-core/playwright": "^4.10.0",
+    "@playwright/test": "1.66.1"
+  }
+}

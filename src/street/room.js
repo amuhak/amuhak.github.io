@@ -22,10 +22,11 @@ export class Room {
     }
     async load(get) { const gl = this.s.gl, L = await Promise.all(['base', 'live', 'depth'].map(get)); if (this.dead) return L.forEach(i => i.close?.()); [this.base, this.live, this.depth] = L.map(i => upload(gl, i)); this.resize(); }
     resize() {
-        const { s, tier } = this, gl = s.gl, A = tier[0] / tier[1], a = s.w / s.h, o = 1 / this.meta.over, sx = Math.min(1, a / A) * o, sy = Math.min(1, A / a) * o;
+        const { s, tier } = this, gl = s.gl, A = tier[0] / tier[1], a = s.w / s.h, o = 1 / this.meta.over; let sx = Math.min(1, a / A) * o, sy = Math.min(1, A / a) * o;
+        if (s.cssH < 480) { const k = Math.min(1, (this.box[1][1] - this.box[1][0] + .025) / sy); sx *= k; sy *= k; }      // a sideways phone: nothing but the live surfaces, as large as they go
         // keep every live surface in view, clear of the bar at the bottom
         const slide = (c, size, [lo, hi], pad) => { let p = (1 - size) / 2; if (hi + pad * size > p + size) p = hi + pad * size - size; if (lo < p) p = Math.min(p, lo - .01); return Math.max(0, Math.min(1 - size, p)); };
-        this.map = [sx, sy, slide(0, sx, this.box[0], .01), slide(0, sy, this.box[1], (this.opt.bar || 0) / s.cssH)]; this.target?.free(); this.chain?.forEach(c => c.free());
+        this.map = [sx, sy, slide(0, sx, this.box[0], .01), slide(0, sy, this.box[1], s.cssH < 480 ? .01 : (this.opt.bar || 0) / s.cssH)]; this.target?.free(); this.chain?.forEach(c => c.free());
         const k = Math.min(1, 1.15 * Math.max(s.w / sx / tier[0], s.h / sy / tier[1])), W = Math.round(tier[0] * k), H = Math.round(tier[1] * k); this.target = target(gl, W, H); this.chain = []; for (let i = 1; i <= 7; i++) this.chain.push(target(gl, Math.max(4, W >> i), Math.max(4, H >> i))); this.dirty = true;
     }
     /** Screen 0..1 -> [surface, u, v] or null. */

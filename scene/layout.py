@@ -2,19 +2,19 @@
 # key: side (+1 = left of the picture), distance down the street, facade |lat|, metres out from/to, z from/to, words, style, color, latin, latin color
 LAND = {
     'post':     (1, -34.5, 16.8, .5, 2.9, 5.2, 12.4, '郵便局', 'neon', 'red', 'SEALED POST', 'amber'),
-    'arcade':   (-1, -36.5, 16.9, .9, 3.6, 5.7, 14.0, '遊技場', 'neon', 'mag', 'ARCADE', 'cool'),
+    'arcade':   (-1, -36.5, 16.9, .9, 3.0, 5.7, 14.5, 'ゲームセンター', 'neon', 'mag', 'ARCADE', 'cool'),
     'station':  (1, -47.5, 17.5, .75, 3.6, 5.6, 16.0, '環状線', 'neon', 'cyan', 'LOOP LINE', 'cool'),
     'workshop': (-1, -52, 17.4, .3, 3.3, 6.0, 16.6, '電脳工房', 'box', 'warm', 'BACKPROP', 'ink'),
     'school':   (1, -64, 16.8, .95, 3.3, 6.1, 17.0, '夜間学校', 'neon', 'teal', 'NIGHT SCHOOL', 'cool'),
-    'jobs':     (-1, -72, 16.4, .2, 2.9, 5.4, 17.0, '職業案内', 'box', 'amber', 'HELP WANTED', 'ink'),
+    'jobs':     (-1, -72, 16.4, .2, 2.9, 5.4, 17.0, '求人情報', 'box', 'amber', 'HELP WANTED', 'ink'),
 }
 PORT = {      # stacked up both walls, nearest highest, all inside the narrow frame
     'post':     (1, -49, 16.8, 1.2, 4.9, 26, 38, '郵便局', 'neon', 'red', 'SEALED POST', 'amber'),
-    'arcade':   (-1, -47, 16.9, 1.2, 5.0, 22.5, 34.5, '遊技場', 'neon', 'mag', 'ARCADE', 'cool'),
+    'arcade':   (-1, -47, 16.9, 1.2, 4.4, 20, 35.5, 'ゲームセンター', 'neon', 'mag', 'ARCADE', 'cool'),
     'station':  (1, -56, 17.5, 1.0, 4.4, 12.6, 24.4, '環状線', 'neon', 'cyan', 'LOOP LINE', 'cool'),
-    'workshop': (-1, -59, 17.4, 1.2, 4.6, 10.6, 22, '電脳工房', 'box', 'warm', 'BACKPROP', 'ink'),
-    'school':   (1, -74, 16.8, .6, 4.2, 12.4, 25, '夜間学校', 'neon', 'teal', 'NIGHT SCHOOL', 'cool'),
-    'jobs':     (-1, -86, 16.4, .6, 6.0, 14.4, 33, '職業案内', 'box', 'amber', 'HELP WANTED', 'ink'),
+    'workshop': (-1, -59, 17.4, 1.2, 4.6, 11.1, 22, '電脳工房', 'box', 'warm', 'BACKPROP', 'ink'),
+    'school':   (1, -74, 16.8, .6, 4.2, 13.1, 25, '夜間学校', 'neon', 'teal', 'NIGHT SCHOOL', 'cool'),
+    'jobs':     (-1, -86, 16.4, .6, 6.0, 15.2, 33, '求人情報', 'box', 'amber', 'HELP WANTED', 'ink'),
 }
 LINKS = {     # small signs over the shop fronts: side, from, to, facade |lat|, z from/to, words, style, color
     'raytracing':  (1, -36.5, -30.5, 17.5, 4.0, 5.1, '霞光学 KASUMI OPTICS', 'box', 'cool'),
@@ -24,11 +24,14 @@ LINKS = {     # small signs over the shop fronts: side, from, to, facade |lat|, 
 }
 HANG = {'raytracing': (-12.9, -7.7), 'onebrc': (-7.3, -4.1), 'ghostwriter': (4.1, 8.9), 'bridge': (9.3, 12.9)}; HANG_Z = (2.35, 3.6)      # tall frame: the same four hang under the name's gantry, metres from the middle of the picture
 POWER = {'post': 1900, 'arcade': 2100, 'station': 1900, 'workshop': 1500, 'school': 1500, 'jobs': 1500, 'name': 1500}
+# the film's background words that would read badly here, or are not real words: swapped where the letters are drawn, so nothing else moves
+SWAP = {'夢ノ宿': '夢書房', 'YUME NO YADO': 'YUME BOOKS', 'DREAMS BY THE HOUR': 'OPEN ALL NIGHT', '中古義肢': '中古カメラ', 'LIMB & CO': 'CAMERA & CO', '義肢工房': '時計工房', '会員制': '本日営業', 'NO COVER': 'WELCOME', '天井高 16.0m  KEEP LEFT': '高さ制限 16.0m  KEEP LEFT'}
 KEEP = ('珈琲水鏡', '義肢工房', '夢ノ宿', '電氣鯉', '記憶買取', '天外', '雷電', '水鏡')      # the film's own signs further down the street
-NAME = {'land': dict(y=-60.0, z=8.0, size=3.15), 'port': dict(y=-44.0, z=5.7, size=3.5)}
+NAME = {'land': dict(y=-60.0, z=8.0, size=3.15), 'mid': dict(y=-60.0, z=8.0, size=3.15), 'port': dict(y=-44.0, z=6.2, size=3.5)}
 # cameras: position, aim, field of view in degrees across the whole rendered picture
 CAMS = {
     'land': dict(loc=(-2.5, 1.0, .125), aim=(.3, -60, 5.6), hfov=58.7),
+    'mid': dict(loc=(-2.5, 1.0, .125), aim=(.3, -60, 5.6), hfov=58.7),      # the wide street with more sky and road, for tablets and squarer windows; render 2268x1701 from the land scene
     'port': dict(loc=(-1.2, 2.5, .14), aim=(0, -60, 12.5), vfov=74),
     'arcade_land': dict(loc=(-22.35, -38.1, 2.02), aim=(-24.1, -38.1, 1.62), hfov=82.62),      # 2.6:1, so a phone held sideways still shows the keys; render 3932x1512
     'arcade_port': dict(loc=(-22.45, -38.1, 2.10), aim=(-24.1, -38.1, 1.72), vfov=55),

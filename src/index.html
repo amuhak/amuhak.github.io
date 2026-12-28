@@ -16,8 +16,8 @@
     <body>
         <main id="street">
             <picture id="still">
-                <% for (const [view, media, tiers] of [['port', '(max-aspect-ratio: 17/20)', [1134, 1512]], ['land', '(min-aspect-ratio: 17/20)', [2016, 2688]]]) for (const type of ['avif', 'webp']) { %>
-                <source media="<%= media %>" type="image/<%= type %>" sizes="<%= view === 'port' ? 'max(100vw, 46.2vh)' : 'max(100vw, 177.8vh)' %>" srcset="<%= tiers.map(w => require('./art/street/' + view + '-' + w + '/dark.' + type) + ' ' + Math.round(w / 1.05) + 'w').join(', ') %>" />
+                <% for (const [view, media, tiers] of [['port', '(max-aspect-ratio: 51/50)', [1134, 1512]], ['mid', '(max-aspect-ratio: 1499/1000)', [1512, 2268]], ['land', '(min-aspect-ratio: 3/2)', [2016, 2688]]]) for (const type of ['avif', 'webp']) { %>
+                <source media="<%= media %>" type="image/<%= type %>" sizes="<%= { port: 'max(100vw, 46.2vh)', mid: 'max(100vw, 133.4vh)', land: 'max(100vw, 177.8vh)' }[view] %>" srcset="<%= tiers.map(w => require('./art/street/' + view + '-' + w + '/dark.' + type) + ' ' + Math.round(w / 1.05) + 'w').join(', ') %>" />
                 <% } %>
                 <img src="<%= require('./art/street/land-2016/lit.jpg') %>" alt="A rainy neon street at night during a blackout. One sign is lit: Amulya Jain." fetchpriority="high" decoding="async" />
             </picture>
@@ -28,6 +28,7 @@
             <div id="hands"></div>
             <div id="under"></div>
             <p id="said" role="status"></p>
+            <p id="lost" role="status">No connection. The street will carry on when it is back.</p>
         </main>
         <nav id="bar" aria-label="Site">
             <a id="out" href="#">Back to the street</a>
@@ -43,8 +44,8 @@
                 #lit img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
             </style>
             <picture id="lit">
-                <source media="(max-aspect-ratio: 17/20)" type="image/avif" srcset="<%= require('./art/street/port-1134/lit.avif') %>" />
-                <source media="(max-aspect-ratio: 17/20)" type="image/webp" srcset="<%= require('./art/street/port-1134/lit.webp') %>" />
+                <source media="(max-aspect-ratio: 51/50)" type="image/avif" srcset="<%= require('./art/street/port-1134/lit.avif') %>" />
+                <source media="(max-aspect-ratio: 51/50)" type="image/webp" srcset="<%= require('./art/street/port-1134/lit.webp') %>" />
                 <source type="image/avif" srcset="<%= require('./art/street/land-2016/lit.avif') %>" />
                 <img src="<%= require('./art/street/land-2016/lit.jpg') %>" alt="A rainy neon street at night. A sign over it reads Amulya Jain." />
             </picture>

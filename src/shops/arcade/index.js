@@ -25,6 +25,7 @@ export async function open({ phone, reduced, sound, say, visit, signal }) {
         text('KOTODAMA', 178, 46, 26, PALE); text('PLAYS WORDLE', 178, 82, 13, AMBER, -1, .62, 1.8);
         if (caught) { text(String(caught), 728, 46, 26, AMBER, 1); text('CAUGHT', 728, 82, 13, AMBER, 1, .62, 1.8); }
         if (sky) heavens(); rows();
+        if (V.entry === null && !V.mine && V.lure) text('HIDE A WORD FROM ME. TYPE IT BELOW.', CX, 996, 17, CYAN, 0, .95, 2.2);
         s.globalCompositeOperation = 'copy'; s.imageSmoothingQuality = 'high'; s.drawImage(screen, 0, 0, 192, 256); s.drawImage(soft, 0, 0, 192, 256, 0, 0, 64, 85);
         g.globalCompositeOperation = 'lighter'; g.imageSmoothingQuality = 'high'; g.globalAlpha = .55; g.drawImage(soft, 0, 0, 64, 85, 0, 0, 768, 1020);
         g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.fillStyle = scan; g.fillRect(0, 0, 768, 1024);
@@ -52,7 +53,7 @@ export async function open({ phone, reduced, sound, say, visit, signal }) {
         }
     }
     function entry() {
-        const bad = V.refused; text('HIDE A WORD', CX, 262, 22, bad ? RED : AMBER, 0, .9);
+        const bad = V.refused; text(V.short ? 'FIVE LETTERS' : 'HIDE A WORD', CX, 262, 22, bad || V.short ? RED : AMBER, 0, .9);
         for (let i = 0; i < 5; i++) { const x = CX + (i - 2) * 76; g.strokeStyle = bad ? RED : i === V.entry.length ? CYAN : AMBER; g.globalAlpha = i === V.entry.length ? 1 : .5; g.lineWidth = 3; g.beginPath(); g.moveTo(x - 27, 408); g.lineTo(x + 27, 408); g.stroke(); if (V.entry[i]) text(V.entry[i], x, 330, 60, bad ? RED : PALE, 0, 1, 5); }
         g.globalAlpha = 1; if (bad) text(`NOT ONE OF THE ${words.length.toLocaleString('en-US')}`, CX, 446, 16, RED, 0, .9);
     }
@@ -114,24 +115,25 @@ export async function open({ phone, reduced, sound, say, visit, signal }) {
     // ---- a visitor's word
     const enter = c => {
         if (closed) return; idle = 0; dirty = true; if (/^[A-Z]$/.test(c)) sound('key'); board.press(c);
-        if (V.entry === null) { if (!/^[A-Z]$/.test(c)) return; V.entry = ''; show = null; asked++; tweens = []; V.arm = -1; V.marks = []; V.rows = []; V.end = null; V.best = null; V.yours = ''; sky?.reset(); board.clear(); }
+        V.short = false; if (V.entry === null) { if (!/^[A-Z]$/.test(c)) return; V.entry = ''; show = null; asked++; tweens = []; V.arm = -1; V.marks = []; V.rows = []; V.end = null; V.best = null; V.yours = ''; sky?.reset(); board.clear(); }
         if (c === '<') { V.entry = V.entry.slice(0, -1); V.refused = false; } else if (c !== '>') { if (V.refused) { V.entry = ''; V.refused = false; } if (V.entry.length < 5) V.entry += c; }
         else if (V.entry.length === 5 && words.length) {
             const i = index.get(V.entry.toLowerCase()); if (i === undefined) { V.refused = true; sound('refuse'); say(`${V.entry} is not in the word list.`); }
             else { say(`Hunting ${V.entry}.`); V.entry = null; V.mine = true; V.yours = pick(i); send(i); }
         }
+        else if (words.length) { V.short = true; sound('refuse'); say('It takes five letters.'); }
         if (input.value.toUpperCase() !== (V.entry ?? '')) input.value = V.entry ?? '';
     };
     // Keyboard and screen-reader path: unseen until focused. On phones it hangs inside the keys canvas.
     const form = document.createElement('form'), input = Object.assign(document.createElement('input'), { type: 'text', maxLength: 5, autocomplete: 'off', autocapitalize: 'none', spellcheck: false }), go = Object.assign(document.createElement('button'), { textContent: 'Hunt it' }), label = document.createElement('label');
-    label.append('Hide a five-letter word for the cabinet to find ', input); form.append(label, go); form.style.cssText = 'position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap';
+    label.append('Hide a five-letter word for the cabinet to find ', input); const source = Object.assign(document.createElement('a'), { href: 'https://github.com/amuhak/WordleSolver', target: '_blank', rel: 'noopener', textContent: 'Source on GitHub' }); form.append(label, go, source); form.className = 'arcade-controls';
     input.oninput = () => { const v = input.value.toUpperCase().replace(/[^A-Z]/g, ''); if (V.entry === null && v) { enter(v[0]); } if (V.entry !== null) V.entry = v; V.refused = false; input.value = v; idle = 0; dirty = true; };
     form.onsubmit = e => { e.preventDefault(); enter('>'); }; if (phone) board.canvas.append(form);
 
     const shop = {
         canvas: { screen, keys: board.canvas }, controls: phone ? null : form,
         tick(t, dt) {
-            if (closed) return []; const out = [];
+            if (closed) return []; const out = [], lure = reduced || t % 2.4 < 1.7; if (lure !== V.lure) { V.lure = lure; if (V.entry === null) dirty = true; }
             if (tweens.length) { dirty = true; for (const w of tweens) { w.t += dt; w.fn(Math.min(1, w.t / w.d)); } tweens = tweens.filter(w => w.t < w.d); }
             if (show && (wait -= dt) <= 0) { const r = show.next(); if (r.done) show = null; else wait = Math.max(0, wait + r.value); }
             if (V.entry !== null && !reduced && (idle += dt) > 25) { V.entry = null; V.refused = false; input.value = ''; if (words.length) next(); }
