@@ -15,10 +15,10 @@ export class Room {
         Object.assign(this, { s: street, meta, tier, shop, opt }); this.sway = [0, 0]; this.until = 0; this.fade = 0; this.goal = 1; const gl = street.gl, c = meta.cam;
         const F = norm(sub(c.aim, c.loc)), R = norm(cross(F, [0, 0, 1])), U = cross(R, F), a = tier[0] / tier[1]; let tx, ty; if (c.hfov) { tx = Math.tan(c.hfov * Math.PI / 360); ty = tx / a; } else { ty = Math.tan(c.vfov * Math.PI / 360); tx = ty * a; } this.view = { F, R, U, tan: [tx, ty] };
         this.surf = Object.entries(meta.surf).filter(([k]) => shop.canvas[k]).map(([k, s]) => {
-            const d = s.at.map(p => sub(p, c.loc)), z = d.map(p => dot(p, F)), q = d.map((p, i) => [dot(p, R) / z[i] / tx * .5 + .5, .5 - dot(p, U) / z[i] / ty * .5]); return { k, q, z: z.reduce((x, y) => x + y) / 4, m: unquad(q), kind: s.paper ? 2 : 1, tex: mirror(gl, shop.canvas[k]) };
+            const d = s.at.map(p => sub(p, c.loc)), z = d.map(p => dot(p, F)), q = d.map((p, i) => [dot(p, R) / z[i] / tx * .5 + .5, .5 - dot(p, U) / z[i] / ty * .5]); return { k, q, z: z.reduce((x, y) => x + y) / 4, m: unquad(q), light: s.light, kind: s.paper ? 2 : 1, tex: mirror(gl, shop.canvas[k]) };
         });
         this.surf.forEach(s => s.tex.refresh()); this.dirty = true;
-        this.box = [0, 1].map(i => { const l = this.surf.flatMap(s => s.q.map(p => p[i])); return [Math.min(...l), Math.max(...l)]; });
+        this.box = [0, 1].map(i => { const l = this.surf.filter(s => !s.light).flatMap(s => s.q.map(p => p[i])); return [Math.min(...l), Math.max(...l)]; });
     }
     async load(get) { const gl = this.s.gl, L = await Promise.all(['base', 'live', 'depth'].map(get)); if (this.dead) return L.forEach(i => i.close?.()); [this.base, this.live, this.depth] = L.map(i => upload(gl, i)); this.resize(); }
     resize() {
@@ -29,7 +29,7 @@ export class Room {
     /** The view stands still while someone draws or types, and for a moment after. */
     hold(ms = 1500) { this.until = performance.now() + ms; }
     /** Is a live surface under one of the bar's buttons? */
-    hidden() { const m = this.map; return this.surf.some(f => { const X = f.q.map(q => (q[0] - m[2]) / m[0]), Y = f.q.map(q => (q[1] - m[3]) / m[1]); return (this.opt.items?.() || []).some(e => e.left < Math.max(...X) && e.right > Math.min(...X) && e.top < Math.max(...Y) && e.bottom > Math.min(...Y)); }); }
+    hidden() { const m = this.map; return this.surf.some(f => { if (f.light) return false; const X = f.q.map(q => (q[0] - m[2]) / m[0]), Y = f.q.map(q => (q[1] - m[3]) / m[1]); return (this.opt.items?.() || []).some(e => e.left < Math.max(...X) && e.right > Math.min(...X) && e.top < Math.max(...Y) && e.bottom > Math.min(...Y)); }); }
     /** The part of the picture to show: width, height, left, top. foot: how much of the screen's height to keep free at the bottom. */
     fit(foot) {
         const { s, tier } = this, A = tier[0] / tier[1], a = s.w / s.h, o = 1 / this.meta.over; let sx = Math.min(1, a / A) * o, sy = Math.min(1, A / a) * o;
@@ -42,7 +42,7 @@ export class Room {
     /** Screen 0..1 -> [surface, u, v] or null. */
     at(x, y) {
         const m = this.window(), p = [x * m[0] + m[2], y * m[1] + m[3]];
-        for (const s of this.surf) { const X = p[0] + this.sway[0] / this.view.tan[0] * .5 / s.z, Y = p[1] + this.sway[1] / this.view.tan[1] * .5 / s.z, w = s.m[2][0] * X + s.m[2][1] * Y + s.m[2][2], u = (s.m[0][0] * X + s.m[0][1] * Y + s.m[0][2]) / w, v = (s.m[1][0] * X + s.m[1][1] * Y + s.m[1][2]) / w; if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return [s.k, u, v]; } return null;
+        for (const s of this.surf) { if (s.light) continue; const X = p[0] + this.sway[0] / this.view.tan[0] * .5 / s.z, Y = p[1] + this.sway[1] / this.view.tan[1] * .5 / s.z, w = s.m[2][0] * X + s.m[2][1] * Y + s.m[2][2], u = (s.m[0][0] * X + s.m[0][1] * Y + s.m[0][2]) / w, v = (s.m[1][0] * X + s.m[1][1] * Y + s.m[1][2]) / w; if (u >= 0 && u <= 1 && v >= 0 && v <= 1) return [s.k, u, v]; } return null;
     }
     /** The same surface even when the pointer has slid off it (for drags). */
     on(k, x, y) { const m = this.window(), s = this.surf.find(s => s.k === k), X = x * m[0] + m[2] + this.sway[0] / this.view.tan[0] * .5 / s.z, Y = y * m[1] + m[3] + this.sway[1] / this.view.tan[1] * .5 / s.z, w = s.m[2][0] * X + s.m[2][1] * Y + s.m[2][2], c = v => Math.min(1, Math.max(0, v)); return [k, c((s.m[0][0] * X + s.m[0][1] * Y + s.m[0][2]) / w), c((s.m[1][0] * X + s.m[1][1] * Y + s.m[1][2]) / w)]; }

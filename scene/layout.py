@@ -41,6 +41,8 @@ CAMS = {
     'station_vend': dict(loc=(.12, 1.2, 1.15), aim=(.12, 3.6, .93), hfov=50, fstop=8),      # only for looking at the drinks machine
     'jobs_land': dict(loc=(0, -1.1, 1.15), aim=(0, 1, 1.15), hfov=79.4, fstop=5.6),
     'jobs_port': dict(loc=(0, -1.1, 1.29), aim=(0, 1, 1.29), vfov=58, fstop=5.6),
+    'school_land': dict(loc=(0, -4.6, 1.45), aim=(0, 0, 1.45), hfov=87.4, fstop=5.6),
+    'school_port': dict(loc=(0, -3.2, 1.45), aim=(0, 0, 1.45), vfov=60.4, fstop=5.6),
     'station_port': dict(loc=(0, -2.6, 1.55), aim=(0, 0, 1.50), vfov=55, fstop=2.8),
     'arcade_door': dict(loc=(-11.5, -36.0, 1.6), aim=(-22, -38.1, 1.7), hfov=62),
     'arcade_in': dict(loc=(-18.2, -37.7, 1.62), aim=(-25, -38.1, 1.55), hfov=62),

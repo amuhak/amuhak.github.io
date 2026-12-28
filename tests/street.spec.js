@@ -13,7 +13,7 @@ const test = base.extend({      // every test also fails on console errors, page
 });
 const live = async (page, path = '/') => { await page.goto(path); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); };
 const inside = page => page.waitForFunction(() => window.room, null, { timeout: 60_000 });
-const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop', 'station', 'jobs'];
+const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop', 'station', 'jobs', 'school'];
 
 /** What is cut off, covered, overlapping or too small, in words. */
 const faults = page => page.evaluate(SIX => {
@@ -23,7 +23,7 @@ const faults = page => page.evaluate(SIX => {
         const r = s.rect(s.meta.hot.name), n = over([r.x * W, r.y * H, (r.x + r.w) * W, (r.y + r.h) * H]); if (n > 0) bad.push(`name cut by ${Math.ceil(n)}px`);
         for (const a of document.querySelectorAll('#signs a')) { const q = a.getBoundingClientRect(), x = Math.min(q.right, W) - Math.max(q.left, 0), y = Math.min(q.bottom, H) - Math.max(q.top, 0); if (x < 24 || y < 24) bad.push(`${a.dataset.k} sign is ${Math.round(x)}x${Math.round(y)}`); if (bar.some(e => e.left < q.right - 10 && e.right > q.left + 10 && e.top < q.bottom - 10 && e.bottom > q.top + 10)) bad.push(`${a.dataset.k} sign is under the menu`); } return bad;
     }
-    const m = window.room.map; for (const f of window.room.surf) { const X = f.q.map(q => (q[0] - m[2]) / m[0] * W), Y = f.q.map(q => (q[1] - m[3]) / m[1] * H), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], n = over(b); if (n > 0) bad.push(`${f.k} cut by ${Math.ceil(n)}px`); if (bar.some(e => e.left < b[2] && e.right > b[0] && e.top < b[3] - 1 && e.bottom > b[1])) bad.push(`${f.k} is under the bar`); }
+    const m = window.room.map; for (const f of window.room.surf) { if (f.light) continue; const X = f.q.map(q => (q[0] - m[2]) / m[0] * W), Y = f.q.map(q => (q[1] - m[3]) / m[1] * H), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], n = over(b); if (n > 0) bad.push(`${f.k} cut by ${Math.ceil(n)}px`); if (bar.some(e => e.left < b[2] && e.right > b[0] && e.top < b[3] - 1 && e.bottom > b[1])) bad.push(`${f.k} is under the bar`); }
     return bad;
 }, SIX);
 
@@ -99,5 +99,10 @@ test('the station: arrow keys turn the gate, Enter sends a train and its laps ar
 test('the job office: listings go up, the machine fills in a form and stops at Submit, and nothing is sent', async ({ page }) => {
     await live(page, '/#jobs'); await inside(page); const said = page.locator('#said'); await expect(said).toHaveText(/made-up applicant.*waits for a person/, { timeout: 60_000 });
     await page.keyboard.press('s'); await expect(said).toHaveText(/Nothing was sent/); await page.keyboard.press('ArrowRight'); await expect(said).toHaveText(/.+: .+/);
+});
+test('the night school: a number key answers, the working is read out, and Enter brings the next question', async ({ page }) => {
+    await live(page, '/#school'); await inside(page); const said = page.locator('#said'); await expect(said).toHaveText(/1: .+4: .+seconds\./, { timeout: 45_000 }); const first = await said.textContent();
+    const yellow = () => page.evaluate(() => { const c = window.room.shop.canvas.blackboard, d = c.getContext('2d').getImageData(c.width > 1100 ? 940 : 30, c.width > 1100 ? 100 : 650, c.width > 1100 ? 370 : 980, c.width > 1100 ? 660 : 330).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] > 150 && d[i + 1] > 120 && d[i + 2] < 110) n++; return n; }); const before = await yellow();
+    await page.keyboard.press('2'); await expect(said).toHaveText(/^(Right|No)\. The answer is/); await page.waitForTimeout(4000); expect(await yellow(), 'a ring round the right answer').toBeGreaterThan(before + 150); await page.keyboard.press('Enter'); await expect(said).toHaveText(/seconds\./, { timeout: 45_000 }); expect(await said.textContent()).not.toBe(first);
 });
 test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect(page.locator('#caption')).toHaveClass(/on/); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });
