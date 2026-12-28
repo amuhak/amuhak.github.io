@@ -1,0 +1,288 @@
+{
+"granular_concrete": {
+"size": 2.4,
+"mean": [
+0.1551,
+0.1348,
+0.1014
+],
+"disp": "disp.png",
+"mid": 0.3751,
+"std": 0.0894
+},
+"concrete_wall_007": {
+"size": 2.16,
+"mean": [
+0.2573,
+0.2245,
+0.1566
+],
+"disp": "disp.png",
+"mid": 0.611,
+"std": 0.0167
+},
+"concrete_wall_006": {
+"size": 2.0,
+"mean": [
+0.1078,
+0.083,
+0.0612
+],
+"disp": "disp.png",
+"mid": 0.8415,
+"std": 0.0291
+},
+"dirty_concrete": {
+"size": 3.0,
+"mean": [
+0.2523,
+0.2309,
+0.1909
+],
+"disp": "disp.png",
+"mid": 0.2673,
+"std": 0.091
+},
+"plastered_wall": {
+"size": 2.0,
+"mean": [
+0.4364,
+0.3922,
+0.3353
+],
+"disp": "disp.png",
+"mid": 0.4799,
+"std": 0.0702
+},
+"plastered_wall_03": {
+"size": 4.0,
+"mean": [
+0.2486,
+0.2056,
+0.1682
+],
+"disp": "disp.png",
+"mid": 0.6796,
+"std": 0.0016
+},
+"painted_plaster_wall": {
+"size": 2.0,
+"mean": [
+0.407,
+0.366,
+0.3504
+],
+"disp": "disp.png",
+"mid": 0.7664,
+"std": 0.0157
+},
+"grey_plaster": {
+"size": 1.0,
+"mean": [
+0.2652,
+0.2422,
+0.1802
+],
+"disp": "disp.png",
+"mid": 0.6043,
+"std": 0.1217
+},
+"green_metal_rust": {
+"size": 1.0,
+"mean": [
+0.0499,
+0.074,
+0.0343
+],
+"disp": "disp.png",
+"mid": 0.4013,
+"std": 0.0985
+},
+"rusty_metal_sheet": {
+"size": 2.0,
+"mean": [
+0.1858,
+0.1572,
+0.093
+],
+"disp": "disp.png",
+"mid": 0.5157,
+"std": 0.0677
+},
+"rusty_metal_04": {
+"size": 2.0,
+"mean": [
+0.1045,
+0.0718,
+0.0543
+],
+"disp": "disp.png",
+"mid": 0.4902,
+"std": 0.0306
+},
+"painted_concrete_02": {
+"size": 4.0,
+"mean": [
+0.0926,
+0.0865,
+0.0734
+],
+"disp": "disp.png",
+"mid": 0.4294,
+"std": 0.007
+},
+"concrete_floor_worn_001": {
+"size": 3.0,
+"mean": [
+0.0929,
+0.0951,
+0.089
+],
+"disp": "disp.png",
+"mid": 0.4523,
+"std": 0.0277
+},
+"wood_table_worn": {
+"size": 0.55,
+"mean": [
+0.0877,
+0.0291,
+0.0077
+],
+"disp": "disp.png",
+"mid": 0.3438,
+"std": 0.0312
+},
+"walnut_veneer": {
+"size": 1.8,
+"mean": [
+0.2555,
+0.1429,
+0.082
+],
+"disp": "disp.png",
+"mid": 0.3634,
+"std": 0.0908
+},
+"plywood": {
+"size": 0.5,
+"mean": [
+0.2097,
+0.1199,
+0.0525
+],
+"disp": "disp.png",
+"mid": 0.469,
+"std": 0.0474
+},
+"oak_veneer_01": {
+"size": 1.83,
+"mean": [
+0.3592,
+0.2104,
+0.0975
+],
+"disp": "disp.png",
+"mid": 0.9852,
+"std": 0.0009
+},
+"old_wooden_floor_03": {
+"size": 1.199,
+"mean": [
+0.2328,
+0.0801,
+0.0119
+],
+"disp": "disp.png",
+"mid": 0.1053,
+"std": 0.0031
+},
+"bamboo_veneer": {
+"size": 1.0,
+"mean": [
+0.6461,
+0.4202,
+0.2176
+],
+"disp": "disp.png",
+"mid": 0.5616,
+"std": 0.0019
+},
+"rough_linen": {
+"size": 0.271,
+"mean": [
+0.2848,
+0.4084,
+0.6142
+],
+"disp": "disp.png",
+"mid": 0.434,
+"std": 0.0669
+},
+"caban": {
+"size": 0.274,
+"mean": [
+0.6168,
+0.1323,
+0.0014
+],
+"disp": "disp.png",
+"mid": 0.471,
+"std": 0.1049
+},
+"denim_fabric_03": {
+"size": 0.271,
+"mean": [
+0.0428,
+0.0983,
+0.1854
+],
+"disp": "disp.png",
+"mid": 0.4776,
+"std": 0.0837
+},
+"cotton_jersey": {
+"size": 0.264,
+"mean": [
+0.5405,
+0.4052,
+0.3374
+],
+"disp": "disp.png",
+"mid": 0.4271,
+"std": 0.0395
+},
+"linoleum_brown": {
+"size": 2.0,
+"mean": [
+0.3203,
+0.1963,
+0.0995
+],
+"disp": "disp.png",
+"mid": 0.5108,
+"std": 0.0221
+},
+"clay_plaster": {
+"size": 2.0,
+"mean": [
+0.1695,
+0.1022,
+0.0452
+],
+"disp": "disp.png",
+"mid": 0.4893,
+"std": 0.1108
+},
+"brown_leather": {
+"size": 0.4,
+"mean": [
+0.0828,
+0.027,
+0.0053
+],
+"disp": "disp.png",
+"mid": 0.5395,
+"std": 0.1036
+}
+}
