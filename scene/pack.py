@@ -30,7 +30,9 @@ def main(view, src, speed=0):
         ys, xs = np.where(m); return None if len(xs) < 30 else [float(xs.min() / W), float(ys.min() / H), float((xs.max() + 1) / W), float((ys.max() + 1) / H)]
     X, Y, V = P[..., 0], P[..., 1], np.where(hit, P[..., 2], 1e6); hot = {}
     for k, s in S.items(): hot[k] = box((np.abs(Y - s[1]) < .45) & (X * s[0] > s[2] - s[4] - .1) & (X * s[0] < s[2] - s[3] + .1) & (V > s[5] - .1) & (V < s[6] + .1))
-    for k, s in layout.LINKS.items(): hot[k] = box((Y > s[1] - .1) & (Y < s[2] + .1) & (np.abs(X * s[0] - 14.4) < .35) & (V > s[4] - .1) & (V < s[5] + .1))
+    for k, s in layout.LINKS.items():
+        if view == 'port': hot[k] = box((np.abs(Y - layout.NAME[view]['y']) < .6) & (-X > layout.HANG[k][0] - .1) & (-X < layout.HANG[k][1] + .1) & (V > layout.HANG_Z[0] - .05) & (V < layout.HANG_Z[1] + .05)); continue
+        hot[k] = box((Y > s[1] - .1) & (Y < s[2] + .1) & (np.abs(X * s[0] - 14.4) < .35) & (V > s[4] - .1) & (V < s[5] + .1))
     n = layout.NAME[view]; hot['name'] = box((np.abs(Y - n['y']) < .3) & (np.abs(V - n['z']) < n['size'] * .42) & (np.abs(X) < 12.2) & (g['name'].max(-1) > .3))
     road = ((np.abs(V) < .03) & (np.abs(X) < 11.05)).astype('f4'); z = np.clip(np.log2(np.clip(np.where(road > 0, mirrored(Z, cam), Z), .25, 1024)) / 10 + .2, 0, 1)
     jobs = []; meta = dict(cam=cam, over=OVER, hot=hot, keys=keys, aspect=W / H, tiers=[])

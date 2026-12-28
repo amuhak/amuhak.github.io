@@ -20,7 +20,7 @@ export const FRAME = `#version 300 es
 precision highp float; precision highp sampler3D;
 in vec2 v; out vec4 o;
 uniform sampler2D scene, glow, wide, aux; uniform sampler3D tone;
-uniform vec4 map; uniform vec2 size; uniform float t, wet, rain, grain, fade; uniform vec3 cam, F, R, U; uniform vec2 tanv, sway; uniform vec4 rip[10];
+uniform vec4 map; uniform vec2 size; uniform float t, near, wet, rain, grain, fade; uniform vec3 cam, F, R, U; uniform vec2 tanv, sway; uniform vec4 rip[10];
 float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 vec3 h3(vec2 p) { vec3 q = fract(vec3(p.xyx) * vec3(.1031, .1030, .0973)); q += dot(q, q.yxz + 33.33); return fract((q.xxy + q.yzz) * q.zyx); }
 float noise(vec2 p) { vec2 i = floor(p), f = fract(p); f *= f * (3. - 2. * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + 1.), f.x), f.y); }
@@ -48,7 +48,7 @@ float streaks(vec2 p, float D, float seed) {      // rain at D metres; p in pict
 }
 void main() {
     vec2 p = v * map.xy + map.zw, p0 = p; vec3 A = texture(aux, p).rgb; float Z = exp2((A.g - .2) * 10.);
-    p += sway / vec2(tanv.x, tanv.y) * .5 / max(Z, 6.); A = texture(aux, p).rgb; float road = A.r; Z = exp2((A.g - .2) * 10.); p = p0 + sway / tanv * .5 / max(Z, 6.);
+    p += sway / vec2(tanv.x, tanv.y) * .5 / max(Z, near); A = texture(aux, p).rgb; float road = A.r; Z = exp2((A.g - .2) * 10.); p = p0 + sway / tanv * .5 / max(Z, near);
     vec2 g = p;
     if (road > .01) {
         vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); vec2 w = cam.xy + d.xy * k; vec2 s = slope(w, k) * wet;
@@ -65,4 +65,17 @@ void main() {
     vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb;
     float n = h1(gl_FragCoord.xy + fract(t * 7.13) * 911.) + h1(gl_FragCoord.xy + fract(t * 5.31) * 577. + 31.) - 1.;
     o = vec4((x + n * (.0035 + grain * sqrt(x) * (1. - x * .5))) * fade, 1.);
+}`;
+
+// A room: its own light, plus the light of a plain white screen (rendered apart) times whatever the screen shows now. Paper is lit by the room instead.
+export const ROOM = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D base, live, s0, s1, s2, s3; uniform mat3 h0, h1, h2, h3; uniform vec4 kind; uniform float gain, spill;
+vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; }
+void main() {
+    vec3 b = dec(texture(base, v).rgb), l = dec(texture(live, v).rgb) * gain, tint = vec3(0.); float sum = 1e-5, hit = 0.; vec3 on = vec3(0.);
+#define SURFACE(S, M, K) if (K > 0.) { vec3 q = M * vec3(v, 1.); vec2 u = q.xy / q.z, c = clamp(u, 0., 1.), dx = dFdx(u), dy = dFdy(u); float d = distance(u, c); \\
+        if (d == 0.) { vec3 x = textureGrad(S, u, dx, dy).rgb; hit = 1.; if (K > 1.5) { b *= x; on = l * .0; } else on = l * x; } \\
+        else if (K < 1.5) { float w = 1. / (.03 + d * d); tint += textureLod(S, mix(c, vec2(.5), .25), 6.5).rgb * w; sum += w; } }
+    SURFACE(s0, h0, kind.x) SURFACE(s1, h1, kind.y) SURFACE(s2, h2, kind.z) SURFACE(s3, h3, kind.w)
+    o = vec4(b + (hit > 0. ? on : l * tint / sum * spill), 1.);
 }`;

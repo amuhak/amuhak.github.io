@@ -22,6 +22,7 @@ LINKS = {     # small signs over the shop fronts: side, from, to, facade |lat|, 
     'ghostwriter': (-1, -44, -36, 17.6, 4.2, 5.5, '代筆屋 GHOSTWRITER', 'neon', 'amber'),
     'bridge':      (-1, -34.5, -28.5, 16.8, 4.2, 5.4, '橋 ONE-SUIT', 'neon', 'cyan'),
 }
+HANG = {'raytracing': (-12.9, -7.7), 'onebrc': (-7.3, -4.1), 'ghostwriter': (4.1, 8.9), 'bridge': (9.3, 12.9)}; HANG_Z = (2.35, 3.6)      # tall frame: the same four hang under the name's gantry, metres from the middle of the picture
 POWER = {'post': 1900, 'arcade': 2100, 'station': 1900, 'workshop': 1500, 'school': 1500, 'jobs': 1500, 'name': 1500}
 KEEP = ('珈琲水鏡', '義肢工房', '夢ノ宿', '電氣鯉', '記憶買取', '天外', '雷電', '水鏡')      # the film's own signs further down the street
 NAME = {'land': dict(y=-60.0, z=8.0, size=3.15), 'port': dict(y=-44.0, z=5.7, size=3.5)}
@@ -30,7 +31,7 @@ CAMS = {
     'land': dict(loc=(-2.5, 1.0, .125), aim=(.3, -60, 5.6), hfov=58.7),
     'port': dict(loc=(-1.2, 2.5, .14), aim=(0, -60, 12.5), vfov=74),
     'arcade_land': dict(loc=(-22.35, -38.1, 2.02), aim=(-24.1, -38.1, 1.62), hfov=62),
-    'arcade_port': dict(loc=(-22.45, -38.1, 2.02), aim=(-24.1, -38.1, 1.55), vfov=74),
+    'arcade_port': dict(loc=(-22.45, -38.1, 2.10), aim=(-24.1, -38.1, 1.72), vfov=55),
     'arcade_door': dict(loc=(-11.5, -36.0, 1.6), aim=(-22, -38.1, 1.7), hfov=62),
     'arcade_in': dict(loc=(-18.2, -37.7, 1.62), aim=(-25, -38.1, 1.55), hfov=62),
 }

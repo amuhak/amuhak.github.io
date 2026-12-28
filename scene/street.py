@@ -29,8 +29,12 @@ def name_sign(col, k):
     for tag, bev, dy, mat in (('back', 0, .10, 'black'), ('fill', 0, .0, 'name_fill'), ('tube', .042, -.07, 't_name')):
         me, w = lettering('AMULYA JAIN', sz, bev); me.materials.append(C.MT[mat]); me.attributes.new('seed', 'FLOAT', 'FACE').data.foreach_set('value', np.full(len(me.polygons), .3, 'f')); o = bpy.data.objects.new(f'Sign_name_{tag}', me); col.objects.link(o); o.matrix_world = T @ Matrix.Translation((0, dy, z)); o.lightgroup = 'name'
     l = light('Lamp_name', col, 'AREA', (0, y + .9, z), (0, y + 14, 0), POWER['name'], C.COL['warm'], w, sz); l.visible_camera = l.visible_glossy = False; grouped(l, 'name'); print('[name] width', round(w, 2))
-def link_signs(col):
+def link_signs(col, view):
     for k, (sg, s0, s1, x0, z0, z1, *a) in LINKS.items():
+        if view == 'port':
+            u0, u1 = HANG[k]; z0, z1 = HANG_Z; n = NAME[view]; random.seed(k); b = C.CB(); b.cur_seed = .3; b.M = C.FRY(n['y'], 1); C.hsign(b, u0, u1, .1, z0, z1, *a); top = n['z'] - .35 * n['size'] - .55
+            for u in (u0 + .3, u1 - .3): b.tube((u, .1, z1 - .05), (u, .38, top), .03, 6, 'metald')
+            b.build(f'Link_{k}', col); continue
         random.seed(k); b = C.CB(); b.cur_seed = .3; b.M = Matrix(((0, 1, 0, x0), (-1, 0, 0, s1), (0, 0, 1, 0), (0, 0, 0, 1))) if sg > 0 else Matrix(((0, -1, 0, -x0), (1, 0, 0, s0), (0, 0, 1, 0), (0, 0, 0, 1)))
         C.hsign(b, 0, s1 - s0, x0 - 14.4, z0, z1, *a); b.build(f'Link_{k}', col)
 
@@ -47,7 +51,7 @@ def build(out, view='land'):
         try: return st0(c, o)
         finally: C.blade = blade0; C.HEROES[:] = real
     R.RING, R.CHOP = 0.0, .012       # calm water: the browser draws every ripple
-    C.street = street; shops.install(col['Shops']); R.build_road(col['Road']); C.build_city(col['City'], ('street',)); shop_signs(col['Shops']); name_sign(col['Shops'], NAME[view]); link_signs(col['Shops'])
+    C.street = street; shops.install(col['Shops']); R.build_road(col['Road']); C.build_city(col['City'], ('street',)); shop_signs(col['Shops']); name_sign(col['Shops'], NAME[view]); link_signs(col['Shops'], view)
     for n in ('City_red', 'City_cyan', 'City_portal', 'City_exit', 'City_v1', 'City_v2', 'City_v3', 'City_v4', 'City_v5', 'City_teal'): bpy.data.objects.remove(bpy.data.objects[n])
     for m in bpy.data.materials: m.cycles.emission_sampling = 'NONE'
     vl = sc.view_layers[0]; keys = ['city', 'name', 'live', *SIGNS]

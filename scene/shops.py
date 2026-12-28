@@ -90,7 +90,7 @@ def hero(col, F, title, latin):
     surface(col, F, 'arcade.screen', [O + Vector((x, 0, 0)) + U * z for x, z in ((-a, c), (a, c), (a, -c), (-a, -c))])
     d = Vector((0, .32, .095)).normalized(); n = Vector((0, -d.z, d.y)); o = Vector((0, .110, .9475)) + n * .004; a, c = .318, .11925; surface(col, F, 'arcade.keys', [o + Vector((x, 0, 0)) + d * z for x, z in ((-a, c), (a, c), (a, -c), (-a, -c))])
 def build_arcade(col, F, w, h):
-    b = C.CB(); b.cur_seed = .3; b.fine = True; G = arcade(b, col, F, w, h); o = b.build('Arcade_room', col); o.lightgroup = 'arcade'; hero(col, G, '五文字', 'FIVE LETTERS')
+    b = C.CB(); b.cur_seed = .3; b.fine = True; G = arcade(b, col, F, w, h); o = b.build('Arcade_room', col); o.lightgroup = 'arcade'; hero(col, G, '言霊', 'KOTODAMA')
     for y, c, p in ((1.6, 'mag', 60), (4.2, 'violet', 80), (6.6, 'mag', 60)): lamp(col, F, 'arcade', (w / 2, y, 2.85), (w / 2, y, 0), p, C.COL[c], 2.6, 1.6)
     lamp(col, F, 'arcade', (w / 2, 7.9, 2.7), (w / 2, 7.2, .6), 26, C.COL['warm'], 1.2, .3); lamp(col, F, 'arcade', (w / 2, .9, 2.6), (w / 2, -5, 0), 60, C.COL['mag'], 2.6, .6)
 BUILD = {'arcade': build_arcade}
