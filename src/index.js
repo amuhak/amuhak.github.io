@@ -76,11 +76,12 @@ addEventListener('hashchange', go);
 // "Back to the street" undoes the step that led in, so the browser's own Back is never sent in again
 let came = false; addEventListener('hashchange', e => { came = !new URL(e.oldURL).hash && !!location.hash; }, true);
 out.onclick = e => { e.preventDefault(); if (came) history.back(); else { history.replaceState(null, '', location.pathname + location.search); go(); } };
-addEventListener('keydown', e => { if (!document.body.classList.contains('inside')) return; if (e.key === 'Escape') { out.click(); return; } if (e.target.closest?.('input, textarea, button, a') && (e.key === 'Enter' || e.key === ' ' || e.target.matches('input, textarea'))) return; if (room?.shop.key?.(e)) { e.preventDefault(); if (document.activeElement === out) out.blur(); } });      // or the next Enter would follow the link and leave
+addEventListener('keydown', e => { if (!document.body.classList.contains('inside')) return; if (e.key === 'Escape') { out.click(); return; } if (e.target.closest?.('input, textarea, button, a') && (e.key === 'Enter' || e.key === ' ' || e.target.matches('input, textarea'))) return; if (room?.shop.key?.(e)) { room.hold(); e.preventDefault(); if (document.activeElement === out) out.blur(); } });      // or the next Enter would follow the link and leave
+hands.addEventListener('input', () => room?.hold());
 let grip = null; const spot = e => [e.clientX / innerWidth, e.clientY / innerHeight];
-canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if (!q) return; grip = [q[0], e.pointerId]; canvas.setPointerCapture(e.pointerId); room.shop.pointer?.(q[0], 'down', q[1], q[2]); });
+canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if (!q) return; grip = [q[0], e.pointerId]; room.hold(Infinity); canvas.setPointerCapture(e.pointerId); room.shop.pointer?.(q[0], 'down', q[1], q[2]); });
 canvas.addEventListener('pointermove', e => { if (!room) return; if (grip) { if (grip[1] === e.pointerId) room.shop.pointer?.(...((q) => [q[0], 'move', q[1], q[2]])(room.on(grip[0], ...spot(e)))); return; } const q = room.at(...spot(e)); canvas.style.cursor = (q && room.shop.cursor?.(...q)) || ''; if (q && e.pointerType === 'mouse') room.shop.pointer?.(q[0], 'move', q[1], q[2]); });
-for (const type of ['up', 'cancel']) canvas.addEventListener('pointer' + type, e => { if (!grip || grip[1] !== e.pointerId) return; if (room) { const q = room.on(grip[0], ...spot(e)); room.shop.pointer?.(q[0], type, q[1], q[2]); } grip = null; });
+for (const type of ['up', 'cancel']) canvas.addEventListener('pointer' + type, e => { if (!grip || grip[1] !== e.pointerId) return; if (room) { room.hold(); const q = room.on(grip[0], ...spot(e)); room.shop.pointer?.(q[0], type, q[1], q[2]); } grip = null; });
 
 // focus always moves for screen readers; the ring shows only to people using a keyboard
 addEventListener('keydown', () => document.body.classList.add('keys'), true); 

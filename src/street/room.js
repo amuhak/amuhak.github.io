@@ -12,7 +12,7 @@ function unquad(q) {
 export class Room {
     /** meta: src/art/rooms/<id>.json [view]; shop: what the shop module returned */
     constructor(street, meta, tier, shop, opt = {}) {
-        Object.assign(this, { s: street, meta, tier, shop, opt }); this.sway = [0, 0]; this.fade = 0; this.goal = 1; const gl = street.gl, c = meta.cam;
+        Object.assign(this, { s: street, meta, tier, shop, opt }); this.sway = [0, 0]; this.until = 0; this.fade = 0; this.goal = 1; const gl = street.gl, c = meta.cam;
         const F = norm(sub(c.aim, c.loc)), R = norm(cross(F, [0, 0, 1])), U = cross(R, F), a = tier[0] / tier[1]; let tx, ty; if (c.hfov) { tx = Math.tan(c.hfov * Math.PI / 360); ty = tx / a; } else { ty = Math.tan(c.vfov * Math.PI / 360); tx = ty * a; } this.view = { F, R, U, tan: [tx, ty] };
         this.surf = Object.entries(meta.surf).filter(([k]) => shop.canvas[k]).map(([k, s]) => {
             const d = s.at.map(p => sub(p, c.loc)), z = d.map(p => dot(p, F)), q = d.map((p, i) => [dot(p, R) / z[i] / tx * .5 + .5, .5 - dot(p, U) / z[i] / ty * .5]); return { k, q, z: z.reduce((x, y) => x + y) / 4, m: unquad(q), kind: s.paper ? 2 : 1, tex: mirror(gl, shop.canvas[k]) };
@@ -26,6 +26,8 @@ export class Room {
         const [sx, sy] = this.map; this.target?.free(); this.chain?.forEach(c => c.free());
         const k = Math.min(1, 1.15 * Math.max(s.w / sx / tier[0], s.h / sy / tier[1])), W = Math.round(tier[0] * k), H = Math.round(tier[1] * k); this.target = target(gl, W, H); this.chain = []; for (let i = 1; i <= 7; i++) this.chain.push(target(gl, Math.max(4, W >> i), Math.max(4, H >> i))); this.dirty = true;
     }
+    /** The view stands still while someone draws or types, and for a moment after. */
+    hold(ms = 1500) { this.until = performance.now() + ms; }
     /** Is a live surface under one of the bar's buttons? */
     hidden() { const m = this.map; return this.surf.some(f => { const X = f.q.map(q => (q[0] - m[2]) / m[0]), Y = f.q.map(q => (q[1] - m[3]) / m[1]); return (this.opt.items?.() || []).some(e => e.left < Math.max(...X) && e.right > Math.min(...X) && e.top < Math.max(...Y) && e.bottom > Math.min(...Y)); }); }
     /** The part of the picture to show: width, height, left, top. foot: how much of the screen's height to keep free at the bottom. */
@@ -53,7 +55,7 @@ export class Room {
             s.use(P.room, u); gl.drawArrays(gl.TRIANGLES, 0, 3); s.bloom(); s.main = main; s.chain = chain;
         }
         this.fade += (this.goal - this.fade) * (1 - Math.exp(-dt * 4.5)); if (Math.abs(this.goal - this.fade) < .004) this.fade = this.goal;
-        const q = 1 - Math.exp(-dt * 3), idle = this.opt.reduced ? 0 : 1, m = s.mouse; for (const i of [0, 1]) this.sway[i] += ((m[i] + idle * Math.sin(t * (i ? .31 : .23)) * .3) * (i ? .012 : .022) * idle - this.sway[i]) * q;
+        const q = 1 - Math.exp(-dt * 3), idle = this.opt.reduced ? 0 : 1, m = s.mouse; if (performance.now() > this.until) for (const i of [0, 1]) this.sway[i] += ((m[i] + idle * Math.sin(t * (i ? .31 : .23)) * .3) * (i ? .004 : .007) * idle - this.sway[i]) * q;
         const c = this.view; s.to(null); s.use(P.frame, { scene: this.target.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.depth, tone: s.tone, map: this.window(), near: .5, size: [s.w, s.h], t: t % 1000, wet: 0, rain: 0, grain: .022, fade: this.fade, cam: this.meta.cam.loc, F: c.F, R: c.R, U: c.U, tanv: c.tan, sway: this.sway, rip: s.dry ??= new Float32Array(40) });
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }

@@ -89,5 +89,6 @@ test('looking at a small sign lights that sign and no other', async ({ page }) =
 test('the workshop reads a digit from a key, and one drawn with the pointer', async ({ page }) => {
     await live(page, '/#workshop'); await inside(page); await page.waitForTimeout(1500); await page.keyboard.press('3'); await expect(page.locator('#said')).toHaveText(/reads 3/, { timeout: 15_000 });
     const [a, b, , d] = await page.evaluate(() => { const r = window.room, s = r.surf.find(s => s.k === 'scope'), m = r.map; return s.q.map(q => [(q[0] - m[2]) / m[0] * innerWidth, (q[1] - m[3]) / m[1] * innerHeight]); }), spot = (u, v) => [a[0] + (b[0] - a[0]) * u + (d[0] - a[0]) * v, a[1] + (b[1] - a[1]) * u + (d[1] - a[1]) * v];
-    await page.mouse.move(...spot(.35, .2)); await page.mouse.down(); await page.mouse.move(...spot(.35, .8), { steps: 20 }); await page.mouse.up(); await expect(page.locator('#said')).toHaveText(/reads 1/);
+    await page.waitForTimeout(1700); const sway = () => page.evaluate(() => [...window.room.sway]);
+    await page.mouse.move(...spot(.35, .2)); await page.mouse.down(); const held = await sway(); await page.mouse.move(...spot(.35, .8), { steps: 20 }); await page.waitForTimeout(300); expect(await sway()).toEqual(held); await page.mouse.up(); await expect(page.locator('#said')).toHaveText(/reads 1/);
 });
