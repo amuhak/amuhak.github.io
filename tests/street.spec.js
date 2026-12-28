@@ -13,7 +13,7 @@ const test = base.extend({      // every test also fails on console errors, page
 });
 const live = async (page, path = '/') => { await page.goto(path); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); };
 const inside = page => page.waitForFunction(() => window.room, null, { timeout: 60_000 });
-const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop', 'station', 'jobs', 'school'];
+const enter = async (page, room = 'arcade') => { await page.evaluate(r => { window.room = null; location.hash = r; }, room); await inside(page); }, ROOMS = ['arcade', 'workshop', 'station', 'jobs', 'school', 'post'];
 
 /** What is cut off, covered, overlapping or too small, in words. */
 const faults = page => page.evaluate(SIX => {
@@ -110,5 +110,19 @@ test('the night school: its sign and shelf lead to working pages, never into a f
     const went = await page.evaluate(() => { const s = window.room.shop, urls = []; window.open = u => { urls.push(u); return null; }; for (let u = .004; u < 1; u += .008) { s.pointer('spines', 'down', u, .6); s.pointer('spines', 'up', u, .6); } return [...new Set(urls)]; });
     expect(went).toEqual(['https://math1554.amuhak.com/', 'https://github.com/amuhak/MATH1554', 'https://lockin.amuhak.com/', 'https://github.com/amuhak/LockIn']);
     for (const n of ['MATH 1554, notes', 'MATH 1554, source', 'LockIn, in progress', 'LockIn, source']) await expect(page.getByRole('button', { name: n })).toHaveCount(1);
+});
+test('the post office: a typed letter is sealed, held as bytes, and opened again', async ({ page }) => {
+    await live(page, '/#post'); await inside(page); const said = page.locator('#said'), box = page.getByRole('textbox', { name: 'Your letter' }); await page.waitForTimeout(800);
+    await page.keyboard.type('See you at nine', { delay: 30 }); await expect(box).toHaveValue('See you at nine'); await page.keyboard.press('Control+Enter'); expect(await page.evaluate(() => location.hash)).toBe('#post');
+    await expect(said).toHaveText(/The office holds 4,831 bytes it cannot read, and a key for each of 2 devices/, { timeout: 45_000 }); await expect(said).toHaveText(/both signatures hold: See you at nine/, { timeout: 45_000 }); await expect(page.getByRole('button', { name: 'New letter' })).toHaveCount(1);
+});
+test('the bamboo behind the paper window sways, unless motion is unwanted', async ({ page }) => {
+    const shade = () => page.evaluate(() => window.room.shop.canvas.shoji.toDataURL()); await live(page, '/#post'); await inside(page); const a = await shade(); await expect.poll(async () => await shade() !== a, { timeout: 15_000 }).toBe(true);
+    await page.emulateMedia({ reducedMotion: 'reduce' }); await page.reload(); await inside(page); await page.waitForTimeout(1500); const b = await shade(); await page.waitForTimeout(1500); expect(await shade()).toBe(b);
+});
+test('turning the window gives each room its other board, and the letter keeps its words', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 800 }); await live(page, '/#school'); await inside(page); const size = k => page.evaluate(k => { const c = window.room.shop.canvas[k]; return [c.width, c.height, document.querySelector('#under').contains(c)]; }, k);
+    expect(await size('blackboard')).toEqual([1024, 1152, true]); await page.setViewportSize({ width: 960, height: 540 }); await expect.poll(() => size('blackboard'), { timeout: 30_000 }).toEqual([1536, 768, true]);
+    await enter(page, 'post'); await page.waitForTimeout(800); await page.keyboard.type('Bring tea', { delay: 30 }); await page.locator('#out').focus(); await page.setViewportSize({ width: 400, height: 800 }); await expect.poll(() => size('sorter'), { timeout: 30_000 }).toEqual([800, 600, true]); await expect(page.getByRole('textbox', { name: 'Your letter' })).toHaveValue('Bring tea');
 });
 test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect(page.locator('#caption')).toHaveClass(/on/); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });

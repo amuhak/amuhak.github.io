@@ -22,7 +22,7 @@ export async function open(ctx) {
     const stop = () => { closed = true; queue = []; cork.terminate(); }; signal?.addEventListener('abort', stop, { once: true });
 
     return {
-        canvas: { board: board.canvas, machine: machine.canvas }, controls,
+        canvas: { board: board.canvas, machine: machine.canvas }, tall: !!ctx.tall, controls,
         tick(t, dt) {
             if (closed) return []; const out = [];
             if (queue.length) { const [r, i] = queue.shift(), s = board.hang(r, i); list.append(button(`${r.c}: ${r.t}`, () => visit(r.u))); s.wait = .1; if (!queue.length) settle = reduced ? .01 : 1.1; }

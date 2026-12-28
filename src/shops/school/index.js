@@ -97,7 +97,7 @@ export async function open(ctx) {
     label(); ask(); if (reduced) { rush(); show(); }
 
     return {
-        canvas: { blackboard: canvas, spines: books.canvas, tube: tube.canvas }, controls,
+        canvas: { blackboard: canvas, spines: books.canvas, tube: tube.canvas }, tall, controls,
         tick(t, dt) {
             if (closed) return [];
             const out = []; if (todo.length) step(SPEED * dt);

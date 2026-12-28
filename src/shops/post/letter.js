@@ -1,5 +1,5 @@
 // The sheet on the counter: a pen writes on it, then it goes into its envelope and comes out again at the other end.
-const W = 1024, H = 768, INK = '#1d2850', RED = '#c0392b', LEFT = 84, WIDE = 866, TOP = 222, LINE = 66, K = .69, TAU = Math.PI * 2;
+const W = 1024, H = 768, INK = '#131c46', RED = '#c0392b', LEFT = 84, WIDE = 866, TOP = 222, LINE = 66, K = .69, TAU = Math.PI * 2;
 const HAND = "46px 'Klee One', YuKyokasho, 'Yu Kyokasho', 'Hiragino Mincho ProN', 'Yu Mincho', 'Noto Serif CJK JP', serif"; // what the pen has no strokes for
 export const LINES = 7, SEAL = { x: 922, y: 676, r: 60 };
 const ease = t => t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t), make = (w = W, h = H) => Object.assign(document.createElement('canvas'), { width: w, height: h });
@@ -11,10 +11,10 @@ const say = (g, s, x, y, size, color, font = 'Oboro', align = 'left', gap = 0, w
 
 function drawSheet() {
     const c = make(), g = c.getContext('2d', { alpha: false }); g.fillStyle = '#f1e8d6'; g.fillRect(0, 0, W, H); fibres(g, 900, 'rgba(120,90,50,.07)', 'rgba(255,255,255,.35)');
-    say(g, '〒', LEFT - 4, 104, 58, RED, 'Oboro JP'); say(g, '朧郵便局', LEFT + 72, 88, 36, RED, 'Oboro JP', 'left', 6); say(g, 'Oboro Post Office', LEFT + 73, 113, 19, RED, 'Oboro', 'left', .6);
+    say(g, '〒', LEFT - 4, 104, 58, RED, 'Oboro JP'); say(g, '朧郵便局', LEFT + 72, 88, 36, RED, 'Oboro JP', 'left', 6); say(g, 'Oboro Post Office', LEFT + 73, 116, 24, RED, 'Oboro', 'left', .6);
     g.fillStyle = RED; g.fillRect(LEFT, 134, W - 2 * LEFT + 10, 3); g.fillRect(LEFT, 140, W - 2 * LEFT + 10, 1);
     g.globalAlpha = .42; for (let i = 0; i < LINES; i++) g.fillRect(LEFT, TOP + i * LINE + 13, i > LINES - 3 ? 738 : W - 2 * LEFT + 10, 1.4); g.globalAlpha = 1;
-    say(g, 'github.com/amuhak/chatapp', LEFT, 716, 19, RED, 'Oboro', 'left', .3);
+    say(g, 'github.com/amuhak/chatapp', LEFT, 718, 25, RED, 'Oboro', 'left', .3);
     g.strokeStyle = RED; g.lineWidth = 2; g.globalAlpha = .55; g.setLineDash([7, 6]); g.beginPath(); g.arc(SEAL.x, SEAL.y, SEAL.r, 0, TAU); g.stroke(); g.setLineDash([]); say(g, '封', SEAL.x, SEAL.y + 21, 58, RED, 'Oboro JP', 'center'); g.globalAlpha = 1;
     return c;
 }
@@ -39,7 +39,7 @@ function envelope() {
 export async function makeLetter(reduced, sound) {
     const pen = await (await fetch(new URL('./pen.json', import.meta.url))).json();
     const canvas = make(), g = canvas.getContext('2d', { alpha: false }), sheet = drawSheet(), ink = make(), k = ink.getContext('2d'), env = envelope(), wax = sealStamp();
-    let glyphs = [], done = 0, part = 0, dirty = true, act = null, front = null, post = null, got = null, slide = 1, seen = 0;
+    let glyphs = [], done = 0, part = 0, dirty = true, nib = false, beat = 0, act = null, front = null, post = null, got = null, slide = 1, seen = 0;
     k.lineCap = k.lineJoin = 'round';
 
     /** Where every character goes: [glyph, x, y, tilt]. Null when it does not fit on the sheet. */
@@ -77,7 +77,7 @@ export async function makeLetter(reduced, sound) {
     }
     const beats = { seal: [.55, .95, 1.4, 1.75, 2.15], open: [.45, .95, 1.5] };
     function draw() {
-        if (!act) { g.drawImage(sheet, 0, 0); g.drawImage(ink, 0, 0); if (got) { cover(); thump(got.mark, 868, 652, 1, -.16); } if (slide < 1) { const y = H * ease(slide); g.drawImage(old, 0, y); g.fillStyle = 'rgba(110,80,40,.35)'; g.fillRect(0, y - 2, W, 2); } return; }
+        if (!act) { g.drawImage(sheet, 0, 0); g.drawImage(ink, 0, 0); if (nib && !got && done === glyphs.length && slide >= 1 && beat % 1.1 < .6) { const q = glyphs.at(-1), x = q ? q.x + (q.p ? q.p[0] * K : 46) + 5 : LEFT + 2, y = q ? q.y : TOP; g.fillStyle = RED; g.fillRect(x, y - 38, 3, 48); } if (got) { cover(); thump(got.mark, 868, 652, 1, -.16); } if (slide < 1) { const y = H * ease(slide); g.drawImage(old, 0, y); g.fillStyle = 'rgba(110,80,40,.35)'; g.fillRect(0, y - 2, W, 2); } return; }
         const t = act.t, b = beats[act.kind];
         if (act.kind === 'seal') {
             drawEnvelope(ease(t / b[0]), ease((t - b[0]) / (b[1] - b[0])), ease((t - b[1]) / (b[2] - b[1]))); thump(wax, 512, 432, t - b[2], .07);
@@ -107,7 +107,10 @@ export async function makeLetter(reduced, sound) {
         },
         /** True once the envelope is shut, then once it is postmarked. */
         get shut() { return act?.kind === 'seal' && act.t > beats.seal[2]; }, get marked() { return act?.kind === 'seal' && act.t > beats.seal[4]; },
+        /** Where the pen will go on writing. */
+        caret(on) { nib = on; beat = 0; dirty = true; },
         tick(dt) {
+            if (nib && !act && !got && !reduced) { const a = beat % 1.1 < .6; beat += dt; if (a !== beat % 1.1 < .6) dirty = true; }
             if (slide < 1) { slide += dt / .4; dirty = true; if (slide >= 1) old = null; }
             if (act) {
                 const last = beats[act.kind].at(-1) + .3; if (act.t < last) { act.t += dt; dirty = true; while (thumps.length && act.t >= thumps[0][0]) sound(thumps.shift()[1]); }

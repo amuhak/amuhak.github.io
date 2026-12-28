@@ -8,12 +8,13 @@ import workshop from './art/rooms/workshop.json';
 import station from './art/rooms/station.json';
 import jobs from './art/rooms/jobs.json';
 import school from './art/rooms/school.json';
+import post from './art/rooms/post.json';
 import land from './art/street/land.json';
 import mid from './art/street/mid.json';
 import port from './art/street/port.json';
 import toneUrl from './art/tone.bin';
 
-const ROOMS = { arcade, workshop, station, jobs, school };
+const ROOMS = { arcade, workshop, station, jobs, school, post };
 const files = require.context('./art/street', true, /\.(avif|webp)$/), roomFiles = require.context('./art/rooms', true, /\.(avif|webp)$/), $ = q => document.querySelector(q), ALL = { ...SHOPS, ...LINKS }, SIX = Object.keys(SHOPS), SMALL = Object.keys(LINKS);
 addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; document.body.classList.remove('keys'); if (!e.target.closest?.('#signs a')) { armed = null; $('#caption').classList.remove('on'); } }, true);
 const still = $('#still img'), canvas = $('#live'), signs = $('#signs'), caption = $('#caption'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, net = navigator.connection || {};
@@ -64,8 +65,8 @@ async function enter(k) {
     const h = meta.hot[k], at = [(h[0] + h[2]) / 2, view === 'port' ? (h[1] + h[3]) / 2 : h[3] + .06], t0 = s.t, stop = new AbortController(); walk = t => { const x = Math.min(1, (t - t0) / 1.3), e = x * x * (3 - 2 * x); s.zoom = { at, k: 1 + (reduced ? 0 : 1.5 * e) }; s.fade = Math.min(1, (1 - x) * 2.2); };
     try {
         const [{ m, t, get, v, mod }] = await Promise.all([roomArt(k), ...['Oboro', 'Oboro JP', 'Oboro Mono'].map(f => document.fonts.load(`16px "${f}"`, 'A朧').catch(() => {}))]); if (id !== going) return;
-        const phone = matchMedia('(pointer: coarse)').matches, shop = await mod.open({ phone, tall: v === 'port', reduced, sound() {}, say(x) { said.textContent = x; }, visit(u) { open(u, '_blank', 'noopener'); }, signal: stop.signal });
-        const r = new Room(s, m, t, shop, { reduced, bar: bar.offsetHeight, items: () => [...bar.querySelectorAll('a, button')].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return { left: r.left / innerWidth, right: r.right / innerWidth, top: r.top / innerHeight, bottom: r.bottom / innerHeight }; }) }); Object.assign(r, { stop, k, v }); await r.load(n => picture(get(n))); const left = 1.3 - (s.t - t0); if (left > 0) await new Promise(q => setTimeout(q, left * 1000));
+        const phone = matchMedia('(pointer: coarse)').matches, ctx = { phone, tall: v === 'port', reduced, sound() {}, say(x) { said.textContent = x; }, visit(u) { open(u, '_blank', 'noopener'); }, signal: stop.signal }, shop = await mod.open(ctx);
+        const r = new Room(s, m, t, shop, { reduced, bar: bar.offsetHeight, items: () => [...bar.querySelectorAll('a, button')].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return { left: r.left / innerWidth, right: r.right / innerWidth, top: r.top / innerHeight, bottom: r.bottom / innerHeight }; }) }); Object.assign(r, { stop, k, v, ctx }); await r.load(n => picture(get(n))); const left = 1.3 - (s.t - t0); if (left > 0) await new Promise(q => setTimeout(q, left * 1000));
         if (id !== going || street !== s) { stop.abort(); r.free(); return; } room = window.room = r; walk = null; if (shop.controls) hands.append(shop.controls); under.replaceChildren(...Object.values(shop.canvas)); out.focus({ preventScroll: true }); mark('room');
     } catch (e) { stop.abort(); if (id !== going) return; console.warn('This shop could not open.', e); history.replaceState(null, '', location.pathname + location.search); leave(); location.href = `projects.html#${k}`; }
 }
@@ -79,7 +80,7 @@ addEventListener('hashchange', go);
 // "Back to the street" undoes the step that led in, so the browser's own Back is never sent in again
 let came = false; addEventListener('hashchange', e => { came = !new URL(e.oldURL).hash && !!location.hash; }, true);
 out.onclick = e => { e.preventDefault(); if (came) history.back(); else { history.replaceState(null, '', location.pathname + location.search); go(); } };
-addEventListener('keydown', e => { if (!document.body.classList.contains('inside')) return; if (e.key === 'Escape') { out.click(); return; } if (e.target.closest?.('input, textarea, button, a') && (e.key === 'Enter' || e.key === ' ' || e.target.matches('input, textarea'))) return; if (room?.shop.key?.(e)) { room.hold(); e.preventDefault(); if (document.activeElement === out) out.blur(); } });      // or the next Enter would follow the link and leave
+addEventListener('keydown', e => { if (!document.body.classList.contains('inside')) return; if (e.key === 'Escape') { out.click(); return; } if (e.target.closest?.('input, textarea, button, a') && !(e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key === ' ' || e.target.matches('input, textarea'))) return; if (room?.shop.key?.(e)) { room.hold(); e.preventDefault(); if (document.activeElement === out) out.blur(); } });      // or the next Enter would follow the link and leave
 hands.addEventListener('input', () => room?.hold());
 let grip = null; const spot = e => [e.clientX / innerWidth, e.clientY / innerHeight];
 canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if (!q) return; grip = [q[0], e.pointerId]; room.hold(Infinity); canvas.setPointerCapture(e.pointerId); room.shop.pointer?.(q[0], 'down', q[1], q[2]); });
@@ -103,10 +104,14 @@ async function turn() {
     const v = wanted(), rv = shape(), m = FRAMES[v]; let t = fit(m); if (v === view && t[0] <= s.tier[0]) { if (!room || room.v === rv) return; t = m.tiers.find(q => q[0] === s.tier[0]); } if (walk || (inside && !room)) { timer = setTimeout(turn, 300); return; }
     const id = ++turning, old = room, get = n => picture(files(`./${v}-${t[0]}/${n}.${type}`)), names = ['depth', 'signs', 'name', 'city', ...SMALL, ...SIX]; wide = innerWidth; if (v !== view && !old) canvas.classList.remove('on');
     try {
+        const other = old && old.v !== rv && 'tall' in old.shop;      // this shop draws its boards differently for a tall screen: open it again
         const [A, B] = await Promise.all([Promise.all(names.map(get)), old && roomArt(old.k, rv).then(async a => ({ ...a, img: Object.fromEntries(await Promise.all(['base', 'live', 'depth'].map(async n => [n, await picture(a.get(n))]))) }))]);
         if (id !== turning || street !== s || room !== old || walk) { [...A, ...Object.values(B?.img || {})].forEach(i => i.close()); if (id === turning) timer = setTimeout(turn, 300); return; }
         view = v; meta = m; s.wear(m, t, Object.fromEntries(names.map((n, i) => [n, A[i]]))); place(); if (s.zoom) { const h = m.hot[old?.k]; if (h) s.zoom.at = [(h[0] + h[2]) / 2, (h[1] + h[3]) / 2]; }
-        if (old) { const r = new Room(s, B.m, B.t, old.shop, old.opt); Object.assign(r, { k: old.k, v: rv, stop: old.stop, fade: 1 }); await r.load(n => B.img[n]); if (room === old) { room = window.room = r; grip = null; old.free(true); } else r.free(true); }
+        if (old) {
+            const ctx = { ...old.ctx, tall: rv === 'port', keep: old.shop.keep?.() }, shop = other ? await B.mod.open(ctx) : old.shop, r = new Room(s, B.m, B.t, shop, old.opt); Object.assign(r, { k: old.k, v: rv, stop: old.stop, ctx, fade: 1 }); await r.load(n => B.img[n]);
+            if (room === old) { room = window.room = r; grip = null; if (other) { hands.replaceChildren(...[shop.controls].filter(Boolean)); under.replaceChildren(...Object.values(shop.canvas)); } old.free(!other); } else r.free(!other);
+        }
     } catch (e) { console.warn('Kept the earlier frame.', e); }
     if (street === s) { canvas.classList.add('on'); if (id === turning) turn(); }
 }
