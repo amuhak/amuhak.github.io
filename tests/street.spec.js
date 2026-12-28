@@ -125,6 +125,12 @@ test('the letter: the caret is where the next key goes, a click moves it, and th
     for (const c of ['a', 'i']) { await box.fill(c.repeat(3000)); const n = (await box.inputValue()).length; expect(n).toBe({ a: 193, i: 397 }[c]); await page.keyboard.type(c); expect((await box.inputValue()).length).toBe(n); }
     const family = '\u{1F468}\u200D\u{1F469}\u200D\u{1F467}'; await box.fill(family.repeat(300)); expect((await box.inputValue()).replaceAll(family, '')).toBe('');      // never cut through the middle of one
 });
+test('on a phone every tap on the letter keeps the text box focused, so the keyboard stays up', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); const c = await page.context().browser().newContext({ viewport: { width: 360, height: 772 }, isMobile: true, hasTouch: true, baseURL: new URL(test.info().project.use.baseURL).href }), g = await c.newPage(); await live(g, '/#post'); await inside(g); await g.waitForTimeout(800);
+    const [x, y] = await g.evaluate(() => { for (let y = 2; y < innerHeight; y += 3) for (let x = 2; x < innerWidth; x += 3) { const q = window.room.at(x / innerWidth, y / innerHeight); if (q?.[0] === 'letter' && Math.abs(q[1] - .4) < .01 && Math.abs(q[2] - .3) < .01) return [x, y]; } }), typing = () => g.evaluate(() => document.activeElement.matches('.post-text'));
+    for (let i = 0; i < 3; i++) { await g.touchscreen.tap(x, y); await g.waitForTimeout(400); expect(await typing()).toBe(true); } await g.touchscreen.tap(x, y); await g.touchscreen.tap(x, y); await g.waitForTimeout(400); expect(await typing()).toBe(true);
+    await g.touchscreen.tap(180, 6); await g.waitForTimeout(400); expect(await typing()).toBe(false); await g.touchscreen.tap(x, y); await g.waitForTimeout(400); expect(await typing()).toBe(true); await c.close();
+});
 test('the bamboo behind the paper window sways, unless motion is unwanted', async ({ page }) => {
     const shade = () => page.evaluate(() => window.room.shop.canvas.shoji.toDataURL()); await live(page, '/#post'); await inside(page); const a = await shade(); await expect.poll(async () => await shade() !== a, { timeout: 15_000 }).toBe(true);
     await page.emulateMedia({ reducedMotion: 'reduce' }); await page.reload(); await inside(page); await page.waitForTimeout(1500); const b = await shade(); await page.waitForTimeout(1500); expect(await shade()).toBe(b);

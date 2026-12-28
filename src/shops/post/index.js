@@ -63,6 +63,8 @@ export async function open(ctx) {
     button.addEventListener('click', () => { if (state === 'read') { fresh(); area.focus(); } else send(); }); letter.text(text); show();
 
     const spot = (u, v) => { const x = u * 1024, y = v * 768; return state === 'read' ? 'new' : state !== 'write' ? '' : Math.hypot(x - SEAL.x, y - SEAL.y) < SEAL.r + 14 ? 'seal' : x > 70 && x < 430 && y > 686 && y < 738 ? 'repo' : 'write'; };
+    // A keyboard put away with the phone's own button leaves the box focused, and only a new focus brings it back.
+    const focus = () => { const s = globalThis.visualViewport; if (ctx.phone && document.activeElement === area && !(s && s.height * s.scale < innerHeight * .8)) area.blur(); area.focus({ preventScroll: true }); };
     let on = '', grab = null; const drag = i => { area.setSelectionRange(Math.min(grab, i), Math.max(grab, i), i < grab ? 'backward' : 'forward'); sync(); };
     return {
         canvas: { letter: letter.canvas, sorter: sorter.canvas, shoji: garden.canvas }, tall: !!ctx.tall, keep: () => text, controls: el,
@@ -73,8 +75,8 @@ export async function open(ctx) {
         pointer(surface, type, u, v) {
             if (surface !== 'letter') return; const i = letter.index(u * 1024, v * 768); if (type === 'down') { on = spot(u, v); if (on === 'write' && !sample) drag(grab = i); }
             if (type === 'move' && grab !== null) drag(i);
-            if (type === 'cancel') on = ''; if (type === 'move' || type === 'down') return; const s = on, held = grab !== null; on = ''; grab = null; if (held) { area.focus({ preventScroll: true }); return; } if (!s || s !== spot(u, v)) return;
-            if (s === 'seal') send(); else if (s === 'repo') ctx.visit(REPO); else { if (s === 'new') fresh(); area.focus({ preventScroll: true }); }
+            if (type === 'cancel') on = ''; if (type === 'move' || type === 'down') return; const s = on, held = grab !== null; on = ''; grab = null; if (held) { focus(); return; } if (!s || s !== spot(u, v)) return;
+            if (s === 'seal') send(); else if (s === 'repo') ctx.visit(REPO); else { if (s === 'new') fresh(); focus(); }
         },
         cursor(surface, u, v) { return surface === 'letter' ? { write: 'text', seal: 'pointer', repo: 'pointer', new: 'pointer' }[spot(u, v)] ?? '' : ''; },
         key(e) {

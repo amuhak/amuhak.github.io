@@ -84,6 +84,8 @@ addEventListener('keydown', e => { if (!document.body.classList.contains('inside
 hands.addEventListener('input', () => room?.hold());
 let grip = null; const spot = e => [e.clientX / innerWidth, e.clientY / innerHeight];
 canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if (!q) return; grip = [q[0], e.pointerId]; room.hold(Infinity); canvas.setPointerCapture(e.pointerId); room.shop.pointer?.(q[0], 'down', q[1], q[2]); });
+// the browser takes the focus back at the end of a tap on a picture, and the phone's keyboard would go with it
+canvas.addEventListener('mousedown', e => { const q = document.activeElement?.matches('textarea, input') && room?.at(...spot(e)); if (q && room.shop.cursor?.(...q)) e.preventDefault(); });
 canvas.addEventListener('pointermove', e => { if (!room) return; if (grip) { if (grip[1] === e.pointerId) room.shop.pointer?.(...((q) => [q[0], 'move', q[1], q[2]])(room.on(grip[0], ...spot(e)))); return; } const q = room.at(...spot(e)); canvas.style.cursor = (q && room.shop.cursor?.(...q)) || ''; if (q && e.pointerType === 'mouse') room.shop.pointer?.(q[0], 'move', q[1], q[2]); });
 for (const type of ['up', 'cancel']) canvas.addEventListener('pointer' + type, e => { if (!grip || grip[1] !== e.pointerId) return; if (room) { room.hold(); const q = room.on(grip[0], ...spot(e)); room.shop.pointer?.(q[0], type, q[1], q[2]); } grip = null; });
 
