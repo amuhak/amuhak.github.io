@@ -49,5 +49,5 @@ export class Room {
         const c = this.view; s.to(null); s.use(P.frame, { scene: this.target.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.depth, tone: s.tone, map: this.window(), near: .5, size: [s.w, s.h], t: t % 1000, wet: 0, rain: 0, grain: .022, fade: this.fade, cam: this.meta.cam.loc, F: c.F, R: c.R, U: c.U, tanv: c.tan, sway: this.sway, rip: s.dry ??= new Float32Array(40) });
         gl.drawArrays(gl.TRIANGLES, 0, 3);
     }
-    free() { this.dead = true; const gl = this.s.gl; for (const t of [this.base, this.live, this.depth]) if (t) gl.deleteTexture(t); this.surf.forEach(s => s.tex.free()); this.target?.free(); this.chain?.forEach(c => c.free()); this.shop.close(); }
+    free(keepShop) { this.dead = true; const gl = this.s.gl; for (const t of [this.base, this.live, this.depth]) if (t) gl.deleteTexture(t); this.surf.forEach(s => s.tex.free()); this.target?.free(); this.chain?.forEach(c => c.free()); if (!keepShop) this.shop.close(); }
 }

@@ -16,9 +16,17 @@ export class Street {
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); this.tone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.tone);
         for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v);
         gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, 17, 17, 17, 0, gl.RGB, gl.UNSIGNED_BYTE, tone); gl.bindVertexArray(gl.createVertexArray());
-        const c = meta.cam, F = norm(sub(c.aim, c.loc)), R = norm(cross(F, [0, 0, 1])), U = cross(R, F), a = tier[0] / tier[1]; let tx, ty;
+        this.look();
+    }
+    look() {
+        const { tier } = this, c = this.meta.cam, F = norm(sub(c.aim, c.loc)), R = norm(cross(F, [0, 0, 1])), U = cross(R, F), a = tier[0] / tier[1]; let tx, ty;
         if (c.hfov) { tx = Math.tan(c.hfov * Math.PI / 360); ty = tx / a; } else { ty = Math.tan(c.vfov * Math.PI / 360); tx = ty * a; }
         this.view = { F, R, U, tan: [tx, ty] };
+    }
+    /** Another frame of the same street (tall or wide, or sharper), all layers at once; what is lit stays lit. */
+    wear(meta, tier, images) {
+        for (const k in this.layers) this.gl.deleteTexture(this.layers[k]); this.layers = {}; for (const k in images) this.layers[k] = upload(this.gl, images[k]);
+        Object.assign(this, { meta, tier, w: 0, dirty: true }); this.rips = []; this.look();
     }
     async add(name) {        // one more light layer; the name sign and the shops also have a sharp crop in `signs`
         const img = await this.load(name); if (this.dead) return; this.layers[name] = upload(this.gl, img); this.level[name] ??= 0; this.goal[name] ??= 0; this.dirty = true;
