@@ -11,6 +11,7 @@ import {
   WORLD,
   WORLD_MODE_PRESETS,
   LEGACY_RAINBOW_HEX,
+  getBoulevardCenterX,
   createSharedUniforms,
   injectWorldModeShader,
 } from "./contracts.js";
@@ -1047,7 +1048,7 @@ export function createWeatherAndSky(THREE, sharedUniforms) {
     { x: -11.4, z: -86.5, warm: 0.62 },
     { x: 13.5, z: -106.5, warm: 0.88 },
     { x: -13.4, z: 58.5, warm: 0.82 },
-  ];
+  ].map((s) => ({ x: getBoulevardCenterX(s.z) + s.x, z: s.z, warm: s.warm }));
 
   const puffsPerVent = 4;
   const totalSteamPuffs = steamEmitterSpecs.length * puffsPerVent;

@@ -5,7 +5,12 @@
  */
 
 import * as BufferGeometryUtils from "three/addons/utils/BufferGeometryUtils.js";
-import { WORLD, injectWorldModeShader } from "./contracts.js";
+import {
+  WORLD,
+  getBoulevardCenterX,
+  getBoulevardSlope,
+  injectWorldModeShader,
+} from "./contracts.js";
 
 const LANE_LIMIT = 136; // Wraps cleanly inside the 288m city perimeter (+/- 144m)
 const LANE_SPAN = LANE_LIMIT * 2;
@@ -316,11 +321,11 @@ function buildSpinnerStrobeGeometry(THREE) {
  */
 function createGroundTrafficDefs() {
   const lanes = [
-    // Main boulevard X = 0 (4 lanes, 10 cars total)
-    { axis: "z", fixed: 3.4, dir: -1, speed: 15.8, starts: [-22, -106] },
-    { axis: "z", fixed: 7.6, dir: -1, speed: 11.8, starts: [108, 14, -76] },
-    { axis: "z", fixed: -3.4, dir: 1, speed: 16.6, starts: [-104, -12, 78] },
-    { axis: "z", fixed: -7.6, dir: 1, speed: 11.2, starts: [-62, 68] },
+    // Main curved boulevard X = getBoulevardCenterX(z) (4 lanes, 10 cars total)
+    { axis: "z", fixed: 3.4, dir: -1, speed: 15.8, starts: [-22, -106], isMainBlvd: true },
+    { axis: "z", fixed: 7.6, dir: -1, speed: 11.8, starts: [108, 14, -76], isMainBlvd: true },
+    { axis: "z", fixed: -3.4, dir: 1, speed: 16.6, starts: [-104, -12, 78], isMainBlvd: true },
+    { axis: "z", fixed: -7.6, dir: 1, speed: 11.2, starts: [-62, 68], isMainBlvd: true },
 
     // Cross-streets Z = -48, 0, +48 (8 cars total)
     { axis: "x", fixed: -44.6, dir: 1, speed: 13.4, starts: [-88] },
@@ -363,20 +368,60 @@ function createGroundTrafficDefs() {
 
     for (let s = 0; s < lane.starts.length; s += 1) {
       const along = lane.starts[s];
+      const isMainBlvd = Boolean(lane.isMainBlvd);
+      const startZ = lane.axis === "z" ? along : lane.fixed;
+      const startX = lane.axis === "x" ? along : isMainBlvd ? getBoulevardCenterX(startZ) + lane.fixed : lane.fixed;
+      const startHeading = isMainBlvd ? heading + Math.atan(getBoulevardSlope(startZ)) : heading;
       cars.push({
+        kind: "ground",
         axis: lane.axis,
         fixed: lane.fixed,
+        isMainBlvd,
         dir: lane.dir,
         speed: lane.speed,
         along,
-        heading,
-        x: lane.axis === "x" ? along : lane.fixed,
-        z: lane.axis === "z" ? along : lane.fixed,
+        heading: startHeading,
+        baseHeading: heading,
+        x: startX,
+        y: WORLD.ROAD_Y,
+        z: startZ,
+        pitch: 0,
         colorHex: palette[idx % palette.length],
         phase: idx * 1.13,
       });
       idx += 1;
     }
+  }
+
+  // 8 Elevated Shuto Expressway viaduct cars (4 per curve, opposite directions, zero extra draw calls!)
+  const viaductSpecs = [
+    { viaductIndex: 0, t: 0.14, speed: 0.055, dir: 1, laneOffset: 2.2 },
+    { viaductIndex: 0, t: 0.62, speed: 0.052, dir: 1, laneOffset: 2.2 },
+    { viaductIndex: 0, t: 0.36, speed: 0.058, dir: -1, laneOffset: -2.2 },
+    { viaductIndex: 0, t: 0.84, speed: 0.05, dir: -1, laneOffset: -2.2 },
+    { viaductIndex: 1, t: 0.18, speed: 0.05, dir: 1, laneOffset: 2.2 },
+    { viaductIndex: 1, t: 0.66, speed: 0.054, dir: 1, laneOffset: 2.2 },
+    { viaductIndex: 1, t: 0.38, speed: 0.052, dir: -1, laneOffset: -2.2 },
+    { viaductIndex: 1, t: 0.86, speed: 0.048, dir: -1, laneOffset: -2.2 },
+  ];
+  for (let v = 0; v < viaductSpecs.length; v += 1) {
+    const spec = viaductSpecs[v];
+    cars.push({
+      kind: "viaduct",
+      viaductIndex: spec.viaductIndex,
+      t: spec.t,
+      speed: spec.speed,
+      dir: spec.dir,
+      laneOffset: spec.laneOffset,
+      heading: 0,
+      x: 0,
+      y: 16,
+      z: 0,
+      pitch: 0,
+      colorHex: palette[idx % palette.length],
+      phase: idx * 1.13,
+    });
+    idx += 1;
   }
 
   return cars;
@@ -451,10 +496,10 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff, // Tinted per-instance via setColorAt
       metalness: 0.65,
-      roughness: 0.22,
+      roughness: 0.3,
       clearcoat: 1.0,
-      clearcoatRoughness: 0.08,
-      envMapIntensity: 1.55,
+      clearcoatRoughness: 0.2,
+      envMapIntensity: 0.92,
     }),
     sharedUniforms,
     { gridScale: 1.35, interiorDim: 0.14, iridescentStrength: 0.55 }
@@ -474,8 +519,8 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   const carHeadlightMat = new THREE.MeshStandardMaterial({
     color: 0xffffff,
     emissive: 0xe2f5ff,
-    emissiveIntensity: 2.6,
-    roughness: 0.15,
+    emissiveIntensity: 1.4,
+    roughness: 0.18,
     metalness: 0.1,
   });
 
@@ -589,39 +634,90 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
   // 3. ZERO-GC PRE-ALLOCATED BUFFERS & UPDATE LOOP
   // =========================================================================
 
+  // Canonical elevated Shuto Expressway curves shared with city.js
+  const viaductCurves = [
+    new THREE.CatmullRomCurve3(
+      WORLD.VIADUCT_CURVES.viaductA.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
+      false,
+      "catmullrom",
+      0.5
+    ),
+    new THREE.CatmullRomCurve3(
+      WORLD.VIADUCT_CURVES.viaductB.map((p) => new THREE.Vector3(p[0], p[1], p[2])),
+      false,
+      "catmullrom",
+      0.5
+    ),
+  ];
+  const tmpPt = new THREE.Vector3();
+  const tmpTan = new THREE.Vector3();
+  const tmpRight = new THREE.Vector3();
+  const worldUp = new THREE.Vector3(0, 1, 0);
+
   const dummy = new THREE.Object3D();
   const shadowDummy = new THREE.Object3D();
   const strobeDummy = new THREE.Object3D();
 
-  const trafficPositions = new Array(groundCount);
-  for (let i = 0; i < groundCount; i += 1) {
-    trafficPositions[i] = {
+  const trafficPositions = [];
+  const streetCount = groundDefs.filter((c) => c.kind === "ground").length;
+  for (let i = 0; i < streetCount; i += 1) {
+    trafficPositions.push({
       x: groundDefs[i].x,
       z: groundDefs[i].z,
       heading: groundDefs[i].heading,
-    };
+    });
   }
 
   function syncInstances(dt, time, modePreset) {
     const safeDt = clamp(Number.isFinite(dt) ? dt : 0.016, 0, MAX_DT);
     const t = Number.isFinite(time) ? time : 0;
 
-    // 3A. Advance ground traffic along lanes + sync grounded contact shadows
+    // 3A. Advance curved-boulevard + street + elevated viaduct traffic
+    let posIdx = 0;
     for (let i = 0; i < groundCount; i += 1) {
       const car = groundDefs[i];
-      car.along = wrapCoord(car.along + car.dir * car.speed * safeDt);
+      let carY = WORLD.ROAD_Y;
+      let pitch = Math.sin(t * 6.0 + car.phase) * 0.0035;
 
-      if (car.axis === "z") {
-        car.x = car.fixed;
-        car.z = car.along;
+      if (car.kind === "viaduct") {
+        car.t = (car.t + car.dir * car.speed * safeDt + 1.0) % 1.0;
+        const curve = viaductCurves[car.viaductIndex];
+        curve.getPointAt(car.t, tmpPt);
+        curve.getTangentAt(car.t, tmpTan).normalize();
+        tmpRight.crossVectors(tmpTan, worldUp);
+        if (tmpRight.lengthSq() > 1e-5) tmpRight.normalize();
+        else tmpRight.set(1, 0, 0);
+
+        car.x = tmpPt.x + tmpRight.x * car.laneOffset;
+        car.z = tmpPt.z + tmpRight.z * car.laneOffset;
+        carY = tmpPt.y + 0.02;
+
+        const dirX = tmpTan.x * car.dir;
+        const dirZ = tmpTan.z * car.dir;
+        const dirY = tmpTan.y * car.dir;
+        car.heading = Math.atan2(-dirX, -dirZ);
+        pitch = Math.asin(clamp(dirY, -0.35, 0.35));
       } else {
-        car.x = car.along;
-        car.z = car.fixed;
+        car.along = wrapCoord(car.along + car.dir * car.speed * safeDt);
+
+        if (car.axis === "z") {
+          car.z = car.along;
+          if (car.isMainBlvd) {
+            car.x = getBoulevardCenterX(car.z) + car.fixed;
+            car.heading = car.baseHeading + Math.atan(getBoulevardSlope(car.z));
+          } else {
+            car.x = car.fixed;
+            car.heading = car.baseHeading;
+          }
+        } else {
+          car.x = car.along;
+          car.z = car.fixed;
+          car.heading = car.baseHeading;
+        }
       }
 
-      const hoverPitch = Math.sin(t * 6.0 + car.phase) * 0.0035;
-      dummy.position.set(car.x, WORLD.ROAD_Y, car.z);
-      dummy.rotation.set(hoverPitch, car.heading, 0);
+      dummy.position.set(car.x, carY, car.z);
+      dummy.rotation.set(pitch, car.heading, 0, "YXZ");
       dummy.scale.set(1, 1, 1);
       dummy.updateMatrix();
 
@@ -630,17 +726,20 @@ export function createTrafficAndSpinners(THREE, sharedUniforms) {
       trafficHeadlightMesh.setMatrixAt(i, dummy.matrix);
       trafficTaillightMesh.setMatrixAt(i, dummy.matrix);
 
-      // Grounded contact shadow sits flat 1.2cm above ROAD_Y with zero pitch tilt
-      shadowDummy.position.set(car.x, WORLD.ROAD_Y + 0.012, car.z);
-      shadowDummy.rotation.set(0, car.heading, 0);
+      // Grounded contact shadow sits flat 1.2cm above deck/road surface
+      shadowDummy.position.set(car.x, carY + 0.014, car.z);
+      shadowDummy.rotation.set(pitch, car.heading, 0, "YXZ");
       shadowDummy.scale.set(1, 1, 1);
       shadowDummy.updateMatrix();
       trafficShadowMesh.setMatrixAt(i, shadowDummy.matrix);
 
-      const slot = trafficPositions[i];
-      slot.x = car.x;
-      slot.z = car.z;
-      slot.heading = car.heading;
+      if (car.kind === "ground" && posIdx < trafficPositions.length) {
+        const slot = trafficPositions[posIdx];
+        slot.x = car.x;
+        slot.z = car.z;
+        slot.heading = car.heading;
+        posIdx += 1;
+      }
     }
 
     trafficBodyMesh.instanceMatrix.needsUpdate = true;

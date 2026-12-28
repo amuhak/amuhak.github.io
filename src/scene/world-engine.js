@@ -9,6 +9,7 @@
 import * as THREE from "three";
 import {
   WORLD,
+  getBoulevardCenterX,
   getModePreset,
   createSharedUniforms,
 } from "./contracts.js";
@@ -228,17 +229,17 @@ export class WorldEngine {
     this.postPipeline.setQuality(this.qualityTier);
     this.postPipeline.setSize(this.width, this.height, this.dpr);
 
-    // 5. Scroll-Choreographed Boulevard Tour Camera Splines
+    // 5. Scroll-Choreographed Curved Boulevard Tour Camera Splines
     //    Scroll 0.0 (#home): dramatic low-mid hero framing behind/offset from cyber-coupe
-    //    Scroll ~0.45 (#projects): glides cleanly under gantries & skybridge past billboards & Eden Falls
+    //    Scroll ~0.45 (#projects): glides cleanly along S-curve under gantries, viaducts & skybridge
     //    Scroll 1.0 (#about): emerges past z=-42 skybridge into open vista of the 140m northern broadcast spire
     this._tourPosCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(-2.6, 3.4, 51.5),
-        new THREE.Vector3(-3.6, 3.9, 24.0),
-        new THREE.Vector3(-4.4, 4.1, -4.0),
-        new THREE.Vector3(-4.6, 4.5, -32.0),
-        new THREE.Vector3(-3.2, 6.4, -62.0),
+        new THREE.Vector3(getBoulevardCenterX(51.5) - 2.6, 3.4, 51.5),
+        new THREE.Vector3(getBoulevardCenterX(24.0) - 3.6, 3.9, 24.0),
+        new THREE.Vector3(getBoulevardCenterX(-4.0) - 4.4, 4.1, -4.0),
+        new THREE.Vector3(getBoulevardCenterX(-32.0) - 4.6, 4.5, -32.0),
+        new THREE.Vector3(getBoulevardCenterX(-62.0) - 3.2, 6.4, -62.0),
       ],
       false,
       "catmullrom",
@@ -247,10 +248,10 @@ export class WorldEngine {
 
     this._tourLookCurve = new THREE.CatmullRomCurve3(
       [
-        new THREE.Vector3(2.8, 4.4, -22.0),
-        new THREE.Vector3(3.8, 5.2, -24.0),
-        new THREE.Vector3(8.5, 6.8, -28.0),
-        new THREE.Vector3(4.5, 7.6, -78.0),
+        new THREE.Vector3(getBoulevardCenterX(-22.0) + 2.8, 4.4, -22.0),
+        new THREE.Vector3(getBoulevardCenterX(-24.0) + 3.8, 5.2, -24.0),
+        new THREE.Vector3(getBoulevardCenterX(-28.0) + 8.5, 6.8, -28.0),
+        new THREE.Vector3(getBoulevardCenterX(-78.0) + 4.5, 7.6, -78.0),
         new THREE.Vector3(3.5, 16.5, -146.5),
       ],
       false,

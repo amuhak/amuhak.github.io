@@ -350,10 +350,10 @@ export function createPlayerCar(THREE, sharedUniforms) {
       new THREE.MeshPhysicalMaterial({
         color: "#d96b1f",
         metalness: 0.62,
-        roughness: 0.24,
+        roughness: 0.28,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.09,
-        envMapIntensity: 1.28,
+        clearcoatRoughness: 0.16,
+        envMapIntensity: 0.95,
       }),
       sharedUniforms,
       { gridScale: 1.45, interiorDim: 0.12, iridescentStrength: 0.55 }
@@ -366,10 +366,10 @@ export function createPlayerCar(THREE, sharedUniforms) {
       new THREE.MeshPhysicalMaterial({
         color: "#0b0d14",
         metalness: 0.35,
-        roughness: 0.14,
+        roughness: 0.2,
         clearcoat: 0.9,
-        clearcoatRoughness: 0.06,
-        envMapIntensity: 1.65,
+        clearcoatRoughness: 0.14,
+        envMapIntensity: 1.05,
       }),
       sharedUniforms,
       { gridScale: 1.75, interiorDim: 0.1, iridescentStrength: 0.45 }
@@ -396,10 +396,10 @@ export function createPlayerCar(THREE, sharedUniforms) {
       new THREE.MeshPhysicalMaterial({
         color: "#070b15",
         metalness: 0.2,
-        roughness: 0.05,
+        roughness: 0.11,
         clearcoat: 1.0,
-        clearcoatRoughness: 0.03,
-        envMapIntensity: 1.45,
+        clearcoatRoughness: 0.1,
+        envMapIntensity: 0.95,
       }),
       sharedUniforms,
       { gridScale: 1.6, interiorDim: 0.08, iridescentStrength: 0.55 }
@@ -482,8 +482,8 @@ export function createPlayerCar(THREE, sharedUniforms) {
     new THREE.MeshStandardMaterial({
       color: "#f4fbff",
       emissive: "#dff4ff",
-      emissiveIntensity: 2.5,
-      roughness: 0.14,
+      emissiveIntensity: 1.55,
+      roughness: 0.16,
       metalness: 0.1,
     })
   );

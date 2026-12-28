@@ -11,7 +11,13 @@
  */
 
 import projectsData from "../data/projects.json";
-import { WORLD, getVerticalRoadHalfWidth, injectWorldModeShader } from "./contracts.js";
+import {
+  WORLD,
+  getBoulevardCenterX,
+  getBoulevardSlope,
+  getVerticalRoadHalfWidth,
+  injectWorldModeShader,
+} from "./contracts.js";
 import { createInteriorMappingPack } from "./interior-mapping.js";
 
 // ============================================================================
@@ -208,7 +214,7 @@ function createOverheadCableWebGeometry(THREE, rng) {
     vertOffset += (segs + 1) * sides;
   }
 
-  // 1. Messy multi-strand overhead bundles spanning across the main boulevard (X = -15.4 .. +15.4)
+  // 1. Messy multi-strand overhead bundles spanning across the curved main boulevard
   //    Chosen Z zones avoid skybridges (-42, -84, 34) and project billboards (24, 6, -16, -42, -70)
   const boulevardSpans = [
     { zA: 58, zB: 62, y: 11.4, count: 4 },
@@ -227,15 +233,17 @@ function createOverheadCableWebGeometry(THREE, rng) {
       const yOff = (c - sp.count * 0.5) * 0.55 + (rng() - 0.5) * 0.4;
       const zOffA = (rng() - 0.5) * 3.0;
       const zOffB = (rng() - 0.5) * 4.5;
+      const za = sp.zA + zOffA;
+      const zb = sp.zB + zOffB;
       const sag = 1.1 + rng() * 1.65;
       const radius = 0.036 + rng() * 0.026;
       appendCatenary(
-        -15.4,
+        getBoulevardCenterX(za) - 15.4,
         sp.y + yOff,
-        sp.zA + zOffA,
-        15.4,
+        za,
+        getBoulevardCenterX(zb) + 15.4,
         sp.y + yOff + (rng() - 0.5) * 1.4,
-        sp.zB + zOffB,
+        zb,
         sag,
         radius
       );
@@ -254,29 +262,30 @@ function createOverheadCableWebGeometry(THREE, rng) {
     for (const side of [-1, 1]) {
       // Keep Eden Falls waterfall plaza front open (side===1, z in [-36..-12])
       if (side === 1 && zone.z0 === -36) continue;
-      // 3 longitudinal sagging power lines along the sidewalk eaves
+      // 3 longitudinal sagging power lines along the curved sidewalk eaves
       for (let strand = 0; strand < 3; strand += 1) {
         const yBase = 7.4 + strand * 0.55;
         appendCatenary(
-          side * 13.1,
+          getBoulevardCenterX(zone.z0) + side * 13.1,
           yBase,
           zone.z0,
-          side * 14.9,
+          getBoulevardCenterX(zone.z1) + side * 14.9,
           yBase + 0.5 + (rng() - 0.5) * 0.6,
           zone.z1,
           0.7 + rng() * 0.85,
           0.032 + rng() * 0.018
         );
       }
-      // Diagonal drop wires connecting streetlamp top (13.0, 7.1) to building facade (15.4, 8.2..9.8)
+      // Diagonal drop wires connecting streetlamp top (blvdX+13.0, 7.1) to building facade
       for (let z = zone.z0 + 4; z <= zone.z1 - 4; z += 11) {
+        const zEnd = z + (rng() - 0.5) * 5.0;
         appendCatenary(
-          side * 13.0,
+          getBoulevardCenterX(z) + side * 13.0,
           7.1,
           z,
-          side * 15.5,
+          getBoulevardCenterX(zEnd) + side * 15.5,
           8.4 + rng() * 1.5,
-          z + (rng() - 0.5) * 5.0,
+          zEnd,
           0.35 + rng() * 0.4,
           0.03
         );
@@ -1000,13 +1009,13 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     zBlocks.push({ min, max, buildMin, buildMax, row: j, outer: isNorthOuter || isSouthOuter });
   }
 
-  // Project billboard clearance boxes so skyscrapers & signs NEVER clip billboards
-  const billboardKeepouts = [
-    { xMin: -25.5, xMax: -11.0, zMin: 19.0, zMax: 29.0 },
-    { xMin: 10.5, xMax: 25.0, zMin: 2.0, zMax: 11.0 },
-    { xMin: -25.5, xMax: -11.0, zMin: -21.0, zMax: -11.0 },
-    { xMin: 11.0, xMax: 25.5, zMin: -75.0, zMax: -65.0 },
-  ];
+  // Project billboard clearance boxes tracking the curved boulevard so skyscrapers NEVER clip billboards
+  const billboardKeepouts = WORLD.PROJECT_BILLBOARD_SLOTS.filter((s) => s.mount !== "skybridge").map((s) => ({
+    xMin: s.x - 8.2,
+    xMax: s.x + 8.2,
+    zMin: s.z - 5.2,
+    zMax: s.z + 5.2,
+  }));
 
   function overlapsRect(aMinX, aMaxX, aMinZ, aMaxZ, b) {
     return aMinX < b.xMax && aMaxX > b.xMin && aMinZ < b.zMax && aMaxZ > b.zMin;
@@ -1081,122 +1090,200 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   }
 
   /**
-   * Adds lived-in Tokyo street-level cyberpunk clutter along a boulevard-facing shopfront:
-   * slanted corrugated awnings, strings of warm paper lanterns (chochin), 24H glowing
-   * vending machines, exterior pipes & AC condenser clusters, balcony catwalks, utility
-   * junction boxes/crates, dense shop signs, and warm sidewalk light-spill pools.
+   * Appends a single smooth continuous curved sidewalk slab + inner curb riser face
+   * hugging `getBoulevardCenterX(z)` with zero stair-stepping at bends.
    */
-  function addBoulevardStreetMess(cx, cz, w, d, lowerW, lowerH, lowerY0, boulevardFacing) {
-    const outDir = boulevardFacing < 0 ? 1 : -1; // +1 on West side (facing east), -1 on East side (facing west)
-    const wallX = cx + outDir * (w * 0.5);
+  const swPos = [];
+  const swNrm = [];
+  const swUv = [];
+  const swIdx = [];
 
-    // Safety guard: never spill clutter into the road or project billboards
-    const sideWalkEdgeX = outDir > 0 ? -13.3 : 13.3;
-    const distToBollards = Math.abs(wallX - sideWalkEdgeX);
+  function appendCurvedSidewalkRibbon(zMin, zMax, isWest, outerX, topY, segs = 16) {
+    const innerOffset = isWest ? -11.15 : 11.15;
+    const baseTop = swPos.length / 3;
+
+    // Top horizontal surface vertices (pair of inner edge + outer edge per Z sample)
+    for (let s = 0; s <= segs; s += 1) {
+      const z = zMin + (zMax - zMin) * (s / segs);
+      const innerX = getBoulevardCenterX(z) + innerOffset;
+      const xLeft = isWest ? outerX : innerX;
+      const xRight = isWest ? innerX : outerX;
+      const vCoord = z / 14.0;
+      swPos.push(xLeft, topY, z);
+      swNrm.push(0, 1, 0);
+      swUv.push(xLeft / 14.0, vCoord);
+      swPos.push(xRight, topY, z);
+      swNrm.push(0, 1, 0);
+      swUv.push(xRight / 14.0, vCoord);
+    }
+    for (let s = 0; s < segs; s += 1) {
+      const r0 = baseTop + s * 2;
+      const r1 = r0 + 2;
+      // CCW winding when viewed from +Y
+      swIdx.push(r0, r1, r0 + 1);
+      swIdx.push(r0 + 1, r1, r1 + 1);
+    }
+
+    // Inner curved vertical curb face (y = 0 -> topY, facing road!)
+    const baseWall = swPos.length / 3;
+    const nxSign = isWest ? 1 : -1;
+    for (let s = 0; s <= segs; s += 1) {
+      const z = zMin + (zMax - zMin) * (s / segs);
+      const innerX = getBoulevardCenterX(z) + innerOffset;
+      const slope = getBoulevardSlope(z);
+      const nLen = Math.hypot(1, slope);
+      const nx = nxSign / nLen;
+      const nz = (-nxSign * slope) / nLen;
+      const vCoord = z / 14.0;
+      swPos.push(innerX, 0, z);
+      swNrm.push(nx, 0, nz);
+      swUv.push(vCoord, 0);
+      swPos.push(innerX, topY, z);
+      swNrm.push(nx, 0, nz);
+      swUv.push(vCoord, 0.1);
+    }
+    for (let s = 0; s < segs; s += 1) {
+      const r0 = baseWall + s * 2;
+      const r1 = r0 + 2;
+      if (isWest) {
+        swIdx.push(r0, r0 + 1, r1);
+        swIdx.push(r0 + 1, r1 + 1, r1);
+      } else {
+        swIdx.push(r0, r1, r0 + 1);
+        swIdx.push(r0 + 1, r1, r1 + 1);
+      }
+    }
+  }
+
+  /**
+   * Adds lived-in Tokyo street-level cyberpunk clutter rotated flush with the shopfront `rotY`.
+   */
+  function addBoulevardStreetMess(cx, cz, w, d, lowerW, lowerH, lowerY0, boulevardFacing, rotY = 0) {
+    const outDir = boulevardFacing < 0 ? 1 : -1; // +1 on West side (facing east), -1 on East side (facing west)
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+    const toWorld = (lx, lz) => [cx + lx * cosR + lz * sinR, cz - lx * sinR + lz * cosR];
+
+    const wallLX = outDir * (w * 0.5);
+    const [wallWX, wallWZ] = toWorld(wallLX, 0);
+
+    // Compute safe clearance from the closest curb bollard edge along the curve
+    const sideWalkEdgeX = getBoulevardCenterX(wallWZ) + (outDir > 0 ? -12.6 : 12.6);
+    const distToBollards = Math.abs(wallWX - sideWalkEdgeX);
 
     // 1. Slanted corrugated metal shop awning projecting over sidewalk (y = 3.9..4.3m)
-    if (distToBollards >= 1.4 && isClearOfBillboards(wallX - 2, wallX + 2, cz - d * 0.45, cz + d * 0.45)) {
+    if (distToBollards >= 1.4 && isClearOfBillboards(wallWX - 2, wallWX + 2, wallWZ - d * 0.45, wallWZ + d * 0.45)) {
       const awningDepth = Math.min(2.3, distToBollards - 0.15);
       const awningLen = d * 0.84;
       const awningY = 4.05;
-      const awningX = wallX + outDir * (awningDepth * 0.5);
-      // Tilt downward toward street along Z axis
-      awningBucket.push(awningX, awningY, cz, awningDepth, 0.14, awningLen, 0, 0, -outDir * 0.26, 0xffffff);
-      // Diagonal steel awning tie-rods anchored into wall
-      for (const tz of [cz - awningLen * 0.38, cz + awningLen * 0.38]) {
-        steelBucket.push(wallX + outDir * (awningDepth * 0.45), awningY + 0.55, tz, awningDepth * 0.9, 0.06, 0.06, 0, 0, -outDir * 0.48, 0x303846);
+      const [ax, az] = toWorld(wallLX + outDir * (awningDepth * 0.5), 0);
+      awningBucket.push(ax, awningY, az, awningDepth, 0.14, awningLen, 0, rotY, -outDir * 0.26, 0xffffff);
+      // Diagonal steel awning tie-rods anchored into rotated wall
+      for (const ltz of [-awningLen * 0.38, awningLen * 0.38]) {
+        const [rx, rz] = toWorld(wallLX + outDir * (awningDepth * 0.45), ltz);
+        steelBucket.push(rx, awningY + 0.55, rz, awningDepth * 0.9, 0.06, 0.06, 0, rotY, -outDir * 0.48, 0x303846);
       }
 
-      // 2. Strings of warm red/orange paper lanterns (chochin) hanging under the awning!
-      const lanternX = wallX + outDir * (awningDepth * 0.78);
+      // 2. Strings of warm red/orange paper lanterns (chochin) hanging under the rotated awning!
+      const lanternLX = wallLX + outDir * (awningDepth * 0.78);
       const lanternCount = 4 + Math.floor(rng() * 3);
       for (let l = 0; l < lanternCount; l += 1) {
         const frac = lanternCount === 1 ? 0.5 : l / (lanternCount - 1);
-        const lz = cz + (frac - 0.5) * (awningLen * 0.8);
+        const ltz = (frac - 0.5) * (awningLen * 0.8);
+        const [lx, lz] = toWorld(lanternLX, ltz);
         const ly = 3.36 + Math.sin(frac * Math.PI) * -0.14;
         const lCol = LANTERN_COLORS[(l + Math.floor(rng() * LANTERN_COLORS.length)) % LANTERN_COLORS.length];
-        lanternBucket.push(lanternX, ly, lz, 0.24, 0.36, 0.24, 0, 0, 0, lCol);
+        lanternBucket.push(lx, ly, lz, 0.24, 0.36, 0.24, 0, rotY, 0, lCol);
         if (l % 2 === 0) {
-          lightHaloBucket.push(lanternX, ly, lz, 2.0, 2.0, 1, 0, 0, 0, lCol);
+          lightHaloBucket.push(lx, ly, lz, 2.0, 2.0, 1, 0, 0, 0, lCol);
         }
       }
 
       // 3. Warm amber/coral light-spill pool onto the wet concrete sidewalk outside the shop
-      const spillX = wallX + outDir * Math.min(1.6, distToBollards * 0.8);
+      const [spillX, spillZ] = toWorld(wallLX + outDir * Math.min(1.6, distToBollards * 0.8), 0);
       shopSpillBucket.push(
         spillX,
         WORLD.SIDEWALK_Y + 0.014,
-        cz,
+        spillZ,
         3.2,
         d * 0.78,
         1,
         -Math.PI * 0.5,
         0,
-        0,
+        rotY,
         rng() < 0.65 ? 0xffb35c : 0xff7088
       );
     }
 
-    // 4. Street-side 24H glowing Japanese vending machine alcoves tucked cleanly against wall
+    // 4. Street-side 24H glowing Japanese vending machine alcoves tucked flush against rotated wall
     if (distToBollards >= 1.1 && rng() < 0.78) {
       const vmCount = rng() < 0.5 ? 2 : 3;
-      const vmZStart = cz + (rng() > 0.5 ? 1 : -1) * (d * 0.26);
-      const vmX = wallX + outDir * 0.44;
-      const vmYaw = outDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5;
+      const vmZStart = (rng() > 0.5 ? 1 : -1) * (d * 0.26);
+      const vmLX = wallLX + outDir * 0.44;
+      const vmYaw = (outDir > 0 ? Math.PI * 0.5 : -Math.PI * 0.5) + rotY;
       for (let v = 0; v < vmCount; v += 1) {
-        const vz = vmZStart + (v - (vmCount - 1) * 0.5) * 1.05;
-        vendingBucket.push(vmX, WORLD.SIDEWALK_Y + 0.98, vz, 0.95, 1.95, 0.72, 0, vmYaw, 0, 0xffffff);
+        const ltz = vmZStart + (v - (vmCount - 1) * 0.5) * 1.05;
+        const [vx, vz] = toWorld(vmLX, ltz);
+        vendingBucket.push(vx, WORLD.SIDEWALK_Y + 0.98, vz, 0.95, 1.95, 0.72, 0, vmYaw, 0, 0xffffff);
       }
-      lightHaloBucket.push(vmX + outDir * 0.5, WORLD.SIDEWALK_Y + 1.35, vmZStart, 3.0, 3.0, 1, 0, 0, 0, 0x9ceeff);
+      const [hx, hz] = toWorld(vmLX + outDir * 0.5, vmZStart);
+      lightHaloBucket.push(hx, WORLD.SIDEWALK_Y + 1.35, hz, 3.0, 3.0, 1, 0, 0, 0, 0x9ceeff);
     }
 
-    // 5. Stacked sidewalk crates, utility electrical junction boxes & trash bins against building pier
+    // 5. Stacked sidewalk crates, utility electrical junction boxes & trash bins flush against pier
     if (distToBollards >= 1.0) {
-      const clutterZ = cz + (rng() > 0.5 ? -d * 0.42 : d * 0.42);
-      const clutterX = wallX + outDir * 0.48;
-      // Weathered electrical junction cabinet
-      podiumBucket.push(clutterX, WORLD.SIDEWALK_Y + 0.68, clutterZ, 0.65, 1.36, 0.85, 0, 0, 0, 0x2c363e);
-      // Stacked plastic delivery crates beside cabinet
+      const clutterLZ = rng() > 0.5 ? -d * 0.42 : d * 0.42;
+      const clutterLX = wallLX + outDir * 0.48;
+      const [cabX, cabZ] = toWorld(clutterLX, clutterLZ);
+      podiumBucket.push(cabX, WORLD.SIDEWALK_Y + 0.68, cabZ, 0.65, 1.36, 0.85, 0, rotY, 0, 0x2c363e);
       const cCol = CRATE_COLORS[Math.floor(rng() * CRATE_COLORS.length)];
-      podiumBucket.push(clutterX + outDir * 0.12, WORLD.SIDEWALK_Y + 0.24, clutterZ + 0.78, 0.54, 0.48, 0.64, 0, 0.14, 0, cCol);
-      podiumBucket.push(clutterX + outDir * 0.08, WORLD.SIDEWALK_Y + 0.72, clutterZ + 0.76, 0.5, 0.46, 0.6, 0, -0.18, 0, 0x454f5e);
+      const [cr1X, cr1Z] = toWorld(clutterLX + outDir * 0.12, clutterLZ + 0.78);
+      const [cr2X, cr2Z] = toWorld(clutterLX + outDir * 0.08, clutterLZ + 0.76);
+      podiumBucket.push(cr1X, WORLD.SIDEWALK_Y + 0.24, cr1Z, 0.54, 0.48, 0.64, 0, rotY + 0.14, 0, cCol);
+      podiumBucket.push(cr2X, WORLD.SIDEWALK_Y + 0.72, cr2Z, 0.5, 0.46, 0.6, 0, rotY - 0.18, 0, 0x454f5e);
     }
 
     // 6. Exterior industrial vertical exhaust pipes & corrugated ducts bolted to lower tower corners
-    const pipeX = cx + outDir * (lowerW * 0.5 + 0.26);
+    const pipeLX = outDir * (lowerW * 0.5 + 0.26);
     for (const endSign of [-1, 1]) {
       if (rng() < 0.72) {
         const pipeH = Math.min(lowerH * 0.85, 12 + rng() * 12);
         const pipeR = 0.19 + rng() * 0.14;
-        const pipeZ = cz + endSign * (d * 0.42);
-        pipeBucket.push(pipeX, WORLD.SIDEWALK_Y + pipeH * 0.5 + 0.4, pipeZ, pipeR * 2, pipeH, pipeR * 2, 0, 0, 0, 0x4a5564);
-        // Pipe clamp brackets
-        steelBucket.push(pipeX - outDir * 0.15, WORLD.SIDEWALK_Y + pipeH * 0.35, pipeZ, 0.45, 0.12, 0.45, 0, 0, 0, 0x28303d);
-        steelBucket.push(pipeX - outDir * 0.15, WORLD.SIDEWALK_Y + pipeH * 0.72, pipeZ, 0.45, 0.12, 0.45, 0, 0, 0, 0x28303d);
+        const pipeLZ = endSign * (d * 0.42);
+        const [px, pz] = toWorld(pipeLX, pipeLZ);
+        const [bx, bz] = toWorld(pipeLX - outDir * 0.15, pipeLZ);
+        pipeBucket.push(px, WORLD.SIDEWALK_Y + pipeH * 0.5 + 0.4, pz, pipeR * 2, pipeH, pipeR * 2, 0, rotY, 0, 0x4a5564);
+        steelBucket.push(bx, WORLD.SIDEWALK_Y + pipeH * 0.35, bz, 0.45, 0.12, 0.45, 0, rotY, 0, 0x28303d);
+        steelBucket.push(bx, WORLD.SIDEWALK_Y + pipeH * 0.72, bz, 0.45, 0.12, 0.45, 0, rotY, 0, 0x28303d);
       }
     }
 
     // 7. Wall-mounted exterior AC condenser unit clusters & steel maintenance balcony catwalks
-    const acWallX = cx + outDir * (lowerW * 0.5 + 0.28);
+    const acLX = outDir * (lowerW * 0.5 + 0.28);
     const acClusters = 3 + Math.floor(rng() * 4);
     for (let a = 0; a < acClusters; a += 1) {
       const ay = lowerY0 + 1.8 + rng() * Math.min(lowerH - 3.5, 17.5);
-      const az = cz + (rng() - 0.5) * (d * 0.76);
-      if (!isClearOfBillboards(acWallX - 1.2, acWallX + 1.2, az - 1.2, az + 1.2)) continue;
-      podiumBucket.push(acWallX, ay, az, 0.48, 0.64, 0.88, 0, 0, 0, AC_SHADES[a % AC_SHADES.length]);
-      steelBucket.push(acWallX - outDir * 0.12, ay - 0.36, az, 0.56, 0.08, 0.78, 0, 0, 0, 0x2a3240);
+      const alz = (rng() - 0.5) * (d * 0.76);
+      const [ax, az] = toWorld(acLX, alz);
+      if (!isClearOfBillboards(ax - 1.2, ax + 1.2, az - 1.2, az + 1.2)) continue;
+      const [abx, abz] = toWorld(acLX - outDir * 0.12, alz);
+      podiumBucket.push(ax, ay, az, 0.48, 0.64, 0.88, 0, rotY, 0, AC_SHADES[a % AC_SHADES.length]);
+      steelBucket.push(abx, ay - 0.36, abz, 0.56, 0.08, 0.78, 0, rotY, 0, 0x2a3240);
     }
 
-    // Exterior dark-steel maintenance catwalk / balcony railing running along lower boulevard facade
+    // Exterior dark-steel maintenance catwalk / balcony railing running along lower rotated facade
     if (lowerH > 12 && rng() < 0.58) {
       const catY = lowerY0 + 3.2 + (rng() < 0.5 ? 0 : 4.8);
       const catLen = d * 0.65;
-      const catX = cx + outDir * (lowerW * 0.5 + 0.55);
-      if (isClearOfBillboards(catX - 1.5, catX + 1.5, cz - catLen * 0.5, cz + catLen * 0.5)) {
-        steelBucket.push(catX, catY, cz, 1.05, 0.12, catLen, 0, 0, 0, 0x2a3342);
-        steelBucket.push(catX + outDir * 0.48, catY + 0.92, cz, 0.07, 0.07, catLen, 0, 0, 0, 0x3b4658);
+      const catLX = outDir * (lowerW * 0.5 + 0.55);
+      const [catX, catZ] = toWorld(catLX, 0);
+      if (isClearOfBillboards(catX - 1.5, catX + 1.5, catZ - catLen * 0.5, catZ + catLen * 0.5)) {
+        const [railX, railZ] = toWorld(catLX + outDir * 0.48, 0);
+        steelBucket.push(catX, catY, catZ, 1.05, 0.12, catLen, 0, rotY, 0, 0x2a3342);
+        steelBucket.push(railX, catY + 0.92, railZ, 0.07, 0.07, catLen, 0, rotY, 0, 0x3b4658);
         for (let rz = -catLen * 0.45; rz <= catLen * 0.45; rz += 2.2) {
-          steelBucket.push(catX + outDir * 0.48, catY + 0.48, cz + rz, 0.06, 0.92, 0.06, 0, 0, 0, 0x323b4c);
+          const [px, pz] = toWorld(catLX + outDir * 0.48, rz);
+          steelBucket.push(px, catY + 0.48, pz, 0.06, 0.92, 0.06, 0, rotY, 0, 0x323b4c);
         }
       }
     }
@@ -1207,12 +1294,14 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       const hsY = 5.6 + rng() * 2.4;
       const hsW = 3.2 + rng() * 0.8;
       const hsH = hsW * 0.5;
-      const hsX = wallX + outDir * (hsW * 0.5 + 0.45);
-      const hsZ = cz + (rng() - 0.5) * (d * 0.35);
+      const hsLX = wallLX + outDir * (hsW * 0.5 + 0.45);
+      const hsLZ = (rng() - 0.5) * (d * 0.35);
+      const [hsX, hsZ] = toWorld(hsLX, hsLZ);
       if (isClearOfBillboards(hsX - 2.2, hsX + 2.2, hsZ - 2.2, hsZ + 2.2)) {
-        overheadSignBuckets[hSignIdx].push(hsX, hsY, hsZ, hsW, hsH, 1, 0, 0, 0, 0xffffff);
-        steelBucket.push(wallX + outDir * 0.4, hsY + hsH * 0.36, hsZ, 0.9, 0.14, 0.14, 0, 0, 0, 0x2f3848);
-        steelBucket.push(wallX + outDir * 0.4, hsY - hsH * 0.36, hsZ, 0.9, 0.14, 0.14, 0, 0, 0, 0x2f3848);
+        const [brX, brZ] = toWorld(wallLX + outDir * 0.4, hsLZ);
+        overheadSignBuckets[hSignIdx].push(hsX, hsY, hsZ, hsW, hsH, 1, 0, rotY, 0, 0xffffff);
+        steelBucket.push(brX, hsY + hsH * 0.36, brZ, 0.9, 0.14, 0.14, 0, rotY, 0, 0x2f3848);
+        steelBucket.push(brX, hsY - hsH * 0.36, brZ, 0.9, 0.14, 0.14, 0, rotY, 0, 0x2f3848);
       }
     }
   }
@@ -1229,22 +1318,23 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     addSign = false,
     shape = "rect", // 'rect' | 'cylindrical' | 'ziggurat' | 'octagonal'
     addShopfront = false,
+    rotY = 0,
   }) {
     const podiumH = addShopfront ? 5.2 : Math.min(5.2 + rng() * 3.0, height * 0.26);
     const podiumCol = PODIUM_COLORS[Math.floor(rng() * PODIUM_COLORS.length)];
 
     if (addShopfront) {
-      shopfrontBucket.push(cx, WORLD.SIDEWALK_Y + podiumH * 0.5, cz, w, podiumH, d, 0, 0, 0, 0xffffff);
-      podiumBucket.push(cx, WORLD.SIDEWALK_Y + podiumH + 0.24, cz, w + 0.5, 0.48, d + 0.5, 0, 0, 0, 0x222935);
+      shopfrontBucket.push(cx, WORLD.SIDEWALK_Y + podiumH * 0.5, cz, w, podiumH, d, 0, rotY, 0, 0xffffff);
+      podiumBucket.push(cx, WORLD.SIDEWALK_Y + podiumH + 0.24, cz, w + 0.5, 0.48, d + 0.5, 0, rotY, 0, 0x222935);
     } else {
-      podiumBucket.push(cx, WORLD.SIDEWALK_Y + podiumH * 0.5, cz, w, podiumH, d, 0, 0, 0, podiumCol);
+      podiumBucket.push(cx, WORLD.SIDEWALK_Y + podiumH * 0.5, cz, w, podiumH, d, 0, rotY, 0, podiumCol);
     }
 
     const lowerY0 = WORLD.SIDEWALK_Y + podiumH;
 
-    // Street-level lived-in cyberpunk mess for boulevard-facing blocks!
+    // Street-level lived-in cyberpunk mess rotated flush with the shopfront!
     if (boulevardFacing !== 0 && addShopfront) {
-      addBoulevardStreetMess(cx, cz, w, d, w * 0.92, Math.max(16, height - podiumH), lowerY0, boulevardFacing);
+      addBoulevardStreetMess(cx, cz, w, d, w * 0.92, Math.max(16, height - podiumH), lowerY0, boulevardFacing, rotY);
     }
 
     if (shape === "cylindrical") {
@@ -1253,9 +1343,9 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       cylinderTowerBucket.push(cx, lowerY0 + shaftH * 0.5, cz, diam, shaftH, diam, 0, rng() * Math.PI, 0, 0xffffff);
 
       const crownY = lowerY0 + shaftH;
-      podiumBucket.push(cx, crownY + 0.55, cz, diam * 0.72, 1.1, diam * 0.72, 0, 0, 0, 0x262f3d);
-      accentLightBucket.push(cx, crownY + 0.12, cz + diam * 0.44, diam * 0.62, 0.24, 0.16, 0, 0, 0, accentHex);
-      accentLightBucket.push(cx, crownY + 0.12, cz - diam * 0.44, diam * 0.62, 0.24, 0.16, 0, 0, 0, accentHex);
+      podiumBucket.push(cx, crownY + 0.55, cz, diam * 0.72, 1.1, diam * 0.72, 0, rotY, 0, 0x262f3d);
+      accentLightBucket.push(cx, crownY + 0.12, cz + diam * 0.44, diam * 0.62, 0.24, 0.16, 0, rotY, 0, accentHex);
+      accentLightBucket.push(cx, crownY + 0.12, cz - diam * 0.44, diam * 0.62, 0.24, 0.16, 0, rotY, 0, accentHex);
       addRooftopDetails(cx, cz, crownY + 1.1, diam * 0.7, diam * 0.7, height);
       return;
     }
@@ -1264,17 +1354,17 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       // Iconic tapered brutalist arcology ziggurat with stepped sloped shoulders!
       const lowerH = (height - podiumH) * 0.66;
       const upperH = Math.max(12, height - podiumH - lowerH);
-      zigguratTowerBucket.push(cx, lowerY0 + lowerH * 0.5, cz, w * 0.96, lowerH, d * 0.96, 0, 0, 0, 0xffffff);
+      zigguratTowerBucket.push(cx, lowerY0 + lowerH * 0.5, cz, w * 0.96, lowerH, d * 0.96, 0, rotY, 0, 0xffffff);
 
       const midY = lowerY0 + lowerH;
       const midW = w * 0.66;
       const midD = d * 0.66;
       // Recessed dark mechanical collar band between sloped arcology tiers
-      podiumBucket.push(cx, midY + 0.9, cz, midW * 1.03, 1.8, midD * 1.03, 0, 0, 0, 0x1b222e);
-      accentLightBucket.push(cx, midY + 1.0, cz + midD * 0.52, midW * 0.85, 0.22, 0.14, 0, 0, 0, accentHex);
+      podiumBucket.push(cx, midY + 0.9, cz, midW * 1.03, 1.8, midD * 1.03, 0, rotY, 0, 0x1b222e);
+      accentLightBucket.push(cx, midY + 1.0, cz + midD * 0.52, midW * 0.85, 0.22, 0.14, 0, rotY, 0, accentHex);
 
       // Upper tapered ziggurat crown
-      zigguratTowerBucket.push(cx, midY + 1.8 + upperH * 0.5, cz, midW, upperH, midD, 0, 0, 0, 0xffffff);
+      zigguratTowerBucket.push(cx, midY + 1.8 + upperH * 0.5, cz, midW, upperH, midD, 0, rotY, 0, 0xffffff);
       const crownY = midY + 1.8 + upperH;
       addRooftopDetails(cx, cz, crownY, midW * 0.68, midD * 0.68, height);
       return;
@@ -1284,14 +1374,14 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       // Chamfered octagonal glass spire with slanted diagonal roof cut & twin steel crown fins!
       const diam = Math.min(w, d) * 0.92;
       const shaftH = Math.max(22, height - podiumH);
-      const yaw = rng() < 0.5 ? 0 : Math.PI * 0.5;
+      const yaw = rotY !== 0 ? rotY : rng() < 0.5 ? 0 : Math.PI * 0.5;
       octagonalSpireBucket.push(cx, lowerY0 + shaftH * 0.5, cz, diam, shaftH, diam, 0, yaw, 0, 0xffffff);
 
       const crownY = lowerY0 + shaftH;
       // Twin vertical steel crown fins + antenna cradle framing the slanted spire roof
       steelBucket.push(cx - diam * 0.24, crownY + 2.8, cz, 0.34, 7.6, diam * 0.62, 0, yaw, 0, 0x3b475a);
       steelBucket.push(cx + diam * 0.24, crownY + 2.2, cz, 0.34, 6.4, diam * 0.62, 0, yaw, 0, 0x3b475a);
-      accentLightBucket.push(cx, crownY + 1.2, cz + diam * 0.44, diam * 0.58, 0.22, 0.16, 0, 0, 0, accentHex);
+      accentLightBucket.push(cx, crownY + 1.2, cz + diam * 0.44, diam * 0.58, 0.22, 0.16, 0, yaw, 0, accentHex);
       addRooftopDetails(cx, cz, crownY + 1.4, diam * 0.55, diam * 0.55, height);
       return;
     }
@@ -1302,11 +1392,11 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     const lowerW = w * 0.92;
     const lowerD = d * 0.92;
 
-    facadeBuckets[variant].push(cx, lowerY0 + lowerH * 0.5, cz, lowerW, lowerH, lowerD, 0, 0, 0, 0xffffff);
+    facadeBuckets[variant].push(cx, lowerY0 + lowerH * 0.5, cz, lowerW, lowerH, lowerD, 0, rotY, 0, 0xffffff);
 
     // Recessed dark mechanical HVAC louver band mid-shaft on tall towers
     const capY = lowerY0 + lowerH;
-    podiumBucket.push(cx, capY + 0.85, cz, lowerW * 0.88, 1.7, lowerD * 0.88, 0, 0, 0, 0x1b222e);
+    podiumBucket.push(cx, capY + 0.85, cz, lowerW * 0.88, 1.7, lowerD * 0.88, 0, rotY, 0, 0x1b222e);
 
     // Asymmetrical jutting cantilevered glass/concrete sky-pod protruding toward street/alley!
     if (height > 32 && rng() < 0.42) {
@@ -1318,11 +1408,11 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       const podX = cx + jutDir * (lowerW * 0.5 + podProtrude * 0.42);
       const podZ = cz + (rng() - 0.5) * (lowerD * 0.28);
       if (isClearOfBillboards(podX - podProtrude, podX + podProtrude, podZ - podD * 0.5, podZ + podD * 0.5)) {
-        facadeBuckets[(variant + 3) % 4].push(podX, podY, podZ, podProtrude + 1.2, podH, podD, 0, 0, 0, 0xffffff);
-        podiumBucket.push(podX, podY - podH * 0.5 - 0.22, podZ, podProtrude + 1.4, 0.44, podD + 0.3, 0, 0, 0, 0x222a38);
+        facadeBuckets[(variant + 3) % 4].push(podX, podY, podZ, podProtrude + 1.2, podH, podD, 0, rotY, 0, 0xffffff);
+        podiumBucket.push(podX, podY - podH * 0.5 - 0.22, podZ, podProtrude + 1.4, 0.44, podD + 0.3, 0, rotY, 0, 0x222a38);
         // Angled steel knee-brace struts supporting the overhanging cantilever pod
-        steelBucket.push(cx + jutDir * (lowerW * 0.5 + podProtrude * 0.4), podY - podH * 0.5 - 1.5, podZ - podD * 0.35, 0.28, 3.2, 0.28, 0, 0, -jutDir * 0.55, 0x354052);
-        steelBucket.push(cx + jutDir * (lowerW * 0.5 + podProtrude * 0.4), podY - podH * 0.5 - 1.5, podZ + podD * 0.35, 0.28, 3.2, 0.28, 0, 0, -jutDir * 0.55, 0x354052);
+        steelBucket.push(cx + jutDir * (lowerW * 0.5 + podProtrude * 0.4), podY - podH * 0.5 - 1.5, podZ - podD * 0.35, 0.28, 3.2, 0.28, 0, rotY, -jutDir * 0.55, 0x354052);
+        steelBucket.push(cx + jutDir * (lowerW * 0.5 + podProtrude * 0.4), podY - podH * 0.5 - 1.5, podZ + podD * 0.35, 0.28, 3.2, 0.28, 0, rotY, -jutDir * 0.55, 0x354052);
       }
     }
 
@@ -1338,6 +1428,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       const offX = (rng() - 0.5) * (lowerW - upperW) * 0.45;
       const offZ = (rng() - 0.5) * (lowerD - upperD) * 0.45;
       const upperVariant = (variant + (rng() < 0.45 ? 1 : 0)) % 4;
+      const upperYaw = Math.abs(rotY) > 0.05 ? rotY : (rng() < 0.32 ? (rng() - 0.5) * 0.48 : 0);
 
       facadeBuckets[upperVariant].push(
         cx + offX,
@@ -1347,7 +1438,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
         upperH,
         upperD,
         0,
-        0,
+        upperYaw,
         0,
         0xffffff
       );
@@ -1356,14 +1447,14 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       crownW = upperW;
       crownD = upperD;
 
-      podiumBucket.push(cx + offX, crownY + 0.4, cz + offZ, crownW + 0.3, 0.8, crownD + 0.3, 0, 0, 0, 0x262f3e);
+      podiumBucket.push(cx + offX, crownY + 0.4, cz + offZ, crownW + 0.3, 0.8, crownD + 0.3, 0, upperYaw, 0, 0x262f3e);
       crownY += 0.8;
     }
 
     if (height > 42 || boulevardFacing !== 0) {
       const crownThick = 0.22;
-      accentLightBucket.push(cx, crownY + 0.15, cz + crownD * 0.5 + 0.06, crownW * 0.9, crownThick, 0.14, 0, 0, 0, accentHex);
-      accentLightBucket.push(cx, crownY + 0.15, cz - crownD * 0.5 - 0.06, crownW * 0.9, crownThick, 0.14, 0, 0, 0, accentHex);
+      accentLightBucket.push(cx, crownY + 0.15, cz + crownD * 0.5 + 0.06, crownW * 0.9, crownThick, 0.14, 0, rotY, 0, accentHex);
+      accentLightBucket.push(cx, crownY + 0.15, cz - crownD * 0.5 - 0.06, crownW * 0.9, crownThick, 0.14, 0, rotY, 0, accentHex);
     }
 
     addRooftopDetails(cx, cz, crownY, crownW, crownD, height);
@@ -1380,17 +1471,17 @@ export function createCity(THREE, texturePack, sharedUniforms) {
         const signX = cx + outDir * (lowerW * 0.5 + signW * 0.5 + 0.55);
         if (isClearOfBillboards(signX - 2.2, signX + 2.2, signZ - 2.5, signZ + 2.5)) {
           const signIdx = Math.floor(rng() * verticalSignBuckets.length);
-          verticalSignBuckets[signIdx].push(signX, signY, signZ, signW, signH, 1, 0, 0, 0, 0xffffff);
-          steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.5), signY + signH * 0.34, signZ, 1.1, 0.18, 0.18, 0, 0, 0, 0x353f52);
-          steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.5), signY - signH * 0.34, signZ, 1.1, 0.18, 0.18, 0, 0, 0, 0x353f52);
+          verticalSignBuckets[signIdx].push(signX, signY, signZ, signW, signH, 1, 0, rotY, 0, 0xffffff);
+          steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.5), signY + signH * 0.34, signZ, 1.1, 0.18, 0.18, 0, rotY, 0, 0x353f52);
+          steelBucket.push(cx + outDir * (lowerW * 0.5 + 0.5), signY - signH * 0.34, signZ, 1.1, 0.18, 0.18, 0, rotY, 0, 0x353f52);
         }
       }
     }
   }
 
   // --------------------------------------------------------------------------
-  // 3. POPULATE 6x6 CITY BLOCKS: REALISTIC WET CONCRETE SIDEWALKS, BEVELED CURBS,
-  //    STEEL PEDESTRIAN BOLLARDS, SHOPFRONTS, SKYSCRAPERS & COLLIDERS
+  // 3. POPULATE 6x6 CITY BLOCKS: CURVED MAIN BOULEVARD SIDEWALKS, SUB-SLICE COLLIDERS,
+  //    STAGGERED SETBACKS, DIAGONAL ROTATED TOWERS & SHOPFRONTS
   // --------------------------------------------------------------------------
   const EDEN_FALLS_COL = 3;
   const EDEN_FALLS_ROW = 2;
@@ -1405,44 +1496,64 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       const blockCX = (xb.min + xb.max) * 0.5;
       const blockCZ = (zb.min + zb.max) * 0.5;
 
-      // Realistic dark rain-dampened concrete raised sidewalk block (tinted via sidewalkMat 0x222833)
-      sidewalkBucket.push(
-        blockCX,
-        WORLD.SIDEWALK_Y * 0.5,
-        blockCZ,
-        blockW,
-        WORLD.SIDEWALK_Y,
-        blockD,
-        0,
-        0,
-        0,
-        0xffffff
-      );
+      const isBlvdWest = col === 2;
+      const isBlvdEast = col === 3;
 
-      // Realistic beveled dark wet granite curb coping, storm drains & dark steel bollards along boulevard
-      if (col === 2 || col === 3) {
-        const curbX = col === 2 ? xb.max - 0.14 : xb.min + 0.14;
-        const innerDir = col === 2 ? -1 : 1;
-        // Grounded dark rain-dampened concrete/granite curb stone edge
-        podiumBucket.push(curbX, WORLD.SIDEWALK_Y - 0.02, blockCZ, 0.28, 0.24, blockD - 0.2, 0, 0, 0, 0x2c3442);
+      if (isBlvdWest || isBlvdEast) {
+        // Single smooth continuous curved concrete sidewalk ribbon (zero stair-stepping!)
+        appendCurvedSidewalkRibbon(zb.min, zb.max, isBlvdWest, isBlvdWest ? xb.min : xb.max, WORLD.SIDEWALK_Y, 16);
 
-        // Recessed dark cast-iron storm drain grates along gutter edge
-        for (let gz = zb.min + 6; gz <= zb.max - 6; gz += 12) {
-          steelBucket.push(curbX - innerDir * 0.22, WORLD.ROAD_Y + 0.015, gz, 0.34, 0.03, 0.72, 0, 0, 0, 0x1c222c);
+        // Dense tangent granite curb coping stones hugging the curved edge seamlessly
+        const sliceCount = 14;
+        const sliceD = blockD / sliceCount;
+        for (let si = 0; si < sliceCount; si += 1) {
+          const zMid = zb.min + (si + 0.5) * sliceD;
+          const bcxMid = getBoulevardCenterX(zMid);
+          const innerEdge = isBlvdWest ? bcxMid - 11.15 : bcxMid + 11.15;
+          const curbSlope = getBoulevardSlope(zMid);
+          const curbYaw = Math.atan(curbSlope);
+          const segLen = Math.hypot(sliceD, sliceD * curbSlope) + 0.14;
+          const curbX = isBlvdWest ? innerEdge - 0.14 : innerEdge + 0.14;
+          podiumBucket.push(curbX, WORLD.SIDEWALK_Y - 0.02, zMid, 0.28, 0.24, segLen, 0, curbYaw, 0, 0x2c3442);
         }
 
-        // Dark brushed-steel pedestrian bollards & corner guardrails on sidewalk margin
-        const bollardX = curbX + innerDir * 0.52;
+        const innerDir = isBlvdWest ? -1 : 1;
+        // Recessed dark cast-iron storm drain grates hugging the curved gutter
+        for (let gz = zb.min + 6; gz <= zb.max - 6; gz += 12) {
+          const bcx = getBoulevardCenterX(gz);
+          const yaw = Math.atan(getBoulevardSlope(gz));
+          const curbX = bcx + innerDir * 11.29;
+          steelBucket.push(curbX - innerDir * 0.22, WORLD.ROAD_Y + 0.015, gz, 0.34, 0.03, 0.72, 0, yaw, 0, 0x1c222c);
+        }
+
+        // Dark brushed-steel pedestrian bollards & corner guardrails following the curve
         for (let bz = zb.min + 2.0; bz <= zb.max - 2.0; bz += 6.5) {
+          const bcx = getBoulevardCenterX(bz);
+          const bollardX = bcx + innerDir * 11.81;
           steelBucket.push(bollardX, WORLD.SIDEWALK_Y + 0.44, bz, 0.12, 0.88, 0.12, 0, 0, 0, 0x2b3340);
-          // Subtle reflective stainless cap ring on bollard top
           podiumBucket.push(bollardX, WORLD.SIDEWALK_Y + 0.84, bz, 0.13, 0.07, 0.13, 0, 0, 0, 0x7b8696);
         }
-        // Corner tubular pedestrian guardrail near intersections (both ends of block)
         for (const endZ of [zb.min + 2.8, zb.max - 2.8]) {
-          steelBucket.push(bollardX, WORLD.SIDEWALK_Y + 0.76, endZ, 0.07, 0.07, 3.8, 0, 0, 0, 0x343e4e);
-          steelBucket.push(bollardX, WORLD.SIDEWALK_Y + 0.42, endZ, 0.05, 0.05, 3.8, 0, 0, 0, 0x343e4e);
+          const bcx = getBoulevardCenterX(endZ);
+          const yaw = Math.atan(getBoulevardSlope(endZ));
+          const railX = bcx + innerDir * 11.81;
+          steelBucket.push(railX, WORLD.SIDEWALK_Y + 0.76, endZ, 0.07, 0.07, 3.8, 0, yaw, 0, 0x343e4e);
+          steelBucket.push(railX, WORLD.SIDEWALK_Y + 0.42, endZ, 0.05, 0.05, 3.8, 0, yaw, 0, 0x343e4e);
         }
+      } else {
+        // Straight outer block sidewalks
+        sidewalkBucket.push(
+          blockCX,
+          WORLD.SIDEWALK_Y * 0.5,
+          blockCZ,
+          blockW,
+          WORLD.SIDEWALK_Y,
+          blockD,
+          0,
+          0,
+          0,
+          0xffffff
+        );
       }
 
       if (xb.outer) {
@@ -1453,7 +1564,7 @@ export function createCity(THREE, texturePack, sharedUniforms) {
 
       if (isEdenFallsBlock) {
         colliders.push({
-          xMin: xb.min + 2.5,
+          xMin: 14.5,
           xMax: xb.max - 2.2,
           zMin: zb.min + 2.2,
           zMax: zb.max - 2.2,
@@ -1481,20 +1592,57 @@ export function createCity(THREE, texturePack, sharedUniforms) {
           variant: 3,
           accentHex: 0xffcf7d,
           shape: "octagonal",
+          rotY: -0.35,
         });
         continue;
       }
 
-      // Clean block collider inset 2.2m from curbs (100% road/intersection clearance)
+      // Collision-safe AABBs: split boulevard-flanking blocks into 3 Z-slices tracking the S-curve
+      // so the player car glides smoothly around every bend with zero invisible wall snags!
       const colInset = 2.2;
-      colliders.push({
-        xMin: xb.min + colInset,
-        xMax: xb.max - colInset,
-        zMin: zb.min + colInset,
-        zMax: zb.max - colInset,
-        yMax: 95,
-        tag: "building",
-      });
+      if (isBlvdWest || isBlvdEast) {
+        const cSlices = 3;
+        const cDz = (zb.max - zb.min) / cSlices;
+        for (let ci = 0; ci < cSlices; ci += 1) {
+          const z0 = zb.min + ci * cDz + (ci === 0 ? colInset : 0);
+          const z1 = zb.min + (ci + 1) * cDz - (ci === cSlices - 1 ? colInset : 0);
+          let minB = Infinity;
+          let maxB = -Infinity;
+          for (let k = 0; k <= 4; k += 1) {
+            const bx = getBoulevardCenterX(z0 + (z1 - z0) * (k / 4));
+            if (bx < minB) minB = bx;
+            if (bx > maxB) maxB = bx;
+          }
+          if (isBlvdWest) {
+            colliders.push({
+              xMin: xb.min + colInset,
+              xMax: minB - 12.6,
+              zMin: z0,
+              zMax: z1,
+              yMax: 95,
+              tag: "building",
+            });
+          } else {
+            colliders.push({
+              xMin: maxB + 12.6,
+              xMax: xb.max - colInset,
+              zMin: z0,
+              zMax: z1,
+              yMax: 95,
+              tag: "building",
+            });
+          }
+        }
+      } else {
+        colliders.push({
+          xMin: xb.min + colInset,
+          xMax: xb.max - colInset,
+          zMin: zb.min + colInset,
+          zMax: zb.max - colInset,
+          yMax: 95,
+          tag: "building",
+        });
+      }
 
       const buildW = xb.buildMax - xb.buildMin;
       const buildD = zb.buildMax - zb.buildMin;
@@ -1517,6 +1665,21 @@ export function createCity(THREE, texturePack, sharedUniforms) {
           let cx = px0 + cellW * 0.5;
           let cz = pz0 + cellD * 0.5;
 
+          const touchesBlvd =
+            (isMainBlvdWest && sx === subCols - 1) || (isMainBlvdEast && sx === 0);
+
+          // Align boulevard-adjacent buildings smoothly along the curved frontage with organic setbacks!
+          let rotY = 0;
+          if (touchesBlvd) {
+            const bcxAtZ = getBoulevardCenterX(cz);
+            const setback = rng() < 0.35 ? 1.5 + rng() * 3.8 : 0.4 + rng() * 1.4;
+            const frontX = isMainBlvdWest
+              ? bcxAtZ - 14.2 - setback
+              : bcxAtZ + 14.2 + setback;
+            cx = isMainBlvdWest ? frontX - bw * 0.5 : frontX + bw * 0.5;
+            rotY = Math.atan(getBoulevardSlope(cz)) * 0.85;
+          }
+
           const xMin = cx - bw * 0.5;
           const xMax = cx + bw * 0.5;
           const zMin = cz - bd * 0.5;
@@ -1534,8 +1697,6 @@ export function createCity(THREE, texturePack, sharedUniforms) {
             }
           }
 
-          const touchesBlvd =
-            (isMainBlvdWest && sx === subCols - 1) || (isMainBlvdEast && sx === 0);
           let baseHeight;
           if (isFarNorth && (col === 2 || col === 3)) {
             baseHeight = 68 + rng() * 52;
@@ -1568,17 +1729,24 @@ export function createCity(THREE, texturePack, sharedUniforms) {
               (col === 2 && row === 0 && sx === 1 && sz === 1) ||
               (col === 3 && row === 1 && sx === 1 && sz === 1) ||
               (col === 2 && row === 3 && sx === 1 && sz === 0) ||
-              (!touchesBlvd && rng() < 0.22)
+              (!touchesBlvd && rng() < 0.24)
             ) {
               shape = "ziggurat";
             } else if (
               (col === 2 && row === 2 && sx === 1 && sz === 0) ||
               (col === 3 && row === 4 && sx === 0 && sz === 0) ||
               (col === 2 && row === 1 && sx === 0 && sz === 1) ||
-              (!touchesBlvd && rng() < 0.22)
+              (!touchesBlvd && rng() < 0.24)
             ) {
               shape = "octagonal";
             }
+          }
+
+          // Bold diagonal yaw rotations on ~35% of non-shopfront towers to shatter the 90° box grid!
+          const useShopfront = touchesBlvd && row >= 1 && row <= 4;
+          if (!useShopfront && (shape === "ziggurat" || shape === "octagonal" || rng() < 0.34)) {
+            const sign = rng() < 0.5 ? -1 : 1;
+            rotY = sign * (0.28 + rng() * 0.48); // 16°..44° diagonal orientation
           }
 
           addSkyscraper({
@@ -1592,7 +1760,8 @@ export function createCity(THREE, texturePack, sharedUniforms) {
             boulevardFacing: blvdFacing,
             addSign: touchesBlvd && shape === "rect" && rng() < 0.85,
             shape,
-            addShopfront: touchesBlvd && row >= 1 && row <= 4,
+            addShopfront: useShopfront,
+            rotY,
           });
         }
       }
@@ -1671,25 +1840,26 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   }
 
   // --------------------------------------------------------------------------
-  // 5. OVERHANGING STREETLAMPS WITH VOLUMETRIC HALOS & TRAFFIC-LIGHT GANTRIES
+  // 5. CURVED-BOULEVARD STREETLAMPS, VOLUMETRIC HALOS & TRAFFIC-LIGHT GANTRIES
   // --------------------------------------------------------------------------
   for (let z = -124; z <= 124; z += 16) {
     const inCrossStreet = hRoads.some((rz) => Math.abs(z - rz) < H_HALF + 2.5);
     if (inCrossStreet) continue;
 
+    const bcx = getBoulevardCenterX(z);
+    const yaw = Math.atan(getBoulevardSlope(z));
     for (const side of [-1, 1]) {
-      const poleX = side * 13.0;
+      const poleX = bcx + side * 13.0;
       const poleH = 6.9;
-      steelBucket.push(poleX, WORLD.SIDEWALK_Y + poleH * 0.5, z, 0.22, poleH, 0.22, 0, 0, 0, 0x303948);
-      const armX = side * 11.65;
-      steelBucket.push(armX, WORLD.SIDEWALK_Y + poleH + 0.14, z, 2.9, 0.15, 0.18, 0, 0, side * 0.12, 0x394354);
+      steelBucket.push(poleX, WORLD.SIDEWALK_Y + poleH * 0.5, z, 0.22, poleH, 0.22, 0, yaw, 0, 0x303948);
+      const armX = bcx + side * 11.65;
+      steelBucket.push(armX, WORLD.SIDEWALK_Y + poleH + 0.14, z, 2.9, 0.15, 0.18, 0, yaw, side * 0.12, 0x394354);
 
-      // Warm golden-white streetlamp LED fixture + soft atmospheric radial halo in twilight mist
-      const lampX = side * 10.4;
+      const lampX = bcx + side * 10.4;
       const lampY = WORLD.SIDEWALK_Y + poleH + 0.16;
       const isEdenNear = side === 1 && z >= -34 && z <= -10;
       const lampCol = isEdenNear ? 0xd8f4ff : 0xffe2b0;
-      accentLightBucket.push(lampX, lampY, z, 1.15, 0.12, 0.28, 0, 0, 0, lampCol);
+      accentLightBucket.push(lampX, lampY, z, 1.15, 0.12, 0.28, 0, yaw, 0, lampCol);
       lightHaloBucket.push(lampX, lampY - 0.12, z, 4.6, 4.6, 1, 0, 0, 0, lampCol);
     }
   }
@@ -1710,57 +1880,221 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     }
   }
 
-  // Overhead Traffic-Light Gantries at main boulevard intersections (Z = -48, 0, 48)
+  // Overhead Traffic-Light Gantries curving with the main boulevard intersections (Z = -48, 0, 48)
   const gantryIntersections = [-48, 0, 48];
   for (let gi = 0; gi < gantryIntersections.length; gi += 1) {
     const iz = gantryIntersections[gi];
     const gantryZ = iz + 9.2;
     const gantryY = 6.9;
+    const bcx = getBoulevardCenterX(gantryZ);
+    const yaw = Math.atan(getBoulevardSlope(gantryZ));
+    const cosY = Math.cos(yaw);
+    const sinY = Math.sin(yaw);
 
-    steelBucket.push(-12.8, WORLD.SIDEWALK_Y + gantryY * 0.5, gantryZ, 0.42, gantryY, 0.42, 0, 0, 0, 0x2c3442);
-    steelBucket.push(12.8, WORLD.SIDEWALK_Y + gantryY * 0.5, gantryZ, 0.42, gantryY, 0.42, 0, 0, 0, 0x2c3442);
-    steelBucket.push(0, gantryY + 0.2, gantryZ, 26.2, 0.42, 0.38, 0, 0, 0, 0x343e4f);
-    steelBucket.push(0, gantryY + 0.82, gantryZ, 26.2, 0.2, 0.34, 0, 0, 0, 0x2c3544);
+    steelBucket.push(bcx - 12.8 * cosY, WORLD.SIDEWALK_Y + gantryY * 0.5, gantryZ + 12.8 * sinY, 0.42, gantryY, 0.42, 0, yaw, 0, 0x2c3442);
+    steelBucket.push(bcx + 12.8 * cosY, WORLD.SIDEWALK_Y + gantryY * 0.5, gantryZ - 12.8 * sinY, 0.42, gantryY, 0.42, 0, yaw, 0, 0x2c3442);
+    steelBucket.push(bcx, gantryY + 0.2, gantryZ, 26.2, 0.42, 0.38, 0, yaw, 0, 0x343e4f);
+    steelBucket.push(bcx, gantryY + 0.82, gantryZ, 26.2, 0.2, 0.34, 0, yaw, 0, 0x2c3544);
 
     const laneXs = [-5.4, 0, 5.4];
     for (let li = 0; li < laneXs.length; li += 1) {
-      const lx = laneXs[li];
-      podiumBucket.push(lx, gantryY - 0.55, gantryZ + 0.15, 0.52, 1.32, 0.38, 0, 0, 0, 0x161b24);
+      const lxOff = laneXs[li];
+      const lx = bcx + lxOff * cosY;
+      const lz = gantryZ - lxOff * sinY;
+      podiumBucket.push(lx, gantryY - 0.55, lz + 0.15, 0.52, 1.32, 0.38, 0, yaw, 0, 0x161b24);
       trafficSignalSpecs.push(
-        { x: lx, y: gantryY - 0.18, z: gantryZ + 0.38, axis: "ns", phaseOffset: gi * 4.5, bulb: "r" },
-        { x: lx, y: gantryY - 0.55, z: gantryZ + 0.38, axis: "ns", phaseOffset: gi * 4.5, bulb: "a" },
-        { x: lx, y: gantryY - 0.92, z: gantryZ + 0.38, axis: "ns", phaseOffset: gi * 4.5, bulb: "g" }
+        { x: lx, y: gantryY - 0.18, z: lz + 0.38, axis: "ns", phaseOffset: gi * 4.5, bulb: "r" },
+        { x: lx, y: gantryY - 0.55, z: lz + 0.38, axis: "ns", phaseOffset: gi * 4.5, bulb: "a" },
+        { x: lx, y: gantryY - 0.92, z: lz + 0.38, axis: "ns", phaseOffset: gi * 4.5, bulb: "g" }
       );
-      // Soft ambient volumetric glow aura around traffic signal assembly
-      lightHaloBucket.push(lx, gantryY - 0.55, gantryZ + 0.52, 2.2, 2.2, 1, 0, 0, 0, gi === 1 ? 0xff4444 : 0x55ff99);
+      lightHaloBucket.push(lx, gantryY - 0.55, lz + 0.52, 2.2, 2.2, 1, 0, 0, 0, gi === 1 ? 0xff4444 : 0x55ff99);
     }
 
     if (iz === 0) {
-      overheadSignBuckets[1].push(0, gantryY + 1.85, gantryZ + 0.22, 7.6, 3.2, 1, 0, 0, 0, 0xffffff);
+      overheadSignBuckets[1].push(bcx, gantryY + 1.85, gantryZ + 0.22, 7.6, 3.2, 1, 0, yaw, 0, 0xffffff);
     }
   }
 
   // --------------------------------------------------------------------------
-  // 6. SLEEK ARCHITECTURAL STEEL-AND-GLASS ELEVATED SKYBRIDGES
+  // 6. SLEEK ARCHITECTURAL STEEL-AND-GLASS ELEVATED SKYBRIDGES (CURVE-ALIGNED & SKEWED)
   // --------------------------------------------------------------------------
   const skybridges = [
-    { z: -42, y: 12.6, height: 3.6, depth: 4.8, accent: 0xffe2b0 },
-    { z: -84, y: 23.5, height: 3.8, depth: 5.2, accent: 0x9ce8ff },
-    { z: 34, y: 19.2, height: 3.4, depth: 4.4, accent: 0xffd296 },
+    { z: -42, y: 12.6, height: 3.6, depth: 4.8, accent: 0xffe2b0, rotY: Math.atan(getBoulevardSlope(-42)) },
+    { z: -84, y: 23.5, height: 3.8, depth: 5.2, accent: 0x9ce8ff, rotY: -0.2 },
+    { z: 34, y: 19.2, height: 3.4, depth: 4.4, accent: 0xffd296, rotY: 0.16 },
   ];
 
   for (let i = 0; i < skybridges.length; i += 1) {
     const sb = skybridges[i];
-    const spanW = 34.0;
-    steelBucket.push(0, sb.y - sb.height * 0.5, sb.z, spanW, 0.72, sb.depth, 0, 0, 0, 0x2a3342);
-    steelBucket.push(0, sb.y + sb.height * 0.5, sb.z, spanW, 0.62, sb.depth, 0, 0, 0, 0x2a3342);
+    const spanW = 35.0;
+    const bcx = getBoulevardCenterX(sb.z);
+    const cosY = Math.cos(sb.rotY);
+    const sinY = Math.sin(sb.rotY);
+    steelBucket.push(bcx, sb.y - sb.height * 0.5, sb.z, spanW, 0.72, sb.depth, 0, sb.rotY, 0, 0x2a3342);
+    steelBucket.push(bcx, sb.y + sb.height * 0.5, sb.z, spanW, 0.62, sb.depth, 0, sb.rotY, 0, 0x2a3342);
     for (let rx = -14; rx <= 14; rx += 4) {
-      steelBucket.push(rx, sb.y, sb.z + sb.depth * 0.5, 0.22, sb.height, 0.22, 0, 0, 0, 0x394456);
-      steelBucket.push(rx, sb.y, sb.z - sb.depth * 0.5, 0.22, sb.height, 0.22, 0, 0, 0, 0x394456);
+      const fz = sb.depth * 0.5;
+      steelBucket.push(bcx + rx * cosY + fz * sinY, sb.y, sb.z - rx * sinY + fz * cosY, 0.22, sb.height, 0.22, 0, sb.rotY, 0, 0x394456);
+      steelBucket.push(bcx + rx * cosY - fz * sinY, sb.y, sb.z - rx * sinY - fz * cosY, 0.22, sb.height, 0.22, 0, sb.rotY, 0, 0x394456);
     }
-    skybridgeGlassBucket.push(0, sb.y, sb.z, spanW - 1.0, sb.height - 0.7, sb.depth - 0.5, 0, 0, 0, sb.accent);
-    // Subtle recessed architectural under-deck light line (not heavy neon tubes)
-    accentLightBucket.push(0, sb.y - sb.height * 0.5 - 0.08, sb.z + sb.depth * 0.5, spanW - 3, 0.1, 0.1, 0, 0, 0, sb.accent);
+    skybridgeGlassBucket.push(bcx, sb.y, sb.z, spanW - 1.0, sb.height - 0.7, sb.depth - 0.5, 0, sb.rotY, 0, sb.accent);
+    accentLightBucket.push(
+      bcx + (sb.depth * 0.5) * sinY,
+      sb.y - sb.height * 0.5 - 0.08,
+      sb.z + (sb.depth * 0.5) * cosY,
+      spanW - 3,
+      0.1,
+      0.1,
+      0,
+      sb.rotY,
+      0,
+      sb.accent
+    );
+  }
+
+  // --------------------------------------------------------------------------
+  // 6B. SWEEPING S-CURVED ELEVATED SHUTO EXPRESSWAY VIADUCTS (MERGED, +3 DRAW CALLS)
+  // --------------------------------------------------------------------------
+  const viaductDeckGeos = [];
+  const viaductLightGeos = [];
+  const viaductEntries = [
+    { pts: WORLD.VIADUCT_CURVES.viaductA, accentHex: 0xffb35c },
+    { pts: WORLD.VIADUCT_CURVES.viaductB, accentHex: 0x6ae8ff },
+  ];
+
+  function buildViaductRibbon(controlPoints, deckWidth = 9.2, deckThick = 1.15, parapetH = 1.05, segs = 44) {
+    const curvePts = controlPoints.map((p) => new THREE.Vector3(p[0], p[1], p[2]));
+    const curve = new THREE.CatmullRomCurve3(curvePts, false, "catmullrom", 0.5);
+    const up = new THREE.Vector3(0, 1, 0);
+    const halfW = deckWidth * 0.5;
+    const pThick = 0.42;
+
+    const dPos = [];
+    const dNrm = [];
+    const dIdx = [];
+    const lPos = [];
+    const lNrm = [];
+    const lIdx = [];
+
+    function pushBoxSlice(targetPos, targetNrm, targetIdx, p0, p1, right0, right1, x0, x1, y0, y1) {
+      const base = targetPos.length / 3;
+      const c = [
+        [p0.x + right0.x * x0, p0.y + y0, p0.z + right0.z * x0],
+        [p0.x + right0.x * x1, p0.y + y0, p0.z + right0.z * x1],
+        [p0.x + right0.x * x1, p0.y + y1, p0.z + right0.z * x1],
+        [p0.x + right0.x * x0, p0.y + y1, p0.z + right0.z * x0],
+        [p1.x + right1.x * x0, p1.y + y0, p1.z + right1.z * x0],
+        [p1.x + right1.x * x1, p1.y + y0, p1.z + right1.z * x1],
+        [p1.x + right1.x * x1, p1.y + y1, p1.z + right1.z * x1],
+        [p1.x + right1.x * x0, p1.y + y1, p1.z + right1.z * x0],
+      ];
+      for (let k = 0; k < 8; k += 1) {
+        targetPos.push(c[k][0], c[k][1], c[k][2]);
+        targetNrm.push(0, k % 4 >= 2 ? 1 : -1, 0);
+      }
+      const faces = [
+        [3, 2, 6], [3, 6, 7],
+        [0, 5, 1], [0, 4, 5],
+        [0, 3, 7], [0, 7, 4],
+        [1, 6, 2], [1, 5, 6],
+      ];
+      for (let f = 0; f < faces.length; f += 1) {
+        targetIdx.push(base + faces[f][0], base + faces[f][1], base + faces[f][2]);
+      }
+    }
+
+    const pts = [];
+    const rights = [];
+    for (let s = 0; s <= segs; s += 1) {
+      const t = s / segs;
+      const p = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t).normalize();
+      const r = new THREE.Vector3().crossVectors(tan, up);
+      if (r.lengthSq() < 1e-5) r.set(1, 0, 0);
+      else r.normalize();
+      pts.push(p);
+      rights.push(r);
+    }
+
+    for (let s = 0; s < segs; s += 1) {
+      const p0 = pts[s];
+      const p1 = pts[s + 1];
+      const r0 = rights[s];
+      const r1 = rights[s + 1];
+      pushBoxSlice(dPos, dNrm, dIdx, p0, p1, r0, r1, -halfW, halfW, -deckThick, 0);
+      pushBoxSlice(dPos, dNrm, dIdx, p0, p1, r0, r1, -halfW, -halfW + pThick, 0, parapetH);
+      pushBoxSlice(dPos, dNrm, dIdx, p0, p1, r0, r1, halfW - pThick, halfW, 0, parapetH);
+      pushBoxSlice(lPos, lNrm, lIdx, p0, p1, r0, r1, -halfW - 0.08, -halfW + 0.02, parapetH * 0.46, parapetH * 0.66);
+      pushBoxSlice(lPos, lNrm, lIdx, p0, p1, r0, r1, halfW - 0.02, halfW + 0.08, parapetH * 0.46, parapetH * 0.66);
+    }
+
+    const deckGeo = new THREE.BufferGeometry();
+    deckGeo.setAttribute("position", new THREE.Float32BufferAttribute(dPos, 3));
+    deckGeo.setAttribute("normal", new THREE.Float32BufferAttribute(dNrm, 3));
+    deckGeo.setIndex(dIdx);
+    deckGeo.computeVertexNormals();
+
+    const lightGeo = new THREE.BufferGeometry();
+    lightGeo.setAttribute("position", new THREE.Float32BufferAttribute(lPos, 3));
+    lightGeo.setAttribute("normal", new THREE.Float32BufferAttribute(lNrm, 3));
+    lightGeo.setIndex(lIdx);
+    lightGeo.computeVertexNormals();
+
+    const totalLen = curve.getLength();
+    const pierCount = Math.max(4, Math.floor(totalLen / 26));
+    for (let pi = 1; pi < pierCount; pi += 1) {
+      const t = pi / pierCount;
+      const p = curve.getPointAt(t);
+      const tan = curve.getTangentAt(t);
+      const yaw = Math.atan2(tan.x, tan.z);
+
+      const clearMain = Math.abs(p.x - getBoulevardCenterX(p.z)) > 14.2;
+      const clearSec = Math.abs(Math.abs(p.x) - 64) > 10.5;
+      const clearH = hRoads.every((rz) => Math.abs(p.z - rz) > 11.0);
+      if (clearMain && clearSec && clearH) {
+        const pierH = Math.max(4, p.y - deckThick);
+        podiumBucket.push(p.x, pierH * 0.5, p.z, 2.2, pierH, 2.2, 0, yaw, 0, 0x262e3c);
+        steelBucket.push(p.x, p.y - deckThick - 0.55, p.z, deckWidth + 0.3, 1.1, 2.8, 0, yaw, 0, 0x303a4b);
+      }
+    }
+
+    return { deckGeo, lightGeo };
+  }
+
+  for (let vi = 0; vi < viaductEntries.length; vi += 1) {
+    const entry = viaductEntries[vi];
+    const { deckGeo, lightGeo } = buildViaductRibbon(entry.pts);
+    geometriesToDispose.push(deckGeo, lightGeo);
+    viaductDeckGeos.push(deckGeo);
+    viaductLightGeos.push({ geo: lightGeo, color: entry.accentHex });
+  }
+
+  const viaductDeckMat = new THREE.MeshStandardMaterial({
+    color: 0x252d3a,
+    roughness: 0.72,
+    metalness: 0.16,
+    envMapIntensity: 0.65,
+  });
+  injectWorldModeShader(viaductDeckMat, sharedUniforms, { gridScale: 0.55, interiorDim: 0.18 });
+  materialsToDispose.push(viaductDeckMat);
+  for (let vi = 0; vi < viaductDeckGeos.length; vi += 1) {
+    const mesh = new THREE.Mesh(viaductDeckGeos[vi], viaductDeckMat);
+    mesh.name = `shuto-viaduct-deck-${vi}`;
+    group.add(mesh);
+  }
+  for (let vi = 0; vi < viaductLightGeos.length; vi += 1) {
+    const lightMat = new THREE.MeshStandardMaterial({
+      color: viaductLightGeos[vi].color,
+      emissive: new THREE.Color(viaductLightGeos[vi].color),
+      emissiveIntensity: 0.85,
+      roughness: 0.25,
+      metalness: 0.1,
+    });
+    injectWorldModeShader(lightMat, sharedUniforms, { gridScale: 0.9 });
+    materialsToDispose.push(lightMat);
+    const lMesh = new THREE.Mesh(viaductLightGeos[vi].geo, lightMat);
+    lMesh.name = `shuto-viaduct-rail-${vi}`;
+    group.add(lMesh);
   }
 
   // --------------------------------------------------------------------------
@@ -1959,19 +2293,19 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     basaltBucket.push(rx, ry, rz, sx, sy, sz, 0.1, i * 0.9, -0.1, MOSSY_ROCK_SHADES[i % MOSSY_ROCK_SHADES.length]);
   }
 
-  // Natural mossy boulders bordering the splash pool rim
-  for (let i = 0; i < 18; i += 1) {
-    const t = i / 17;
-    const bz = -28.0 + t * 17.6;
-    const bx = 17.5 + t * 2.2 + Math.sin(t * Math.PI) * -0.9 + (rng() - 0.5) * 0.5;
-    const rad = 0.85 + rng() * 0.65;
+  // Natural mossy boulders bordering the curved splash pool rim extending into Eden Falls shore
+  for (let i = 0; i < 22; i += 1) {
+    const t = i / 21;
+    const bz = -29.0 + t * 19.6;
+    const bx = 14.5 + t * 2.2 + Math.sin(t * Math.PI) * -1.4 + (rng() - 0.5) * 0.5;
+    const rad = 0.85 + rng() * 0.72;
     basaltBucket.push(
       bx,
       WORLD.SIDEWALK_Y + rad * 0.52,
       bz,
-      rad * 1.35,
+      rad * 1.38,
       rad * 0.82,
-      rad * 1.25,
+      rad * 1.28,
       rng() * 0.4,
       rng() * Math.PI,
       rng() * 0.4,
@@ -1993,15 +2327,15 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   waterfallMesh.name = "eden-falls-waterfall-curtain";
   group.add(waterfallMesh);
 
-  // 8C. Splash Pool Mesh (1 draw call)
-  const poolGeo = new THREE.PlaneGeometry(11.0, 19.4);
+  // Expanded curved lagoon splash pool mesh (1 draw call)
+  const poolGeo = new THREE.PlaneGeometry(14.5, 20.8);
   poolGeo.rotateX(-Math.PI * 0.5);
   geometriesToDispose.push(poolGeo);
   const poolMat = createSplashPoolShaderMaterial(THREE, sharedUniforms);
   materialsToDispose.push(poolMat);
   const poolMesh = new THREE.Mesh(poolGeo, poolMat);
   poolMesh.name = "eden-falls-splash-pool";
-  poolMesh.position.set(21.6, WORLD.SIDEWALK_Y + 0.16, -18.8);
+  poolMesh.position.set(19.6, WORLD.SIDEWALK_Y + 0.16, -18.8);
   poolMesh.rotation.y = 0.24;
   group.add(poolMesh);
 
@@ -2395,9 +2729,9 @@ export function createCity(THREE, texturePack, sharedUniforms) {
   geometriesToDispose.push(spillPlaneGeo);
   const shopSpillMat = new THREE.MeshBasicMaterial({
     map: texturePack.shopSpill || texturePack.lightHalo,
-    color: 0xffffff,
+    color: 0xffb46e,
     transparent: true,
-    opacity: 0.24,
+    opacity: 0.095,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
   });
@@ -2497,9 +2831,9 @@ export function createCity(THREE, texturePack, sharedUniforms) {
     roughnessMap: texturePack.roadRoughness,
     bumpMap: texturePack.roadBump,
     bumpScale: 0.045,
-    roughness: 0.56,
+    roughness: 0.62,
     metalness: 0.08,
-    envMapIntensity: 0.62,
+    envMapIntensity: 0.45,
   });
   injectWorldModeShader(sidewalkMat, sharedUniforms, { gridScale: 0.65 });
   materialsToDispose.push(sidewalkMat);
@@ -2509,6 +2843,18 @@ export function createCity(THREE, texturePack, sharedUniforms) {
       name: "city-sidewalks",
     })
   );
+
+  if (swPos.length > 0) {
+    const curvedSwGeo = new THREE.BufferGeometry();
+    curvedSwGeo.setAttribute("position", new THREE.Float32BufferAttribute(swPos, 3));
+    curvedSwGeo.setAttribute("normal", new THREE.Float32BufferAttribute(swNrm, 3));
+    curvedSwGeo.setAttribute("uv", new THREE.Float32BufferAttribute(swUv, 2));
+    curvedSwGeo.setIndex(swIdx);
+    geometriesToDispose.push(curvedSwGeo);
+    const curvedSwMesh = new THREE.Mesh(curvedSwGeo, sidewalkMat);
+    curvedSwMesh.name = "curved-boulevard-sidewalks";
+    group.add(curvedSwMesh);
+  }
 
   // 9.10 — Elevated Steel-and-Glass Skybridge Enclosures (1 draw call -> total 13)
   const skybridgeGlassMat = new THREE.MeshStandardMaterial({

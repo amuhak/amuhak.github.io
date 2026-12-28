@@ -1,4 +1,5 @@
 import { MODE_ORDER, MODES } from "./modes.js";
+import { WORLD, getBoulevardCenterX } from "../scene/contracts.js";
 
 const KMH_TO_MPH = 0.621371;
 const MINIMAP_SIZE = 184;
@@ -851,25 +852,49 @@ export class DriveHud {
       ctx.fillRect(-cityHalf, rz - 8, cityHalf * 2, 16);
     }
 
-    // Vertical streets (X = 0 is the 22m wide main boulevard)
+    // Vertical streets (X = 0 is the sweeping S-curved 22m wide main boulevard)
     for (const rx of verticalXs) {
       const isMain = Math.abs(rx) < 0.5;
-      const halfW = isMain ? 11 : 7;
-      ctx.fillStyle = isMain ? "rgba(220, 236, 255, 0.34)" : "rgba(185, 204, 226, 0.22)";
-      ctx.fillRect(rx - halfW, -cityHalf, halfW * 2, cityHalf * 2);
-
       if (isMain) {
         ctx.save();
+        ctx.beginPath();
+        for (let z = -cityHalf; z <= cityHalf; z += 8) {
+          const cx = getBoulevardCenterX(z);
+          if (z === -cityHalf) ctx.moveTo(cx, z);
+          else ctx.lineTo(cx, z);
+        }
+        ctx.strokeStyle = "rgba(220, 236, 255, 0.34)";
+        ctx.lineWidth = 22;
+        ctx.lineCap = "round";
+        ctx.lineJoin = "round";
+        ctx.stroke();
+
         ctx.strokeStyle = accent;
         ctx.globalAlpha = 0.55;
         ctx.lineWidth = 1.35 / MINIMAP_SCALE;
         ctx.setLineDash([7, 7]);
-        ctx.beginPath();
-        ctx.moveTo(rx, -cityHalf);
-        ctx.lineTo(rx, cityHalf);
         ctx.stroke();
         ctx.restore();
+      } else {
+        ctx.fillStyle = "rgba(185, 204, 226, 0.22)";
+        ctx.fillRect(rx - 7, -cityHalf, 14, cityHalf * 2);
       }
+    }
+
+    // Elevated S-curved Shuto Expressway viaduct arcs
+    for (const pts of [WORLD.VIADUCT_CURVES.viaductA, WORLD.VIADUCT_CURVES.viaductB]) {
+      ctx.save();
+      ctx.beginPath();
+      for (let i = 0; i < pts.length; i += 1) {
+        if (i === 0) ctx.moveTo(pts[i][0], pts[i][2]);
+        else ctx.lineTo(pts[i][0], pts[i][2]);
+      }
+      ctx.strokeStyle = "rgba(255, 198, 128, 0.26)";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.stroke();
+      ctx.restore();
     }
 
     // Eden Falls glowing turquoise waterfall zone

@@ -96,10 +96,54 @@ export async function verifyThreeAddons() {
 // ============================================================================
 
 /**
- * 5 concrete portfolio project billboard placements along the main X=0 boulevard.
+ * Canonical horizontal S-curve centerline for the main north-south boulevard (`X = 0` at `Z = 42`).
+ * Shared across `road-reflector.js` (GLSL mirror), `city.js`, `traffic.js`, `weather.js`,
+ * `world-engine.js`, and `drive-hud.js` so curbs, lanes, billboards, traffic, and minimap match exactly.
+ *
+ * @param {number} z
+ * @returns {number}
+ */
+export function getBoulevardCenterX(z) {
+  return Math.sin((z - 42.0) * 0.022) * 6.8;
+}
+
+/**
+ * Exact analytical slope `dx/dz` of the main boulevard centerline curve.
+ *
+ * @param {number} z
+ * @returns {number}
+ */
+export function getBoulevardSlope(z) {
+  return Math.cos((z - 42.0) * 0.022) * 6.8 * 0.022;
+}
+
+/**
+ * Two canonical elevated S-curved Shuto Expressway viaduct control-point arrays (`[x, y, z]`).
+ * Shared across `city.js` (merged viaduct decks + road-clear piers), `traffic.js` (live elevated cars),
+ * and `drive-hud.js` (minimap arcs).
+ */
+const VIADUCT_CURVES = Object.freeze({
+  viaductA: Object.freeze([
+    Object.freeze([-98, 14.5, 72]),
+    Object.freeze([-42, 15.2, 38]),
+    Object.freeze([-2, 16.4, 16]),
+    Object.freeze([36, 17.6, -4]),
+    Object.freeze([86, 18.4, -42]),
+    Object.freeze([136, 17.2, -88]),
+  ]),
+  viaductB: Object.freeze([
+    Object.freeze([-128, 22.0, -78]),
+    Object.freeze([-58, 24.4, -64]),
+    Object.freeze([-4, 25.2, -56]),
+    Object.freeze([56, 23.6, -34]),
+    Object.freeze([124, 21.5, 10]),
+  ]),
+});
+
+/**
+ * 5 concrete portfolio project billboard placements tracking the sweeping curved boulevard.
  * Alternating left/right facades, corner cantilever, and overhead Sector 04 skybridge
- * so both the scroll tour camera and free-drive player have unobstructed sightlines
- * while keeping Eden Falls (`X in [+16..+44], Z in [-34..-6]`) completely clear.
+ * so both the scroll tour camera and free-drive player have unobstructed sightlines.
  */
 const PROJECT_BILLBOARD_SLOTS = Object.freeze([
   Object.freeze({
@@ -112,13 +156,13 @@ const PROJECT_BILLBOARD_SLOTS = Object.freeze([
     color: "#fcee09",
     side: "left",
     mount: "facade",
-    x: -17.5,
+    x: Number((getBoulevardCenterX(24) - 16.8).toFixed(2)),
     y: 8.6,
     z: 24,
     rotationY: 0.28,
     width: 12.8,
     height: 7.2,
-    anchorX: -18.8,
+    anchorX: Number((getBoulevardCenterX(24) - 18.1).toFixed(2)),
     anchorZ: 24,
   }),
   Object.freeze({
@@ -131,13 +175,13 @@ const PROJECT_BILLBOARD_SLOTS = Object.freeze([
     color: "#00f0ff",
     side: "right",
     mount: "cantilever",
-    x: 17.2,
+    x: Number((getBoulevardCenterX(6) + 16.6).toFixed(2)),
     y: 9.2,
     z: 6,
     rotationY: -0.28,
     width: 12.8,
     height: 7.2,
-    anchorX: 18.8,
+    anchorX: Number((getBoulevardCenterX(6) + 18.2).toFixed(2)),
     anchorZ: 13.5,
   }),
   Object.freeze({
@@ -150,13 +194,13 @@ const PROJECT_BILLBOARD_SLOTS = Object.freeze([
     color: "#ff2a85",
     side: "left",
     mount: "facade",
-    x: -17.5,
+    x: Number((getBoulevardCenterX(-16) - 16.8).toFixed(2)),
     y: 8.8,
     z: -16,
     rotationY: 0.26,
     width: 12.8,
     height: 7.2,
-    anchorX: -18.8,
+    anchorX: Number((getBoulevardCenterX(-16) - 18.1).toFixed(2)),
     anchorZ: -16,
   }),
   Object.freeze({
@@ -169,13 +213,13 @@ const PROJECT_BILLBOARD_SLOTS = Object.freeze([
     color: "#00ff66",
     side: "skybridge",
     mount: "skybridge",
-    x: 0,
+    x: Number(getBoulevardCenterX(-42).toFixed(2)),
     y: 12.6,
     z: -42,
-    rotationY: 0,
+    rotationY: Number(Math.atan(getBoulevardSlope(-42)).toFixed(3)),
     width: 15.6,
     height: 6.4,
-    anchorX: 18.8,
+    anchorX: Number((getBoulevardCenterX(-42) + 18.8).toFixed(2)),
     anchorZ: -36.5,
   }),
   Object.freeze({
@@ -188,13 +232,13 @@ const PROJECT_BILLBOARD_SLOTS = Object.freeze([
     color: "#30e1cf",
     side: "right",
     mount: "facade",
-    x: 17.5,
+    x: Number((getBoulevardCenterX(-70) + 16.8).toFixed(2)),
     y: 8.8,
     z: -70,
     rotationY: -0.28,
     width: 12.8,
     height: 7.2,
-    anchorX: 18.8,
+    anchorX: Number((getBoulevardCenterX(-70) + 18.4).toFixed(2)),
     anchorZ: -70,
   }),
 ]);
@@ -278,7 +322,7 @@ export const WORLD = Object.freeze({
     x: 3.4,
     y: 0.02,
     z: 42,
-    heading: 0,
+    heading: Number(Math.atan(getBoulevardSlope(42)).toFixed(4)),
   }),
   WATERFALL_ZONE: Object.freeze({
     x: 30,
@@ -291,6 +335,7 @@ export const WORLD = Object.freeze({
     zMin: -34,
     zMax: -6,
   }),
+  VIADUCT_CURVES,
   PROJECT_BILLBOARD_SLOTS,
   DISTRICTS,
 });
@@ -376,12 +421,12 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     hemiGround: "#3d302b",
     hemiIntensity: 1.05,
     dirColor: "#ffd4a3",
-    dirIntensity: 1.85,
+    dirIntensity: 1.15,
     accentPrimary: "#fcee09",
     accentSecondary: "#ff003c",
-    bloomStrength: 0.34,
-    bloomThreshold: 0.88,
-    bloomRadius: 0.46,
+    bloomStrength: 0.28,
+    bloomThreshold: 1.22,
+    bloomRadius: 0.4,
     rainIntensity: 0.38,
     searchlights: false,
     wireframeMix: 0.0,
@@ -389,7 +434,7 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     wetness: 0.78,
     reflectivity: 0.62,
     roadTint: "#2a323f",
-    envIntensity: 1.35,
+    envIntensity: 1.05,
   }),
 
   // 02 // NEO_TOKYO — Midnight indigo storm cyan #00f0ff / magenta #ff2a85 + searchlights
@@ -410,12 +455,12 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     hemiGround: "#2b0d28",
     hemiIntensity: 0.98,
     dirColor: "#7ce8ff",
-    dirIntensity: 1.45,
+    dirIntensity: 1.05,
     accentPrimary: "#00f0ff",
     accentSecondary: "#ff2a85",
-    bloomStrength: 0.42,
-    bloomThreshold: 0.84,
-    bloomRadius: 0.42,
+    bloomStrength: 0.34,
+    bloomThreshold: 1.12,
+    bloomRadius: 0.38,
     rainIntensity: 0.92,
     searchlights: true,
     wireframeMix: 0.0,
@@ -423,7 +468,7 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     wetness: 0.95,
     reflectivity: 0.86,
     roadTint: "#172235",
-    envIntensity: 1.15,
+    envIntensity: 0.95,
   }),
 
   // 03 // GHOST_TERM — Emerald #00ff66 / cyan #00f0ff 3D lidar wireframe hologram city
@@ -444,12 +489,12 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     hemiGround: "#021410",
     hemiIntensity: 0.75,
     dirColor: "#00f0ff",
-    dirIntensity: 0.85,
+    dirIntensity: 0.78,
     accentPrimary: "#00ff66",
     accentSecondary: "#00f0ff",
-    bloomStrength: 0.46,
-    bloomThreshold: 0.88,
-    bloomRadius: 0.36,
+    bloomStrength: 0.4,
+    bloomThreshold: 1.02,
+    bloomRadius: 0.34,
     rainIntensity: 0.08,
     searchlights: false,
     wireframeMix: 1.0,
@@ -457,7 +502,7 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     wetness: 0.35,
     reflectivity: 0.45,
     roadTint: "#03120b",
-    envIntensity: 0.65,
+    envIntensity: 0.62,
   }),
 
   // 00 // OG_2024 — Iridescent liquid-chrome 12-stop rainbow mirage
@@ -478,12 +523,12 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     hemiGround: "#cf13e1",
     hemiIntensity: 0.95,
     dirColor: "#fff0d6",
-    dirIntensity: 1.3,
+    dirIntensity: 1.0,
     accentPrimary: "#30e1cf",
     accentSecondary: "#cf13e1",
-    bloomStrength: 0.36,
-    bloomThreshold: 0.9,
-    bloomRadius: 0.36,
+    bloomStrength: 0.3,
+    bloomThreshold: 1.18,
+    bloomRadius: 0.34,
     rainIntensity: 0.22,
     searchlights: true,
     wireframeMix: 0.0,
@@ -491,7 +536,7 @@ export const WORLD_MODE_PRESETS = Object.freeze({
     wetness: 0.85,
     reflectivity: 0.92,
     roadTint: "#140d24",
-    envIntensity: 1.45,
+    envIntensity: 1.1,
   }),
 });
 

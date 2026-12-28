@@ -158,7 +158,7 @@ function getEnvRecipes() {
       h: 16.0,
       colorA: hex,
       colorB: nextHex,
-      intensity: 1.95,
+      intensity: 1.35,
       stripes: 0,
     };
   });
@@ -172,25 +172,25 @@ function getEnvRecipes() {
       bounce: "#ff9447",
       sunGlow: "#ffc488",
       sunDir: [0.38, 0.22, -0.9],
-      horizonHdr: 1.28,
-      sunGlowStrength: 1.15,
+      horizonHdr: 1.05,
+      sunGlowStrength: 0.68,
       phosphorGrid: 0.0,
       legacyRainbow: 0.0,
       cards: [
         // Warm golden-amber & coral-red street-level shopfront / lamp horizon bounce strips
-        { x: -24, y: 3.6, z: -10, w: 26, h: 6.5, colorA: "#ffaa55", colorB: "#ffd29e", intensity: 2.15, stripes: 0 },
-        { x: 24, y: 3.6, z: -8, w: 26, h: 6.5, colorA: "#ff5533", colorB: "#ffaa55", intensity: 1.95, stripes: 0 },
-        { x: -22, y: 3.4, z: 18, w: 22, h: 5.8, colorA: "#ff8844", colorB: "#ffd099", intensity: 1.85, stripes: 0 },
-        { x: 22, y: 3.4, z: 18, w: 22, h: 5.8, colorA: "#ffaa55", colorB: "#ffe2bd", intensity: 1.85, stripes: 0 },
+        { x: -24, y: 3.6, z: -10, w: 26, h: 6.5, colorA: "#ffaa55", colorB: "#ffd29e", intensity: 1.25, stripes: 0 },
+        { x: 24, y: 3.6, z: -8, w: 26, h: 6.5, colorA: "#ff5533", colorB: "#ffaa55", intensity: 1.18, stripes: 0 },
+        { x: -22, y: 3.4, z: 18, w: 22, h: 5.8, colorA: "#ff8844", colorB: "#ffd099", intensity: 1.12, stripes: 0 },
+        { x: 22, y: 3.4, z: 18, w: 22, h: 5.8, colorA: "#ffaa55", colorB: "#ffe2bd", intensity: 1.12, stripes: 0 },
         // Cool slate-cyan & warm interior office high-rise curtain-wall reflection panels
-        { x: -28, y: 17, z: -18, w: 15, h: 24, colorA: "#ffd8a6", colorB: "#8ec5e8", intensity: 1.8, stripes: 1 },
-        { x: 28, y: 18, z: -16, w: 15, h: 25, colorA: "#6ad8e8", colorB: "#b6d8f2", intensity: 1.75, stripes: 1 },
-        { x: -28, y: 16, z: 14, w: 14, h: 22, colorA: "#9dc6e6", colorB: "#ffe4bd", intensity: 1.65, stripes: 1 },
-        { x: 28, y: 16, z: 14, w: 14, h: 22, colorA: "#ffb870", colorB: "#8fb8dc", intensity: 1.65, stripes: 1 },
+        { x: -28, y: 17, z: -18, w: 15, h: 24, colorA: "#ffd8a6", colorB: "#8ec5e8", intensity: 1.15, stripes: 1 },
+        { x: 28, y: 18, z: -16, w: 15, h: 25, colorA: "#6ad8e8", colorB: "#b6d8f2", intensity: 1.12, stripes: 1 },
+        { x: -28, y: 16, z: 14, w: 14, h: 22, colorA: "#9dc6e6", colorB: "#ffe4bd", intensity: 1.08, stripes: 1 },
+        { x: 28, y: 16, z: 14, w: 14, h: 22, colorA: "#ffb870", colorB: "#8fb8dc", intensity: 1.08, stripes: 1 },
         // Overhead misty twilight sky ribbon (gives curved car roof, hood & rear deck continuous sheen)
-        { x: 0, y: 34, z: -10, w: 22, h: 42, colorA: "#9cb8d4", colorB: "#d0e2f5", intensity: 1.55, stripes: 0, lookDown: true },
+        { x: 0, y: 34, z: -10, w: 22, h: 42, colorA: "#9cb8d4", colorB: "#d0e2f5", intensity: 1.05, stripes: 0, lookDown: true },
         // Distant north vanishing-point twilight glow card
-        { x: 0, y: 10, z: -34, w: 28, h: 16, colorA: "#ffbe82", colorB: "#94b4d1", intensity: 1.6, stripes: 0 },
+        { x: 0, y: 10, z: -34, w: 28, h: 16, colorA: "#ffbe82", colorB: "#94b4d1", intensity: 1.05, stripes: 0 },
       ],
     },
 
@@ -202,17 +202,17 @@ function getEnvRecipes() {
       bounce: "#1a4d7a",
       sunGlow: "#00e5ff",
       sunDir: [-0.25, 0.25, -0.93],
-      horizonHdr: 1.22,
-      sunGlowStrength: 0.85,
+      horizonHdr: 1.08,
+      sunGlowStrength: 0.72,
       phosphorGrid: 0.0,
       legacyRainbow: 0.0,
       cards: [
-        { x: -25, y: 13, z: -14, w: 16, h: 24, colorA: "#00e5ff", colorB: "#6ceeff", intensity: 2.35, stripes: 1 },
-        { x: 25, y: 14, z: -12, w: 16, h: 25, colorA: "#ff2a85", colorB: "#ff7eb6", intensity: 2.25, stripes: 1 },
-        { x: -25, y: 12, z: 16, w: 15, h: 22, colorA: "#ff2a85", colorB: "#00e5ff", intensity: 2.05, stripes: 1 },
-        { x: 25, y: 12, z: 16, w: 15, h: 22, colorA: "#00e5ff", colorB: "#5498ff", intensity: 2.1, stripes: 1 },
-        { x: 0, y: 4.5, z: -32, w: 24, h: 10, colorA: "#00e5ff", colorB: "#ff2a85", intensity: 1.85, stripes: 0 },
-        { x: 0, y: 34, z: -6, w: 18, h: 40, colorA: "#3c6ba3", colorB: "#7ce8ff", intensity: 1.45, stripes: 0, lookDown: true },
+        { x: -25, y: 13, z: -14, w: 16, h: 24, colorA: "#00e5ff", colorB: "#6ceeff", intensity: 1.5, stripes: 1 },
+        { x: 25, y: 14, z: -12, w: 16, h: 25, colorA: "#ff2a85", colorB: "#ff7eb6", intensity: 1.45, stripes: 1 },
+        { x: -25, y: 12, z: 16, w: 15, h: 22, colorA: "#ff2a85", colorB: "#00e5ff", intensity: 1.32, stripes: 1 },
+        { x: 25, y: 12, z: 16, w: 15, h: 22, colorA: "#00e5ff", colorB: "#5498ff", intensity: 1.36, stripes: 1 },
+        { x: 0, y: 4.5, z: -32, w: 24, h: 10, colorA: "#00e5ff", colorB: "#ff2a85", intensity: 1.3, stripes: 0 },
+        { x: 0, y: 34, z: -6, w: 18, h: 40, colorA: "#3c6ba3", colorB: "#7ce8ff", intensity: 1.05, stripes: 0, lookDown: true },
       ],
     },
 
@@ -251,8 +251,8 @@ function getEnvRecipes() {
       legacyRainbow: 1.0,
       cards: [
         ...rainbowCards,
-        { x: -7, y: 34, z: 0, w: 10, h: 42, colorA: "#fff6eb", colorB: "#d6f6ff", intensity: 2.25, stripes: 0, lookDown: true },
-        { x: 7, y: 34, z: 0, w: 10, h: 42, colorA: "#f7e8ff", colorB: "#fff8f0", intensity: 2.15, stripes: 0, lookDown: true },
+        { x: -7, y: 34, z: 0, w: 10, h: 42, colorA: "#fff6eb", colorB: "#d6f6ff", intensity: 1.35, stripes: 0, lookDown: true },
+        { x: 7, y: 34, z: 0, w: 10, h: 42, colorA: "#f7e8ff", colorB: "#fff8f0", intensity: 1.25, stripes: 0, lookDown: true },
       ],
     },
   };

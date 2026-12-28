@@ -262,18 +262,44 @@ vec2 aaWorldGrid2D( vec2 xz, float freq, float widthPx ) {
   return line * antiMoire;
 }
 
-// Evaluates zebra crosswalk mask across the main boulevard (|x| < 9.6m) around centerZ
-float mainCrosswalkZebra( float wx, float wz, float centerZ ) {
+// Canonical boulevard S-curve centerline (bit-identical to contracts.js getBoulevardCenterX)
+float blvdCenterX( float wz ) {
+  return sin( ( wz - 42.0 ) * 0.022 ) * 6.8;
+}
+
+// Evaluates zebra crosswalk mask across the curved main boulevard (|bwx| < 9.6m) around centerZ
+float mainCrosswalkZebra( float bwx, float wz, float centerZ ) {
   float zDist = abs( wz - centerZ );
   float zMask = aaBand( zDist, 1.65 );
-  float xBound = aaBand( abs( wx ), 9.55 );
+  float xBound = aaBand( abs( bwx ), 9.55 );
   if ( zMask * xBound < 0.001 ) {
     return 0.0;
   }
-  // Crisp white crosswalk bars spaced every 1.2m across X
-  float barCoord = abs( fract( ( wx + 0.6 ) / 1.2 ) - 0.5 ) * 1.2;
+  // Crisp white crosswalk bars spaced every 1.2m across local boulevard X
+  float barCoord = abs( fract( ( bwx + 0.6 ) / 1.2 ) - 0.5 ) * 1.2;
   float barMask = aaBand( barCoord, 0.31 );
   return zMask * xBound * barMask;
+}
+
+// Evaluates Shibuya-style +-45 degree diagonal scramble zebra crosswalk inside the Z = 0 intersection
+float shibuyaScrambleZebra( float bwx, float wz ) {
+  float inBox = aaBand( abs( bwx ), 10.5 ) * aaBand( abs( wz ), 7.8 );
+  if ( inBox < 0.001 ) {
+    return 0.0;
+  }
+  // Two orthogonal diagonal crossings at +-45 degrees
+  float uDiag = ( bwx + wz ) * 0.70710678;
+  float vDiag = ( bwx - wz ) * 0.70710678;
+
+  float stripeA = aaBand( abs( uDiag ), 1.45 ) * aaBand( abs( fract( ( uDiag + 0.55 ) / 1.1 ) - 0.5 ) * 1.1, 0.28 );
+  float stripeB = aaBand( abs( vDiag ), 1.45 ) * aaBand( abs( fract( ( vDiag + 0.55 ) / 1.1 ) - 0.5 ) * 1.1, 0.28 );
+  // Only paint stripes inside the inner crossing corridor (cut outer corners cleanly)
+  float lenA = aaBand( abs( vDiag ), 9.2 );
+  float lenB = aaBand( abs( uDiag ), 9.2 );
+  // Crosswise zebra bars along each diagonal corridor
+  float barsA = aaBand( abs( uDiag ), 1.55 ) * aaBand( abs( fract( ( vDiag + 0.58 ) / 1.16 ) - 0.5 ) * 1.16, 0.30 ) * lenA;
+  float barsB = aaBand( abs( vDiag ), 1.55 ) * aaBand( abs( fract( ( uDiag + 0.58 ) / 1.16 ) - 0.5 ) * 1.16, 0.30 ) * lenB;
+  return max( max( barsA, barsB ), max( stripeA * lenA, stripeB * lenB ) * 0.0 ) * inBox;
 }
 
 void main() {
@@ -312,28 +338,34 @@ void main() {
   float midNoise = valueNoise( vWorldPos.xz * 0.19 - vec2( 12.4, 4.8 ) );
   float texPuddle = 1.0 - texRough;
 
-  float nearestV = clamp( floor( ( wx + 32.0 ) / 64.0 ) * 64.0, -128.0, 128.0 );
-  float distToVRoad = abs( wx - nearestV );
-  bool isMainBoulevard = abs( nearestV ) < 1.0;
+  float bcx = blvdCenterX( wz );
+  float bwx = wx - bcx;
+  float distToMainBlvd = abs( bwx );
+  float distToSecV = min( abs( abs( wx ) - 64.0 ), abs( abs( wx ) - 128.0 ) );
+  float nearestV = wx >= 0.0
+    ? ( abs( wx - 64.0 ) <= abs( wx - 128.0 ) ? 64.0 : 128.0 )
+    : ( abs( wx + 64.0 ) <= abs( wx + 128.0 ) ? -64.0 : -128.0 );
+  bool isMainBoulevard = distToMainBlvd < 26.0;
+  float distToVRoad = isMainBoulevard ? distToMainBlvd : distToSecV;
   float vHalfWidth = isMainBoulevard ? 11.0 : 7.0;
 
   float nearestH = clamp( floor( ( wz + 24.0 ) / 48.0 ) * 48.0, -96.0, 96.0 );
   float distToHRoad = abs( wz - nearestH );
 
-  // Longitudinal tire-track wear along active boulevard lanes (X ~= +-2.4, +-4.4, +-6.6, +-8.6)
+  // Longitudinal tire-track wear along active curved boulevard lanes (|bwx| ~= 2.45, 4.35, 6.65, 8.55)
   // where rolling tires thin out standing puddle water and polish damp tarmac
   float tireTrackMask = 0.0;
   float curbDrainPool = 0.0;
   if ( isMainBoulevard && distToVRoad < vHalfWidth ) {
-    float ax = abs( wx );
+    float ax = abs( bwx );
     float t1 = exp( -pow( ( ax - 2.45 ) / 0.44, 2.0 ) );
     float t2 = exp( -pow( ( ax - 4.35 ) / 0.44, 2.0 ) );
     float t3 = exp( -pow( ( ax - 6.65 ) / 0.44, 2.0 ) );
     float t4 = exp( -pow( ( ax - 8.55 ) / 0.44, 2.0 ) );
-    float streakVar = 0.72 + 0.28 * valueNoise( vec2( wx * 1.4, wz * 0.08 ) );
+    float streakVar = 0.72 + 0.28 * valueNoise( vec2( bwx * 1.4, wz * 0.08 ) );
     tireTrackMask = clamp( ( t1 + t2 + t3 + t4 ) * streakVar, 0.0, 1.0 );
 
-    // Standing water pools naturally near outer curb gutters (|X| ~= 9.5..10.8) & median crown
+    // Standing water pools naturally near outer curb gutters (|bwx| ~= 9.5..10.8) & median crown
     curbDrainPool =
       0.22 * exp( -pow( ( ax - 9.8 ) / 1.15, 2.0 ) ) +
       0.10 * exp( -pow( ( ax - 5.5 ) / 0.85, 2.0 ) );
@@ -394,7 +426,7 @@ void main() {
   float zebraMask = 0.0;
   float minCrosswalkDist = 999.0;
 
-  if ( abs( wx ) < 11.2 ) {
+  if ( abs( bwx ) < 11.2 ) {
     minCrosswalkDist = min( minCrosswalkDist, abs( wz - 31.0 ) );
     minCrosswalkDist = min( minCrosswalkDist, abs( wz - 10.2 ) );
     minCrosswalkDist = min( minCrosswalkDist, abs( wz + 10.2 ) );
@@ -404,14 +436,16 @@ void main() {
     minCrosswalkDist = min( minCrosswalkDist, abs( wz + 85.8 ) );
     minCrosswalkDist = min( minCrosswalkDist, abs( wz + 106.2 ) );
 
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, 31.0 ) );
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, 10.2 ) );
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, -10.2 ) );
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, -37.8 ) );
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, -58.2 ) );
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, 58.2 ) );
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, -85.8 ) );
-    zebraMask = max( zebraMask, mainCrosswalkZebra( wx, wz, -106.2 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, 31.0 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, 10.2 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, -10.2 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, -37.8 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, -58.2 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, 58.2 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, -85.8 ) );
+    zebraMask = max( zebraMask, mainCrosswalkZebra( bwx, wz, -106.2 ) );
+    // Shibuya Scramble diagonal +-45 deg crosswalks at Z = 0 intersection
+    zebraMask = max( zebraMask, shibuyaScrambleZebra( bwx, wz ) );
   }
 
   if ( !isMainBoulevard && distToVRoad < 6.0 ) {
@@ -436,17 +470,17 @@ void main() {
   if ( isMainBoulevard && inVRoad ) {
     float mainBreak = clearOfHIntersection * clearOfMainCrosswalk;
 
-    // Double-yellow center line at X = -0.19 and X = +0.19
-    float centerTwin = aaBand( abs( abs( wx ) - 0.19 ), 0.072 );
+    // Curved double-yellow center line at bwx = -0.19 and bwx = +0.19
+    float centerTwin = aaBand( abs( abs( bwx ) - 0.19 ), 0.072 );
     yellowPaint = max( yellowPaint, centerTwin * mainBreak );
 
-    // Dashed white lane dividers at X = +-5.5 (3.1m dash every 7.6m)
-    float laneDist = abs( abs( wx ) - 5.5 );
+    // Curved dashed white lane dividers at bwx = +-5.5 (3.1m dash every 7.6m)
+    float laneDist = abs( abs( bwx ) - 5.5 );
     float dashZ = aaBand( abs( fract( wz / 7.6 ) - 0.24 ) * 7.6, 1.55 );
     whitePaint = max( whitePaint, aaBand( laneDist, 0.072 ) * dashZ * mainBreak );
 
-    // Solid white boulevard edge lines at X = +-10.2
-    float edgeLine = aaBand( abs( abs( wx ) - 10.2 ), 0.082 );
+    // Curved solid white boulevard edge lines at bwx = +-10.2
+    float edgeLine = aaBand( abs( abs( bwx ) - 10.2 ), 0.082 );
     whitePaint = max( whitePaint, edgeLine * smoothstep( 7.9, 8.3, distToHRoad ) );
 
     // Crisp horizontal stop bars 0.9m ahead of intersection crosswalks
@@ -454,7 +488,7 @@ void main() {
       min( abs( wz - 12.45 ), abs( wz + 12.45 ) ),
       min( abs( wz - 33.25 ), min( abs( wz + 35.55 ), abs( wz + 60.45 ) ) )
     );
-    whitePaint = max( whitePaint, aaBand( stopBarDist, 0.17 ) * aaBand( abs( wx ), 9.9 ) * step( 0.45, abs( wx ) ) );
+    whitePaint = max( whitePaint, aaBand( stopBarDist, 0.17 ) * aaBand( abs( bwx ), 9.9 ) * step( 0.45, abs( bwx ) ) );
   } else if ( !isMainBoulevard && inVRoad ) {
     float secBreak = smoothstep( 11.4, 11.9, distToHRoad );
     float dashSecV = aaBand( abs( fract( wz / 7.2 ) - 0.25 ) * 7.2, 1.45 );
@@ -520,8 +554,11 @@ void main() {
     ( s5 + s6 ) * 0.08 +
     ( s7 + s8 ) * 0.06;
 
-  // Soft Reinhard shoulder preserves saturated crimson taillight & cyan neon hues without clipping
-  vec3 reflColor = min( rawRefl / ( vec3( 1.0 ) + 0.36 * rawRefl ), vec3( 1.38 ) );
+  // Hue-preserving soft Reinhard shoulder caps specular reflection peaks (<= 0.98..1.00)
+  // so reflected headlights & shop spills stay rich, streaky, and saturated without ever crossing bloomThreshold
+  float rawPeak = max( rawRefl.r, max( rawRefl.g, rawRefl.b ) );
+  vec3 reflColor = rawRefl / ( vec3( 1.0 + 0.52 * rawPeak ) + 0.14 * rawRefl );
+  reflColor = min( reflColor, vec3( 0.98 ) );
 
   // -------------------------------------------------------------------------
   // 5. REALISTIC CHARCOAL-SLATE TARMAC + TWILIGHT SKY FRESNEL + WET STREAKS
@@ -564,12 +601,12 @@ void main() {
   float fresnelRefl = ( baseF0 + ( 0.78 - baseF0 ) * schlick ) * clamp( uReflectivity, 0.0, 1.0 );
   fresnelRefl *= mix( 1.0, 0.44, totalPaint * ( 1.0 - puddleMask * 0.55 ) );
 
-  // Velvety crimson taillight & neon streak punch on wet asphalt without crossing bloomThreshold
+  // Velvety crimson taillight & neon streak punch on wet asphalt, strictly capped <= 1.00 (below bloomThreshold)
   float reflPeak = max( reflColor.r, max( reflColor.g, reflColor.b ) );
-  float hdrSheenBoost = smoothstep( 0.38, 1.28, reflPeak ) * wetness * clamp( uReflectivity, 0.0, 1.0 );
-  vec3 wetComposite = mix( paintedRoad, envCompositeRefl, clamp( fresnelRefl, 0.0, 0.82 ) );
-  wetComposite += reflColor * hdrSheenBoost * mix( 0.08, 0.20, puddleMask + tireTrackMask * 0.25 );
-  wetComposite = min( wetComposite, vec3( 1.08 ) );
+  float hdrSheenBoost = smoothstep( 0.36, 0.96, reflPeak ) * wetness * clamp( uReflectivity, 0.0, 1.0 );
+  vec3 wetComposite = mix( paintedRoad, envCompositeRefl, clamp( fresnelRefl, 0.0, 0.80 ) );
+  wetComposite += reflColor * hdrSheenBoost * mix( 0.04, 0.12, puddleMask + tireTrackMask * 0.20 );
+  wetComposite = min( wetComposite, vec3( 1.00 ) );
 
   // -------------------------------------------------------------------------
   // 6. WORLD MODES: PHOSPHOR CYBER-GRID, LEGACY LIQUID-CHROME & 3D LIDAR SCAN
