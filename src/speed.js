@@ -7,14 +7,16 @@ import p3840 from './art/speed/3840.avif';
 const BOX = 'https://oboro-speed.amuly-jain.workers.dev/run', $ = q => document.querySelector(q), site = $('#site'), rest = ms => new Promise(q => setTimeout(q, ms)), round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d, num = v => Number.isFinite(v);
 const count = n => n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} billion` : `${Math.round(n / 1e6)} million`;
 let run, win = null, beat = 16.7;
+// A tab nobody sees draws nothing, so the test holds its breath until it is back in front
+let hid = 0, since = 0, hides = 0; const clock = () => (document.hidden ? since : performance.now()) - hid, title = document.title; document.addEventListener('visibilitychange', () => { if (document.hidden) { since = performance.now(); hides++; } else hid += performance.now() - since; document.title = document.hidden && run?.now ? 'Waiting for you: speed test' : title; });
 
 /** Every frame of this window, which draws in step with the page inside it. */
 class Frames {
-    constructor() { this.ms = []; this.bad = []; this.t0 = performance.now(); let last = 0; const f = t => { if (this.over) return; if (last) { const d = t - last; this.ms.push(d); this.each?.(d); if (d > 50) this.bad.push([Math.round(t - this.t0), Math.round(d)]); } last = t; requestAnimationFrame(f); }; requestAnimationFrame(f); }
+    constructor() { this.ms = []; this.bad = []; this.t0 = performance.now(); let last = 0, seen = hides; const f = t => { if (this.over) return; if (last && seen === hides) { const d = t - last; this.ms.push(d); this.each?.(d); if (d > 50) this.bad.push([Math.round(t - this.t0), Math.round(d)]); } last = t; seen = hides; requestAnimationFrame(f); }; requestAnimationFrame(f); }
     stop() { if (this.over) return this.over; const s = [...this.ms].sort((a, b) => a - b), at = q => round(s[Math.min(s.length - 1, Math.floor(s.length * q))] ?? 0); return this.over = { n: s.length, ms: at(.5), p95: at(.95), worst: at(1), long: this.bad.length, bad: this.bad.sort((a, b) => b[1] - a[1]).slice(0, 6), secs: round((performance.now() - this.t0) / 1000) }; }
 }
 /** Wait for something, but not forever; what it was worth, or null. */
-async function until(f, secs = 20) { const t = performance.now(); for (;;) { let v = null; try { v = f(); } catch { /* the page is still changing */ } if (v) return v; if (performance.now() - t > secs * 1000) return null; await rest(20); } }
+async function until(f, secs = 20) { const t = clock(); for (;;) { let v = null; try { v = f(); } catch { /* the page is still changing */ } if (v) return v; if (clock() - t > secs * 1000) return null; await rest(20); } }
 /** Open one of the site's pages in the frame, and listen for its complaints from the first moment. */
 async function visit(url) {
     tally(); const old = win?.document; site.src = url; const ok = await until(() => { const w = site.contentWindow; if (w.document === old || w.document.URL === 'about:blank') return null; win = w; return w.document.documentElement; }, 30); if (!ok) throw new Error('The page did not come.');
@@ -27,7 +29,7 @@ const bytes = () => { const o = { mb: 0, cached: 0, files: 0 }; for (const e of 
 const tally = () => { try { run.mb = round((run.mb || 0) + bytes().mb, 1); } catch { /* nothing there yet */ } };
 const heap = () => num(performance.memory?.usedJSHeapSize) ? Math.round(performance.memory.usedJSHeapSize / 1e6) : undefined;      // Chrome only
 /** On the way somewhere on foot: how long, and how long of that was waiting for pictures. */
-async function trip(go, there, secs = 30) { const t = performance.now(), f = new Frames(); let wait = 0; f.each = ms => { if (win.way?.leg && win.way.rate < .6) wait += ms; }; go(); const ok = await until(there, secs), m = f.stop(); return ok ? { ms: Math.round(performance.now() - t), wait: Math.round(wait), p95: m.p95, worst: m.worst } : null; }
+async function trip(go, there, secs = 30) { const t = clock(), f = new Frames(); let wait = 0; f.each = ms => { if (win.way?.leg && win.way.rate < .6) wait += ms; }; go(); const ok = await until(there, secs), m = f.stop(); return ok ? { ms: Math.round(clock() - t), wait: Math.round(wait), p95: m.p95, worst: m.worst } : null; }
 const press = (key, ctrlKey = false) => win.room?.shop.key?.({ key, ctrlKey, metaKey: false, altKey: false, target: null, preventDefault() {} }), body = c => win.document.body.classList.contains(c);
 /** Into a shop, busy there, and out again. */
 async function shop(k, busy, secs = 3) {
@@ -148,7 +150,7 @@ async function test() {
     const stop = $('#now button'); stop.hidden = false; stop.onclick = () => { run.stopped = true; stop.hidden = true; say('Stopping after this part.'); }; let lock = null; const awake = async () => { try { lock = await navigator.wakeLock.request('screen'); } catch { /* fine without */ } }, off = () => { if (document.hidden) run.away++; else awake(); }; await awake(); document.addEventListener('visibilitychange', off); const t0 = performance.now();
     part.textContent = 'Getting ready'; say(''); line.style.cssText = 'transition: none; transform: scaleX(0)'; run.device = await device(); post.quiet(); const f = new Frames(); await rest(1200); beat = f.stop().ms || 16.7; run.beat = beat; const all = parts.reduce((s, p) => s + p[2], 0); let done = 0;
     for (const [k, name, secs, words, go] of parts) {
-        if (run.stopped) break; part.textContent = `${run.parts.length + 1} of ${parts.length} · ${name}`; say(words); meter.until(all - done, secs); done += secs; run.now = k; line.style.cssText = `transition: transform ${secs}s linear; transform: scaleX(${done / all})`; let r; const b = win?.busy;
+        while (document.hidden) await rest(200); if (run.stopped) break; part.textContent = `${run.parts.length + 1} of ${parts.length} · ${name}`; say(words); meter.until(all - done, secs); done += secs; run.now = k; line.style.cssText = `transition: transform ${secs}s linear; transform: scaleX(${done / all})`; let r; const b = win?.busy;
         try { r = await go(); } catch (e) { r = { failed: String(e?.message || e).slice(0, 160) }; } if (num(win?.busy)) r.busy = Math.round(win.busy - (['load', 'again', 'traced'].includes(k) ? 0 : b || 0)); run.parts.push({ k, ...r }); if (SAVE.includes(k)) post.quiet();
     }
     delete run.now; run.secs = round((performance.now() - t0) / 1000); document.removeEventListener('visibilitychange', off); lock?.release().catch(() => {}); site.src = 'about:blank'; win = null; site.hidden = $('#shield').hidden = $('#now').hidden = $('#plate').hidden = true; meter.stop(); tell(); send();
@@ -168,7 +170,7 @@ function detail(p) {
 }
 function tell() {
     const j = run.parts.map(judge), bad = j.filter(q => q[0] === 'poor').length, fair = j.filter(q => q[0] === 'fair').length, h = $('#end h1'); $('#end').hidden = $('#byhand').hidden = false; h.textContent = bad > 2 ? 'The street is slow here' : bad + fair > 1 ? 'Mostly smooth, with some slow parts' : 'The street runs smoothly here'; h.focus(); scrollTo(0, 0);
-    $('#sum').textContent = `${run.stopped ? 'You stopped the test early. ' : ''}${run.away ? 'The page was in the background for a while, so please test again. ' : ''}Your screen shows ${Math.round(1000 / beat)} frames a second. Drawn by: ${chip}.`; $('#end dl').replaceChildren(...run.parts.map((p, i) => { const d = document.createElement('div'); d.innerHTML = '<dt><span></span><b></b></dt><dd></dd>'; d.querySelector('span').textContent = parts[i][1]; Object.assign(d.querySelector('b'), { textContent: j[i][1], className: j[i][0] }); d.lastChild.textContent = detail(p); return d; }));
+    $('#sum').textContent = `${run.stopped ? 'You stopped the test early. ' : ''}${run.away ? 'The test waited while the page was in the background. ' : ''}Your screen shows ${Math.round(1000 / beat)} frames a second. Drawn by: ${chip}.`; $('#end dl').replaceChildren(...run.parts.map((p, i) => { const d = document.createElement('div'); d.innerHTML = '<dt><span></span><b></b></dt><dd></dd>'; d.querySelector('span').textContent = parts[i][1]; Object.assign(d.querySelector('b'), { textContent: j[i][1], className: j[i][0] }); d.lastChild.textContent = detail(p); return d; }));
 }
 async function send() {
     const s = $('#sent'), b = $('#resend'); b.hidden = true; s.textContent = 'Sending the result.'; window.sent = null;
