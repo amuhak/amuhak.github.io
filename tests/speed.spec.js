@@ -6,9 +6,14 @@ test('says beforehand what it sends, and stays out of search engines', async ({ 
     await page.goto('/'); expect(await page.locator('a[href*="speed"]').count()).toBe(0);
 });
 test('measures the real page, shows the result and sends it once', async ({ page, context }) => {
-    const got = await box(page); await page.goto('/speed.html?only=load,street,unpack'); await page.click('#go'); await expect(page.locator('#site')).toBeVisible(); await expect(page.locator('#sent')).toContainText('Sent', { timeout: 80_000 }); await expect(page.locator('#end dl div')).toHaveCount(3); expect(got).toHaveLength(1);
-    const [run] = got; expect(run.id).toMatch(/^[a-z0-9]{8}$/); expect(run.v).toBe(1); expect(run.parts.map(p => p.k)).toEqual(['load', 'street', 'unpack']); expect(run.parts[1].ms).toBeGreaterThan(0); expect(run.parts[2].sizes.map(z => z.w)).toEqual([1280, 2560, 3840]); expect(run.device.screen).toHaveLength(2); expect(JSON.stringify(run).length).toBeLessThan(24_000); expect(await context.cookies()).toHaveLength(0);
+    const got = await box(page); await page.goto('/speed.html?only=load,street,unpack'); await page.click('#go'); await expect(page.locator('#site')).toBeVisible(); await expect(page.locator('#sent')).toContainText('Sent', { timeout: 80_000 }); await expect(page.locator('#end dl div')).toHaveCount(3); expect(got).toHaveLength(2); expect(got[0].id).toBe(got[1].id); expect(got[0].parts).toHaveLength(0);      // one at the start, in case the browser gives up
+    const run = got[1]; expect(run.now).toBeUndefined(); expect(run.id).toMatch(/^[a-z0-9]{8}$/); expect(run.v).toBe(1); expect(run.parts.map(p => p.k)).toEqual(['load', 'street', 'unpack']); expect(run.parts[1].ms).toBeGreaterThan(0); expect(run.parts[2].sizes.map(z => z.w)).toEqual([1280, 2560, 3840]); expect(run.device.screen).toHaveLength(2); expect(JSON.stringify(run).length).toBeLessThan(24_000); expect(await context.cookies()).toHaveLength(0);
 });
 test('offers to send again when the letter box is shut', async ({ page }) => {
     await box(page, 503); await page.goto('/speed.html?only=unpack'); await page.click('#go'); await expect(page.locator('#resend')).toBeVisible({ timeout: 60_000 }); const got = await box(page); await page.click('#resend'); await expect(page.locator('#sent')).toContainText('Sent'); expect(got).toHaveLength(1);
+});
+test('asks at the end what no script can see, and sends the answers with the same run', async ({ page, isMobile }) => {
+    const got = await box(page); await page.goto('/speed.html?only=net'); await page.click('#go'); await expect(page.locator('#sent')).toContainText('Sent', { timeout: 60_000 }); await page.click('#more');
+    if (isMobile) for (let i = 0; i < 2; i++) await page.locator('#step button', { hasText: 'Skip' }).click({ timeout: 60_000 });
+    await page.check('[name=heard][value=no]'); await page.check('[name=read][value=most]'); await page.fill('[name=note]', 'Nice rain.'); await page.click('#hand [type=submit]'); await expect(page.locator('#sent')).toContainText('Sent'); const run = got.at(-1); expect(run.id).toBe(got[0].id); expect(run.hand).toMatchObject({ heard: 'no', read: 'most', note: 'Nice rain.' }); await expect(page.locator('#byhand')).toBeHidden();
 });

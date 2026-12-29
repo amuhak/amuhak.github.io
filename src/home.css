@@ -82,4 +82,3 @@ body:not(.keys) :is(#bar, #signs) :focus-visible { outline: none; text-decoratio
 .arcade-controls a { color: inherit; }
 .arcade-controls :focus, .jobs-controls :focus, .school-controls :focus, .post-controls :focus, .raytracing-controls :focus, .onebrc-controls :focus { outline: 2px solid #ffd9a0; outline-offset: 2px; }
 
-#versions { position: fixed; z-index: 9; top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 4px; font-size: 14px; } #versions a { white-space: nowrap; padding: 8px 12px; background: #050404b3; color: #f6e9d6; text-decoration: none; } #versions a[aria-current] { outline: 1px solid #f6e9d6; }

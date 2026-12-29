@@ -75,13 +75,11 @@ async function enter(k) {
 }
 let walk = null, back = null;
 // the way into a shop and out of it is on foot, once the walk's first pictures are here: slowly the first time, then quicker
-const VERSIONS = { a: 'look', b: 'glance', c: 'stroll' }, picked = new URLSearchParams(location.search).get('walk'), KIND = VERSIONS[picked] || 'glance';
-if (picked) { const n = document.createElement('nav'); n.id = 'versions'; n.setAttribute('aria-label', 'Versions of the walk'); for (const k of 'abc') { const a = document.createElement('a'); a.href = `?walk=${k}`; a.textContent = `Walk ${k.toUpperCase()}`; if (k === picked) a.setAttribute('aria-current', 'true'); n.append(a); } document.body.append(n); }
 const beats = [], beat = () => [...beats].sort((a, b) => a - b)[beats.length >> 1], shut = r => { r.stop.abort(); r.free(); }; let way = null, stroll = null, strolled = false, onFoot = false;
 async function pave() {
     const v = view === 'port' && shape() === 'port' ? 'port' : view === 'land' && shape() === 'land' && !matchMedia('(pointer: coarse)').matches ? 'land' : null, s = street; if (way && way.v !== v && !stroll) { way.free(); way = null; }
     if (!v || way || !s || reduced || type !== 'avif' || net.saveData || /2g|3g/.test(net.effectiveType || '')) return; way = { v, free() { this.dead = true; } }; const me = way;
-    try { const { walkway } = await import('./walkway.js'), w = walkway(s, v, { reduced, kind: KIND, phone: matchMedia('(pointer: coarse)').matches }, u => again(async i => { const r = await fetch(u, { priority: 'low', ...(i ? { cache: 'reload' } : {}) }); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); return r; })); if (me.dead || street !== s) return w.free(); way = window.way = w; const ready = () => { if (way !== w || w.dead) return; if (!w.ready) setTimeout(ready, 200); else if (!strolled && canWalk()) hint(true); }; ready(); } catch (e) { console.warn('No walk this time.', e); if (way === me) way = null; }
+    try { const { walkway } = await import('./walkway.js'), w = walkway(s, v, { reduced, phone: matchMedia('(pointer: coarse)').matches }, u => again(async i => { const r = await fetch(u, { priority: 'low', ...(i ? { cache: 'reload' } : {}) }); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); return r; })); if (me.dead || street !== s) return w.free(); way = window.way = w; const ready = () => { if (way !== w || w.dead) return; if (!w.ready) setTimeout(ready, 200); else if (!strolled && canWalk()) hint(true); }; ready(); } catch (e) { console.warn('No walk this time.', e); if (way === me) way = null; }
 }
 const xray = $('#xray'), hold = on => { if (stroll) stroll.way.held = on; xray.setAttribute('aria-pressed', !!(on && stroll)); };
 xray.addEventListener('pointerdown', e => { xray.setPointerCapture(e.pointerId); hold(true); }); for (const n of ['pointerup', 'pointercancel', 'blur']) xray.addEventListener(n, () => hold(false)); xray.addEventListener('contextmenu', e => e.preventDefault());
@@ -121,7 +119,7 @@ function leave(quiet) {
     if (room && !quiet && way?.ready && way.v === room.v && way.v === shape()) {      // out onto the street
         going++; const r = room; room = window.room = null; setOut('room', r); way.go(r.k, 'out', 5); feet(); hands.replaceChildren(); under.replaceChildren(); document.title = 'Amulya Jain'; said.textContent = ''; canvas.style.cursor = ''; return;
     }
-    if (room) { room.stop.abort(); room.free(); room = null; } hands.replaceChildren(); under.replaceChildren(); if (quiet) return; going++; const s = street, t0 = s.t, z = s.zoom, f = s.fade; document.title = 'Amulya Jain'; said.textContent = '';
+    if (room) { room.stop.abort(); room.free(); room = window.room = null; } hands.replaceChildren(); under.replaceChildren(); if (quiet) return; going++; const s = street, t0 = s.t, z = s.zoom, f = s.fade; document.title = 'Amulya Jain'; said.textContent = '';
     walk = t => { const x = Math.min(1, (t - t0) / 1.1), e = 1 - (1 - x) ** 3; if (z) s.zoom = { at: z.at, k: 1 + (z.k - 1) * (1 - e) }; s.fade = Math.min(1, Math.max(f, 0) + x * 1.8); if (x === 1) { s.zoom = null; walk = null; document.body.classList.remove('inside'); back?.focus({ preventScroll: true }); back = null; } };
 }
 function go() { const k = location.hash.slice(1); if (!street) return; if (k === 'about') return about(); if (ROOMS[k]) enter(k); else if (document.body.classList.contains('inside')) { const from = document.title; leave(); back = [...signs.children].find(a => from.startsWith(ALL[a.dataset.k].name)) || back; } }

@@ -54,10 +54,10 @@ export class Keys {
     }
     /** The pictures nearest to a place [x, y, z, looking x, y, z], nearest first. */
     nearest(p, n = 3, of = this.k) { return of.map(k => [far(k, p, this.slack), k]).sort((a, b) => a[0] - b[0]).slice(0, n); }
-    /** Places the walker will come to, soonest first. The two nearest pictures come first, then every third on the way, so there is something for everywhere soon; then the rest, and the whole street the same way. What lies far behind is let go. */
+    /** Places the walker will come to, soonest first. The two nearest pictures come first, then every third on the way, so there is something for everywhere soon; then the rest, and the whole street the same way. Of the ways into the shops those far behind are let go; what the next plan would ask for again stays. */
     plan(places) {
         const spread = L => [...L.filter((_, i) => !(i % 3)), ...L.filter((_, i) => i % 3)], L = [...new Set(places.flatMap((p, i) => this.nearest(p, i ? 1 : 2).map(q => q[1])))]; this.queue = [...new Set([...L.slice(0, 2), ...spread(L.slice(2)), ...spread(this.k.filter(k => k.way === 'main'))])].filter(k => !k.loaded && !k.coming);
-        const held = this.k.filter(k => k.loaded && !k.slot); if (held.length > 60) for (const [, k] of this.nearest(places[0], 99, held).slice(60)) this.drop(k); this.next = L.filter(k => k.sharp).slice(0, 5); this.pump();
+        const held = this.k.filter(k => k.loaded && !k.slot && k.way !== 'main' && !L.includes(k)); if (held.length > 40) for (const [, k] of this.nearest(places[0], 99, held).slice(40)) this.drop(k); this.next = L.filter(k => k.sharp).slice(0, 5); this.pump();
     }
     pump() {
         const run = job => { this.busy++; job.catch(e => { console.warn('A picture of the walk is missing.', e); }).finally(() => { this.busy--; this.pump(); }); }; while (this.busy < 4 && this.queue.length && !this.dead) run(this.fetch(this.queue.shift()));
@@ -86,8 +86,8 @@ export class Keys {
             for (const t of k.sharp) {
                 const [w, h] = this.meta.big[t], m = await createImageBitmap(k.fine.pics[t], PLAIN), n = Math.max(1, Math.round(w * h / 1e6));
                 for (let i = 0; i < n; i++) {
-                    const y = Math.round(h * i / n), c = await createImageBitmap(m, 0, y, w, Math.round(h * (i + 1) / n) - y, PLAIN); await frame(); if (this.dead || free.i !== k) { m.close(); return; } gl.activeTexture(gl.TEXTURE0);
-                    if (!free[t]) { free[t] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, gl.RGBA, gl.UNSIGNED_BYTE, c); c.close();
+                    const y = Math.round(h * i / n); await frame(); if (this.dead || free.i !== k) { m.close(); return; } gl.activeTexture(gl.TEXTURE0);
+                    if (!free[t]) { free[t] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, Math.round(h * (i + 1) / n) - y, gl.RGBA, gl.UNSIGNED_BYTE, m); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);      // rows of the whole picture: Firefox hands over all of it for a cut-out one
                 } m.close(); await frame(); if (this.dead) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.generateMipmap(gl.TEXTURE_2D);
             }
             if (k.fine && free.i === k) { k.big = free; free.ok = true; free.since = performance.now(); } else free.i = null;
