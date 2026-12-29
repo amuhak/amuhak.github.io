@@ -32,5 +32,5 @@ function work({ data: d }) {
     if (d.stop) { clearTimeout(clock); postMessage({ stopped: true, table: table() }); return; } at.fill(-1); const t0 = performance.now(); let all = 0;
     const step = () => { const t1 = performance.now(); do { run(rows, len); all += count; } while (performance.now() - t1 < 60); const ms = performance.now() - t0, over = ms > d.run * 1000; postMessage({ rows: all, ms, done: over, table: over || !step.shown || ms - step.shown > 400 ? (step.shown = ms, table()) : null }); if (!over) clock = setTimeout(step, 0); }; step();
 }
-if (typeof WorkerGlobalScope !== 'undefined') onmessage = work;
+if (typeof WorkerGlobalScope !== 'undefined') { onmessage = work; postMessage({}); }
 export { make, run, table, at };

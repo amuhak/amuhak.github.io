@@ -28,7 +28,7 @@ export async function open(ctx) {
     const { reduced, sound, say, visit, signal, tall } = ctx, plan = tall ? TALL : WIDE, { W, H, EDGE } = plan, slate = new Slate(W, H, await bake(signal, plan, tall)), rand = rng(Date.now() | 1);
     const canvas = Object.assign(document.createElement('canvas'), { width: W, height: H }), g = canvas.getContext('2d', { alpha: false, willReadFrequently: true });
     const books = shelf(rand), tube = ballast(reduced, rand), todo = [];   // what the chalk has still to do
-    let phase = 'write', seq = 0, next = 0, now, rows = [], left = 0, total = 1, barAt = 0, right = 0, ends = 0, closed = false; const due = new Map();
+    let phase = 'write', seq = 0, next = 0, now, rows = [], left = 0, total = 1, barAt = 0, right = 0, ends = 0, closed = false, due = new Map(); if (ctx.keep) ({ seq, next, due, right } = ctx.keep);      // the phone was turned: the same lesson, on another board
     slate.touch(0, 0, W, H); show();
 
     function show() { const b = slate.box; if (!b) return false; slate.box = null; g.putImageData(slate.pixels(new ImageData(b[2] - b[0], b[3] - b[1]), b), b[0], b[1]); return true; }
@@ -43,9 +43,9 @@ export async function open(ctx) {
         if (!q) { while (due.has(next % bank.length) && due.size < bank.length) next++; q = { i: next++ % bank.length, again: false }; }
         return q;
     }
-    function ask() {
-        const { i, again } = pick(), q = bank[i], order = q.a.map((_, j) => j); for (let j = order.length; j-- > 1;) { const k = rand() * (j + 1) | 0; [order[j], order[k]] = [order[k], order[j]]; }
-        seq++; now = { q, i, again, order, y: 0 }; phase = 'write'; call(() => sound('chalk'));
+    function ask(old) {
+        const { i, again } = old ?? pick(), q = bank[i], order = old?.order ?? q.a.map((_, j) => j); if (!old) for (let j = order.length; j-- > 1;) { const k = rand() * (j + 1) | 0; [order[j], order[k]] = [order[k], order[j]]; }
+        if (!old) seq++; now = { q, i, again, order, y: 0 }; phase = 'write'; call(() => sound('chalk'));
         chalk(path([Array.from({ length: 9 }, (_, i) => [i * (BAR[1] - BAR[0]) / 8, Math.sin(i * .7) * 2])], BAR[0], BAR[2], 1, rand, 1.6), 11, 1);
         for (let s = 15; s < q.t; s += 15) chalk(path([[[0, 0], [0, 1]]], barX(s / q.t), BAR[2] + 12, 12, rand, .1), 4, 0);
         const k = write(q.k, LEFT, 104, 26, 4.8, 3); now.tag = LEFT + k.w + 36; if (again) now.tag += write('asked again', now.tag, 104, 26, 4.8, 2).w + 36;
@@ -61,11 +61,12 @@ export async function open(ctx) {
         for (let i = 0; i <= 32; i++) { const t = -1.4 + i * Math.PI / 16, k = i % 4 === 0 ? 36 : i % 4 === 2 ? 52 : 48; q.push([x + Math.cos(t) * k * s, y + Math.sin(t) * k * s]); } chalk(path([q], 0, 0, 1, rand, 1), 6, 2);
     }
     const TALLY = [['2 2 18 2'], ['10 2 10 18'], ['10 10 16 10'], ['5 9 5 18'], ['1 18 19 18']].map(([s]) => { const n = s.split(' ').map(Number); return [[[n[0], n[1]], [n[2], n[3]]]]; });
+    const mark = n => { const c = (n / 5 | 0) % 6; chalk(path(TALLY[n % 5], plan.TALLY[0] + c % 3 * 50, plan.TALLY[1] + (c / 3 | 0) * 52, 1.7, rand, .4), 4.4, 0); };
     function answer(n) {
         if (phase === 'write') { rush(); return; } if (phase !== 'ask') return;
         const { q, i } = now, ok = n >= 0 && rows[n].right, good = rows.find(r => r.right); phase = 'mark'; sound(n < 0 ? 'chalk' : 'tap');
         ring(good, 1, 7);
-        if (ok) { const k = right % 5, c = (right / 5 | 0) % 6; chalk(path(TALLY[k], plan.TALLY[0] + c % 3 * 50, plan.TALLY[1] + (c / 3 | 0) * 52, 1.7, rand, .4), 4.4, 0); right++; }
+        if (ok) mark(right++);
         else if (n >= 0) { const r = rows[n]; chalk(path([[[-26, 10], [r.w / 2, -4], [r.w + 24, -12]]], r.x, r.mid, 1, rand, 3), 7, 2); }
         let back = 0; if (!ok) { due.set(i, { at: seq + RETURN[0], box: 0 }); back = RETURN[0]; } else if (due.has(i)) { const d = due.get(i); if (++d.box > 2) due.delete(i); else d.at = seq + RETURN[d.box]; }
         rest(.35); call(() => sound('chalk')); const ls = q.w.map(s => line(s, 40, rand)), sum = ls.reduce((a, l) => a + l.up + Math.max(l.down, 10), 0), room = plan.WORK - now.y, gap = Math.min(26, (room - sum) / (ls.length + .5)); let y = Math.max(now.y + gap, now.y + (room - sum - gap * ls.length) * .45);
@@ -94,10 +95,10 @@ export async function open(ctx) {
 
     const at = (u, v) => { const x = u * W, y = v * H; const [a, b, c, d] = plan.LOCK; if (x > a && y > b && x < c && y < d) return 'lockin'; if (phase === 'read' && x < EDGE && y < plan.FOOT) return 'next'; if (phase === 'ask') { const n = rows.findIndex(r => x > r.x0 && x < r.x1 && y >= r.y0 && y < r.y1); return n < 0 ? null : n; } return null; };
     let held = null;
-    label(); ask(); if (reduced) { rush(); show(); }
+    label(); for (let n = 0; n < right; n++) mark(n); rush(); ask(ctx.keep?.now); if (reduced) { rush(); show(); }
 
     return {
-        canvas: { blackboard: canvas, spines: books.canvas, tube: tube.canvas }, tall, controls,
+        canvas: { blackboard: canvas, spines: books.canvas, tube: tube.canvas }, tall, keep: () => ({ seq, next, due, right, now: phase === 'write' || phase === 'ask' ? now : null }), controls,
         tick(t, dt) {
             if (closed) return [];
             const out = []; if (todo.length) step(SPEED * dt);
