@@ -32,7 +32,7 @@ def dirt(g, col, rough, amt=1.0, out=True, foot=1.0, runs=1.0, crev=1.0):
     """Grime where buildings really have it: in corners, in runs below every ledge, splashed up from the ground."""
     P = g.pos(); x, y, z = g.xyz(P); n = g.noise(P, 5.5, 6, .68); f = g.noise(P, 38, 4, .7); ge = g.n('NewGeometry').outputs; c = None
     if crev:
-        ao = g.n('AmbientOcclusion', {'Distance': .11}, samples=4).outputs['AO']; c = X(g, g.rng(add(g, ao, X(g, g.m('SUBTRACT', n, .5), .55)), .78, .30, smooth=True), .80 * amt * crev); col = g.mix(c, col, (.016, .013, .010)); rough = g.m('MAXIMUM', rough, X(g, c, .85))
+        ao = g.n('AmbientOcclusion', {'Distance': .11}, samples=4).outputs['AO']; c = X(g, g.rng(add(g, ao, X(g, g.m('SUBTRACT', n, .5), .55)), .70, .26, smooth=True), .80 * amt * crev); col = g.mix(c, col, (.016, .013, .010)); rough = g.m('MAXIMUM', rough, X(g, c, .85))
     if out:
         wall = g.rng(g.m('ABSOLUTE', g.xyz(ge['True Normal'])[2]), .5, .3)
         if runs:
@@ -70,6 +70,10 @@ def tiles(m, w, h, a, b, joint=(.10, .095, .085), gap=.005, rough=.12, relief=.0
     j = g.vm('SCALE', joint, scale=add(g, .55, X(g, gr, .5), X(g, n, .35))); col = g.mix(on, j, c); ro = g.xyz(g.mix(on, (.88, .88, .88), g.comb(ro, ro, ro)))[0]; col, ro = dirt(g, col, ro, amt, street or True)
     hh = add(g, X(g, dome, relief), X(g, on, add(g, X(g, fu, w, g.m('SUBTRACT', r1, .5), 2 * tilt), X(g, fv, h, g.m('SUBTRACT', r2, .5), 2.4 * tilt), X(g, r3, .0005), X(g, g.noise(P, 34, 2, .5), .00035), X(g, sh, .00010))), X(g, inv(g, on), gr, .0006), X(g, chip, -.0011))
     finish(m, g, col, ro, hh, coat=coat, r=.0025, glow=lit(g, col) if street else None)
+def brick(m, base, course=.066, depth=.0042, contrast=.95, street=False, amt=1.0, n='red_brick_03', rows=14, joint=.854):
+    """A scanned brick wall that never repeats: every course is some other course of the scan, slid along by some other amount."""
+    g = begin(m); u, v, _ = flat(g); f = g.m('DIVIDE', v, course); row = g.m('FLOOR', f); W = g.white(g.comb(row, 7.0, 3.0)); a, b_, c_ = g.xyz(W[1]); q = g.comb(add(g, g.m('DIVIDE', u, S[n]['size'] * course * rows), a), g.m('DIVIDE', add(g, g.m('FLOOR', X(g, b_, rows)), g.m('FRACT', f), joint), rows), 0.0)
+    P = g.pos(); col = g.vm('MULTIPLY', soften(g, g.vm('MULTIPLY', image(g, n, 'col', q), tuple(1 / c for c in S[n]['mean'])), contrast), tuple(base)); h = g.m('DIVIDE', g.m('SUBTRACT', g.xyz(image(g, n, 'disp', q))[0], S[n]['mid']), S[n]['std'] * 3); ro = g.xyz(image(g, n, 'rough', q))[0]; col = g.vm('SCALE', col, scale=g.rng(g.noise(P, .7, 5, .6), .3, .7, 1.14, .82)); col, r_ = dirt(g, col, add(g, X(g, ro, .8), .08), amt); finish(m, g, col, r_, X(g, h, depth), r=.003, glow=lit(g, col) if street else None)
 def concrete(m, base, n='concrete_wall_007', pu=2.4, pv=1.2, depth=.0011, contrast=.85, rough=.72, holes=False, street=False, amt=1.0, joint=.010, bare=False):
     """Cast walls: the scan's own pits and pour lines, open panel joints, and the plugs the formwork leaves."""
     g = begin(m); u, v, fl = flat(g); U, V_, _ = g.xyz(g.uv()); c, ro, h = scan(g, n, u, v); P = g.pos(); a, b = (U, V_) if street else (u, v); q = lambda t, p: X(g, g.m('SUBTRACT', .5, g.m('ABSOLUTE', g.m('SUBTRACT', g.m('FRACT', g.m('DIVIDE', t, p)), .5))), p)
@@ -85,9 +89,10 @@ def metal(m, base, rough=.42, me=.0, chips=.55, street=False, amt=.8, rust=1.0, 
     col = g.vm('SCALE', tuple(base), scale=X(g, g.rng(lum, .3, 1.7, .78, 1.18), g.rng(big, .3, .7, 1.08, .86))); e = X(g, edges(g, .005), chips); sp = X(g, g.rng(add(g, n, X(g, g.m('SUBTRACT', big, .5), .7)), .72, .78), chips); k = g.m('MAXIMUM', e, sp); ring = X(g, g.rng(add(g, n, X(g, g.m('SUBTRACT', big, .5), .7)), .62, .74), .45 * rust * chips)
     col = g.mix(ring, col, (.075, .030, .012)); col = g.mix(k, col, g.mix(g.rng(n, .4, .7), (.050, .022, .010), (.115, .048, .018)) if rust else (.30, .30, .29)); r_ = add(g, rough, X(g, g.m('SUBTRACT', ro, .4), .35), X(g, k, .35)); col, r_ = dirt(g, col, r_, amt)
     finish(m, g, col, r_, add(g, X(g, k, -.00025), X(g, g.noise(P, 210, 2, .5), .00006), X(g, g.noise(P, 5, 2), .0007)), metal=X(g, me, inv(g, k)) if me else 0.0, coat=coat, r=.0035, glow=lit(g, col) if street else None)
-def wood(m, n, tint=(1, 1, 1), upright=False, rough=.42, coat=.15, contrast=1.0, wear=.6, scale=1.0, amt=.9, turn=None, out=True):
+def wood(m, n, tint=(1, 1, 1), upright=False, rough=.42, coat=.15, contrast=1.0, wear=.6, scale=1.0, amt=.5, base=None, out=True):
     """Boards with the grain along them. tint: over the scan's own average colour."""
-    g = begin(m); u, v, _ = flat(g); mean = S[n]['mean']; along = upright != (n in ('oak_veneer_01', 'walnut_veneer', 'old_wooden_floor_03')); s = g.attr('seed'); c, ro, h = scan(g, n, u, v, turn=along, shift=g.comb(X(g, s, 7.3), X(g, s, 3.1), 0.0), scale=scale); P = g.pos()
+    g = begin(m); u, v, fl = flat(g); k = X(g, fl, 0.0 if upright else 1.0); u, v = add(g, X(g, inv(g, k), u), X(g, k, v)), add(g, X(g, inv(g, k), v), X(g, k, u))      # table tops and floors run along the street, as the fronts do
+    mean = S[n]['mean']; tint = tuple(a / b for a, b in zip(base, mean)) if base else tint; along = upright != (n in ('oak_veneer_01', 'walnut_veneer', 'old_wooden_floor_03')); s = g.attr('seed'); c, ro, h = scan(g, n, u, v, turn=along, shift=g.comb(X(g, s, 7.3), X(g, s, 3.1), 0.0), scale=scale); P = g.pos()
     col = g.vm('MULTIPLY', soften(g, c, contrast), tuple(a * b for a, b in zip(mean, tint))); col = g.vm('SCALE', col, scale=g.rng(g.noise(P, 2.1, 5, .65), .3, .7, 1.12, .82)); e = X(g, edges(g, .006), wear); col = g.mix(e, col, tuple(min(1, 2.0 * a * b) for a, b in zip(mean, tint))); r_ = add(g, X(g, ro, .4), rough - .16, X(g, e, .25)); col, r_ = dirt(g, col, r_, amt, out); finish(m, g, col, r_, X(g, h, .00016), coat=coat, r=.0025)
 def plaster(m, base, n='painted_plaster_wall', depth=.0010, rough=.78, contrast=.8, amt=.7, out=False, cracks=0.0):
     g = begin(m); u, v, _ = flat(g); c, ro, h = scan(g, n, u, v); P = g.pos(); col = g.vm('MULTIPLY', soften(g, c, contrast), tuple(base)); hh = X(g, h, depth)
@@ -150,7 +155,7 @@ def street():
     M = {}
     M['pave'] = paving; M['kerb'] = stone; M['shutter'] = shutter
     M['conc'] = lambda m: concrete(m, (.205, .200, .190), holes=True, street=True); M['concd'] = lambda m: concrete(m, (.105, .100, .094), 'dirty_concrete', 3, 1.5, .0016, street=True); M['concw'] = lambda m: concrete(m, (.25, .222, .185), 'plastered_wall', 1.8, 1.8, .0011, .7, street=True); M['board'] = lambda m: concrete(m, (.17, .168, .16), pu=6, pv=.32, street=True)
-    M['tile'] = lambda m: tiles(m, .227, .060, (.115, .088, .068), (.185, .150, .120), rough=.34, tilt=.012, spots=.5, street=True); M['tileb'] = lambda m: tiles(m, .095, .045, (.030, .062, .070), (.055, .090, .100), rough=.10, tilt=.016, bond=0, street=True)
+    M['tile'] = lambda m: brick(m, (.150, .118, .092), .060, .0034, .85, street=True); M['wood'] = lambda m: wood(m, 'wood_table_worn', base=(.055, .030, .017), contrast=.8); M['tileb'] = lambda m: tiles(m, .095, .045, (.030, .062, .070), (.055, .090, .100), rough=.10, tilt=.016, bond=0, street=True)
     for n, c, r, me in (('metal', (.20, .21, .215), .45, .5), ('metald', (.045, .047, .050), .42, .3), ('metalw', (.44, .43, .40), .42, 0), ('metalg', (.05, .10, .092), .42, 0), ('metalr', (.26, .035, .022), .36, 0)): M[n] = lambda m, c=c, r=r, me=me: metal(m, c, r, me, street=True)
     for n in ('sh_matte', 'sh_gloss', 'sh_metal'): M[n] = lambda m: aged(m, .85, True, grain=.30, gloss=.16, wear=.35, to=(.20, .19, .17))
     for n in ('navy', 'coal', 'sand', 'olive', 'wine', 'cream', 'grey', 'rust', 'sage', 'blush', 'slate'): M['lf_' + n] = lambda m: aged(m, .5, grain=.28, gloss=.0, n='rough_linen', deep=.00022)
@@ -158,19 +163,22 @@ def street():
     for n, s in (('red', 1.5), ('amber', 1.5), ('mag', 1.4), ('cyan', 1.2), ('teal', 1.0), ('warm', 1.6), ('cool', 1.5), ('green', .9), ('gold', 1.5)): M['b_' + n] = lambda m, n=n, s=s: lightbox(m, C.COL[n], s)
     return M
 OAK, CEDAR = (.46, .36, .29), (1.35, 1.15, .95)
+TIMBER = {k: (lambda m, a=a: wood(m, a[0], base=a[1], upright=a[2], rough=a[3], coat=a[4])) for k, a in dict(      # the rooms' own colours, on scanned wood
+    beech=('ash_veneer', (.290, .152, .068), False, .48, .12), ply=('plywood', (.250, .145, .070), False, .60, 0), walnut=('walnut_veneer', (.102, .042, .018), False, .36, .5), veneer=('walnut_veneer', (.122, .049, .021), True, .34, .45), panelw=('walnut_veneer', (.083, .033, .015), True, .46, .15), tablew=('walnut_veneer', (.145, .060, .025), False, .30, .6),
+    deskw=('oak_veneer_01', (.335, .205, .096), False, .32, .5), plyw=('plywood', (.305, .180, .082), False, .40, .35), stage=('teak_veneer', (.200, .112, .053), False, .36, .4), slat=('teak_veneer', (.165, .073, .030), False, .38, .4), lamx=('bamboo_veneer', (.445, .270, .102), False, .36, .3), lamz=('bamboo_veneer', (.405, .242, .090), True, .36, .3), lamd=('bamboo_veneer', (.185, .097, .037), False, .36, .3), lamdz=('bamboo_veneer', (.185, .097, .037), True, .36, .3)).items()}
 SHOP = {      # by the names the shop's own files use
     '*': dict(concd=lambda m: concrete(m, (.105, .100, .094), 'dirty_concrete', bare=True), concw=lambda m: concrete(m, (.150, .145, .135), 'granular_concrete', depth=.0009, contrast=1.0, rough=.60, bare=True)),
     'station': dict(gtile=lambda m: tiles(m, .148, .074, (.020, .088, .080), (.044, .142, .124), rough=.07, tilt=.014, craze=.45, gap=.004, amt=.8), duct=lambda m: metal(m, (.24, .265, .255), .45, 0, .5, amt=.8), tactile=lambda m: guide(m, True)),
-    'school': dict(tile=lambda m: tiles(m, .227, .060, (.205, .092, .068), (.300, .150, .115), (.16, .145, .125), rough=.42, tilt=.012, spots=.75, gap=.008), mator=lambda m: ribmat(m, (.050, .115, .080)), brass2=lambda m: wood(m, 'oak_veneer_01', (1.25, 1.10, .92), True, .5, .05, 1.1)),
-    'workshop': dict(signb=lambda m: metal(m, (.028, .072, .086), .40, 0, .75, amt=1.0), metalg=lambda m: metal(m, (.030, .075, .066), .38, 0, .9, amt=1.0), metalw=lambda m: metal(m, (.33, .32, .29), .42, 0, .8, amt=1.0), warmp=lambda m: wired(m, (1, .60, .30), .42), shutter=lambda m: shutter(m, (.115, .125, .130), street=False)),
+    'school': dict(tile=lambda m: brick(m, (.235, .112, .082)), mator=lambda m: ribmat(m, (.050, .115, .080)), brass2=lambda m: wood(m, 'oak_veneer_01', (1.25, 1.10, .92), True, .5, .05, 1.1)),
+    'workshop': dict(floorb=lambda m: wood(m, 'old_wooden_floor_03', base=(.150, .088, .046), rough=.50, coat=.1, wear=0, amt=.8), signb=lambda m: metal(m, (.028, .072, .086), .40, 0, .75, amt=1.0), metalg=lambda m: metal(m, (.030, .075, .066), .38, 0, .9, amt=1.0), metalw=lambda m: metal(m, (.33, .32, .29), .42, 0, .8, amt=1.0), warmp=lambda m: wired(m, (1, .60, .30), .42), shutter=lambda m: shutter(m, (.115, .125, .130), street=False)),
     'jobs': dict(oak=lambda m: wood(m, 'oak_veneer_01', OAK, False, .40, .3, 1.2), oakz=lambda m: wood(m, 'oak_veneer_01', OAK, True, .40, .3, 1.2)),
     'post': dict(vermil=lambda m: metal(m, (.50, .022, .012), .27, 0, .45, coat=.6), clay=lambda m: plaster(m, (.42, .30, .175), 'clay_plaster', .0016, .9, .8, .6), indigo=lambda m: cloth(m, (.010, .022, .085), fade=.45)),
 }
 def apply():
-    import re; seen = set(); ST = street(); n = 0; skip = re.compile(r'glow|glass|pane|live|crt|tube|bulb|lamp|led|paper|washi|leaf|green|ink|silk|chalk|text|halo|blind|picture|outside|shelf|fares|fareui|drinks|digit|game|smoke|water|coffee|icecream|warmp')
+    import re; seen = set(); ST = street(); n = 0; skip = re.compile(r'letterw|cork|platem|glow|glass|pane|live|crt|tube|bulb|lamp|led|paper|washi|leaf|green|ink|silk|chalk|text|halo|blind|picture|outside|shelf|fares|fareui|drinks|digit|game|smoke|water|coffee|icecream|warmp')
     for o in bpy.data.objects:
         col = o.users_collection[0].name if o.users_collection else ''
-        if o.type != 'MESH' or col not in ('City', 'Shops', *SHOP): continue
+        if o.type != 'MESH' or col not in ('City', 'Shops', 'arcade', *SHOP): continue
         for s in o.material_slots:
             m = s.material
             if not m or m.name in seen: continue
@@ -180,8 +188,8 @@ def apply():
                 if '.' in m.name or b not in ST: continue
                 f = ST[b]
             else:
-                f = SHOP[col].get(b, SHOP['*'].get(b, 0))
-                if f == 0: f = None if col == 'arcade' or skip.search(b) else (lambda m: aged(m, .8, False, wear=.0))
+                f = TIMBER.get(b) if col == 'arcade' else SHOP[col].get(b, TIMBER.get(b, SHOP['*'].get(b, 0)))
+                if f == 0: f = None if col == 'arcade' or skip.search(b) else (lambda m: aged(m, .45, False, wear=.0))
             seen.add(m.name)
             if f: f(m); n += 1
     print(f'[skins] {n} materials')
