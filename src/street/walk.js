@@ -7,7 +7,7 @@ const norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cro
 const WAIT = .32, BLEND = .35;      // seconds: the pause before the first step, and the change out of the live street, which is over by then
 export class Walk {
     /** street: a Street. meta: keys.json. ways: ways.json. fetched(name, kind) -> the compressed file. */
-    constructor(street, meta, { drips, ...ways }, fetched, opt = {}) { Object.assign(this, { st: street, opt, route: new Route(ways), keys: new Keys(street.gl, QUAD, meta, fetched, opt.phone ? 4 : 5), budget: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], look: [0, 0], aim: null, xray: 0, s: 0, slip: 0 }); this.still = new Float32Array(40); if (drips) this.drops = new Drops(street.gl, drips); this.trip = new Trip(this.route.line('main', 0, this.route.end)); }
+    constructor(street, meta, { drips, ...ways }, fetched, opt = {}) { Object.assign(this, { st: street, opt, route: new Route(ways), keys: new Keys(street.gl, QUAD, meta, fetched, opt.phone ? 4 : 5), budget: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], look: [0, 0], aim: null, xray: 0, s: 0, slip: 0 }); this.still = new Float32Array(40); if (drips) this.drops = new Drops(street.gl, drips); this.tour = this.route.tour(); this.trip = this.tour.trip; }
     /** The first pictures, so that whoever sets out does not wait. */
     async load() { await this.keys.near([this.trip.at(0), this.trip.at(3)]); if (this.dead || this.st.dead) return; this.warm(); this.ready = true; this.ahead(); }
     /** Where the walker is: { way, d }. */
@@ -18,7 +18,8 @@ export class Walk {
     /** Ask for what comes next. Whoever is led only needs what lies on the way; whoever strolls may turn round, or be drawn to a door nearby. */
     ahead() {
         const { trip, s, leg } = this, dir = leg ? Math.sign(leg.b - leg.a) || 1 : this.speed < -.2 ? -1 : 1, p = [trip.at(s)]; this.keys.near([p[0], trip.at(s + 2.6 * dir), trip.at(s + 5 * dir), trip.at(s - 2 * dir)]).catch(() => {});
-        for (let d = 2; d < (leg ? 60 : 36); d += 2) { p.push(trip.at(s + d * dir)); if (!leg && d < 9) p.push(trip.at(s - d * dir)); } if (!leg) { const { way, d } = this.here; if (way === 'main') for (const k of this.route.shops) { const w = this.route.ways[k]; if (Math.abs(w.at + 4 - d) < 9) for (let q = 2; q < w.len; q += 2.4) p.push(this.route.at(k, q)); } } this.keys.plan(p);
+        for (let d = 2; d < (leg ? 60 : 36); d += 2) { p.push(trip.at(s + d * dir)); if (!leg && d < 9) p.push(trip.at(s - d * dir)); } const k = this.parked, w = this.route.ways[k]; if (w && k !== 'main') for (let q = w.door + 1.5; q < w.len + 1.5; q += 1.5) p.splice(4, 0, this.route.at(k, Math.min(q, w.len)));      // whoever stands at a door may go in
+        this.keys.plan(p);
     }
     free() { this.dead = true; this.ready = false; this.keys.free(); this.drops?.free(); [this.main, ...(this.chain || [])].forEach(t => t?.free()); }
     size(w, h) { if (this.main?.w === w && this.main?.h === h) return; [this.main, ...(this.chain || [])].forEach(t => t?.free()); this.main = target(this.st.gl, w, h); this.chain = []; for (let i = 1; i <= 7; i++) this.chain.push(target(this.st.gl, Math.max(4, w >> i), Math.max(4, h >> i))); }
@@ -44,17 +45,27 @@ export class Walk {
     /** A finger or the pointer on the water. */
     ripple(x, y, k = 1) { const c = this.cam; if (!c) return; const p = [(x * c.map[0] + c.map[2]) * 2 - 1, (y * c.map[1] + c.map[3]) * 2 - 1], d = norm(c.F.map((f, i) => f + c.R[i] * p[0] * c.tan[0] - c.U[i] * p[1] * c.tan[1])); if (d[2] > -.01) return; const l = -c.loc[2] / d[2], { rips } = this.st; rips.unshift([c.loc[0] + d[0] * l, c.loc[1] + d[1] * l, this.st.t, k]); rips.length = Math.min(rips.length, 10); return true; }
     /** Set out from the opening view, or from the inside of a shop. beat: milliseconds between frames before that, on this screen and in this power mode. */
-    begin(shop = null, beat = 16.7) { const { ways } = this.route; Object.assign(this, { from: shop ? 'room' : 'street', beat, late: [], wait: 0, time: 0, end: null, arrived: 0, held: false, rate: 1, xray: 0, step: 0, speed: 0, times: [], leg: null, trip: new Trip(shop ? this.route.path({ way: shop, d: ways[shop].len }, { way: shop, d: ways[shop].door }) : this.route.line('main', 0, this.route.end)), s: 0, slip: 0 }); this.stay(); this.slip = 0; return this; }
+    begin(shop = null, beat = 16.7) { const { ways } = this.route; Object.assign(this, { from: shop ? 'room' : 'street', beat, late: [], wait: 0, time: 0, end: null, arrived: 0, held: false, rate: 1, xray: 0, step: 0, speed: 0, times: [], leg: null, trip: new Trip(shop ? this.route.path({ way: shop, d: ways[shop].len }, { way: shop, d: ways[shop].door }) : [this.route.at('main', 0)]), s: 0, slip: 0, want: 0, stop: -1 }); if (!shop) { this.stay(); this.slip = 0; this.rested = 9; } return this; }
     /** Be led to a place: a shop's room (way, 'room'), its pavement (way, 'door'), or the opening view ('main', 0). pace: metres a second. */
     go(way, d, pace = 5.5) {
         const w = this.route.ways[way], to = { way, d: d === 'room' ? w.len : d === 'door' ? w.door : d }; this.onto(new Trip(this.route.path(this.here, to)), 0); const l = this.trip.len; this.leg = { a: 0, b: l, p: 0, to: d === 'room' ? 'room' : way === 'main' && !d ? 'street' : 'stay', way, secs: Math.max(1.4, Math.min(12, l / pace)) }; this.skip = false; this.ahead(); return this;
     }
-    /** Stand here; from now on the visitor does the walking (push, step): back to the opening view one way, down to the end of the street the other. */
+    /** Stand here; from now on the visitor does the walking (push, step): from door to door, back to the opening view one way, to the end of the street the other. */
     stay() {
-        this.leg = null; this.skip = false; const at = this.here, { route } = this, main = { way: 'main', d: route.end }, on = at.way === 'main' ? null : route.path(at, main); if (on) { const a = new Trip(route.path({ way: 'main', d: 0 }, at)); this.onto(new Trip([...a.p, ...on.slice(1)]), a.len); } else { const m = new Trip(route.line('main', 0, route.end)); this.onto(m, Math.min(at.d / route.end, 1) * m.len); } this.want = this.s; this.off = at.way !== 'main'; return this;
+        this.leg = null; this.skip = false; const { trip, stops } = this.tour, p = this.pos; let n = 0, best = Infinity; trip.p.forEach((q, i) => { const m = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]) + 3 * Math.hypot(q[3] - p[3], q[4] - p[4], q[5] - p[5]) + (q[10] === p[10] ? 0 : 1); if (m < best) { best = m; n = i; } });
+        this.onto(trip, trip.m[n]); this.want = this.s; this.speed = 0; this.glide = 0; this.stop = stops.findIndex(q => Math.abs(q.s - this.s) < .5); this.rested = 0; return this;
     }
-    /** Walk on by so many metres, back if less than nothing. */
-    push(m) { if (!this.leg && !this.arrived) this.want = Math.max(0, Math.min(this.trip.len, this.want + m)); }
+    /** The shop whose door this is, 'main' at either end of the street, null on the way. */
+    get parked() { return !this.leg && this.stop >= 0 ? this.tour.stops[this.stop].way : null; }
+    /** The stops on either side. */
+    get ends() { const { stops } = this.tour, n = stops.findIndex(q => q.s > this.s + .01), i = this.stop; return i >= 0 ? [Math.max(0, i - 1), Math.min(stops.length - 1, i + 1)] : n < 0 ? [stops.length - 2, stops.length - 1] : [Math.max(0, n - 1), n]; }
+    /** Walk on by so many metres, back if less than nothing. A step or two is a step or two; more than that leads on to the next door, and there a new push is needed. A push the other way stops the walker. */
+    push(m) {
+        const now = performance.now(), fresh = now - (this.pushed ?? -1e9) > 220, dir = Math.sign(m); if (!m) return; this.pushed = now; if (this.leg || this.arrived) return; const { stops } = this.tour;
+        if (this.stop >= 0) { if (!(fresh && this.rested > .35 || this.rested > 1.6)) return; const to = this.stop + dir; if (!stops[to]) return; this.span = [stops[Math.min(to, this.stop)].s, stops[Math.max(to, this.stop)].s]; this.stop = -1; this.glide = 0; this.went = 0; this.dir = dir; }
+        else if (dir !== this.dir) { if (this.glide || Math.abs(this.want - this.s) > 1) this.want = this.s; this.dir = dir; this.glide = 0; this.went = 0; }
+        this.went += Math.abs(m); this.want = Math.max(this.span[0], Math.min(this.span[1], this.want + m)); if (this.went > 3.4) this.glide = dir;
+    }
     /** One frame. False while walking, then 'room' or 'street': who draws from now on. room: null until it can be drawn. old: the shop just left, until it has faded. */
     frame(t, dt, room, old = room) {
         const { st, from } = this, before = () => { if (from === 'room') { if (old) { old.fade = old.goal = 1; old.frame(t, dt); } } else { st.zoom = null; st.fade = 1; st.frame(t, dt); } }; if (!this.time || t - (this.asked ?? 0) > .12) { this.asked = t; this.ahead(); }
@@ -67,7 +78,7 @@ export class Walk {
             if ((this.time > WAIT || from === 'room') && !this.skip && !(l.to === 'room' && !room && this.here.way === l.way && this.here.d > this.route.ways[l.way].door)) l.p = Math.min(1, l.p + dt * this.rate / l.secs);      // the last steps need the room to walk to
             const x = l.p, f = x < .22 ? x * x / .44 / .78 : x > .78 ? 1 - (1 - x) ** 2 / .44 / .78 : (x - .11) / .78; this.s = l.b * f; if (x >= 1 || this.skip) { if (l.to === 'room') end = room?.base ? 'room' : null; else if (l.to === 'street') end = 'street'; else { this.s = l.b; this.stay(); } }
         } else {
-            if (this.step) this.push(this.step * 5.5 * dt); const v = Math.max(-9, Math.min(9, (this.want - this.s) * 4)) * this.rate; this.speed += (v - this.speed) * ease(9); this.s = Math.max(0, Math.min(this.trip.len, this.s + this.speed * dt)); const { way, d } = this.here; if (this.off && way === 'main') { const w = this.want - this.s; const m = new Trip(this.route.line('main', 0, this.route.end)); this.off = false; this.onto(m, d / this.route.end * m.len); this.want = Math.max(0, Math.min(this.trip.len, this.s + w)); }
+            if (this.step) this.push(this.step * 5.5 * dt); this.rested += dt; if (this.stop < 0 && this.glide && !this.step && !this.gripped && performance.now() - this.pushed > 260) this.want = this.span[this.glide > 0 ? 1 : 0]; const v = Math.max(-8, Math.min(8, (this.want - this.s) * 3)) * this.rate; this.speed += (v - this.speed) * ease(9); this.s = Math.max(0, Math.min(this.trip.len, this.s + this.speed * dt)); if (this.stop < 0) { const n = this.tour.stops.findIndex(q => Math.abs(q.s - this.want) < .01); if (n >= 0 && Math.abs(this.s - this.want) < .12) { this.stop = n; this.rested = 0; this.glide = 0; } }
             if (this.want <= 0 && this.s < .08 && this.time > .6) end = 'street';
         }
         if (end || this.arrived) { this.end ??= end; this.arrived += dt / (this.skip || this.end === 'room' ? .5 : BLEND); } else this.end = null;

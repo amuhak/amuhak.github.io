@@ -13,6 +13,16 @@ export class Route {
     cross(from, a, to, b, turn) {
         const n = Math.ceil(TURN / STEP); return Array.from({ length: n + 1 }, (_, i) => { const u = i / n, o = turn ? TURN * (u * u - u) * .7 : TURN * u, k = smooth(u), p = this.at(from, a + o), q = this.at(to, b + o); return p.map((v, j) => j > 9 ? (k < .5 ? v : q[j]) : v + (q[j] - v) * k); });
     }
+    /** From one shop's door to one further down: back off, turn past the street, and up to the next, without returning to the middle of the road when both are on the same side. */
+    hop(f, t) {
+        const w = this.ways, A = w[f.way].at, B = w[t.way].at, side = k => Math.sign(w[k].path.at(-1)[0]), a = side(f.way) === side(t.way) ? 16 : 10, b = A + a - B + 1.5, back = this.line(f.way, f.d, a);
+        return b >= 0 ? [...back, ...this.cross(f.way, a, t.way, Math.min(b, t.d - 3), 1), ...this.line(t.way, Math.min(b, t.d - 3), t.d)] : [...back, ...this.cross(f.way, a, 'main', A + a + 1.5, 1), ...this.line('main', A + a + 1.5, B), ...this.line(t.way, 0, t.d)];
+    }
+    /** What scrolling follows: up to every door in turn, then to the end of the street. stops: { way, s }, s in metres along the trip. */
+    tour() {
+        const w = this.ways, P = [], stops = []; let f = { way: 'main', d: 0 }; for (const way of [...this.shops].sort((a, b) => w[a].at - w[b].at)) { const t = { way, d: w[way].len - w[way].door < 2 ? w[way].len : w[way].door }; P.push(...this.path(f, t)); stops.push({ way, s: new Trip(P).len }); f = t; }
+        P.push(...this.path(f, { way: 'main', d: this.end })); const trip = new Trip(P); return { trip, stops: [{ way: 'main', s: 0 }, ...stops, { way: 'main', s: trip.len }] };
+    }
     /** The points from { way, d } to { way, d }. */
     path(f, t) {
         const { ways: w, end } = this; if (f.way === t.way) return this.line(f.way, f.d, t.d);
@@ -25,7 +35,7 @@ export class Route {
             const X = f.way, A = w[X].at; if (t.d <= A) return [...this.line(X, f.d, 0), ...this.line('main', A, t.d)];
             return f.d <= JOIN ? [...this.cross(X, f.d, 'main', A + f.d, 0), ...this.line('main', Math.min(end, A + f.d + TURN), t.d)] : [...this.line(X, f.d, JOIN), ...this.cross(X, JOIN, 'main', A + JOIN, 1), ...this.line('main', A + JOIN, t.d)];
         }
-        const a = w[f.way].at, b = w[t.way].at, m = b > a ? Math.max(a + JOIN, Math.min(b, end)) : a; return [...this.path(f, { way: 'main', d: m }), ...this.path({ way: 'main', d: m }, t)];
+        if (w[t.way].at >= w[f.way].at && f.d >= 16) return this.hop(f, t); const a = w[f.way].at, b = w[t.way].at, m = b > a ? Math.max(a + JOIN, Math.min(b, end)) : a; return [...this.path(f, { way: 'main', d: m }), ...this.path({ way: 'main', d: m }, t)];
     }
 }
 /** A line of points to walk along, measured in metres. */
