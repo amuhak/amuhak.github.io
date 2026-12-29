@@ -31,8 +31,8 @@ export function mirror(gl, canvas) {
     const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameteri(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 8);
     return { t, refresh() { gl.bindTexture(gl.TEXTURE_2D, t); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas); gl.generateMipmap(gl.TEXTURE_2D); }, free() { gl.deleteTexture(t); } };
 }
-export function target(gl, w, h) {       // linear light, 4 bytes a pixel
-    const t = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R11F_G11F_B10F, w, h);
+export function target(gl, w, h, kind = gl.R11F_G11F_B10F) {       // linear light, 4 bytes a pixel
+    const t = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, 1, kind, w, h);
     const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     return { t, f, w, h, free() { gl.deleteTexture(t); gl.deleteFramebuffer(f); } };
 }
