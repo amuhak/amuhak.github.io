@@ -11,7 +11,7 @@ export async function open(ctx) {
     function drawBoard() {
         b.fillStyle = '#040505'; b.fillRect(0, 0, BW, BH); const w = (BW - 60) / cols, h = (BH - 78) / rows, S = tall ? 26 : Math.min(h * .66, 34), X = tall ? [w * .60, w * .77, w * .94] : [w * .60, w * .775, w * .95];
         for (let c = 0; c < cols; c++) {
-            const x = 30 + c * w + c * 14; [['都市 CITY', 0], ['MIN', X[0]], ['MEAN', X[1]], ['MAX', X[2]]].forEach(([s, q]) => text(b, s, x + q, 46, 22, DIM, { a: q ? 'right' : 'left', gap: 1 }));
+            const x = 30 + c * w + c * 14; [['都市 CITY', 0], ['°C', X[0] - 58], ['MIN', X[0]], ['MEAN', X[1]], ['MAX', X[2]]].forEach(([s, q]) => text(b, s, x + q, 46, 22, DIM, { a: q ? 'right' : 'left', gap: 1 }));
             for (let i = 0; i < rows; i++) { const n = names[at * page + c * rows + i]; if (!n) continue; const y = 72 + h * (i + .72), q = sum.get(n); if (i % 2) { b.fillStyle = 'rgba(255,190,120,.045)'; b.fillRect(x - 10, y - h * .72, w - 8, h); } text(b, n, x, y, S, '#ffe4bf'); const v = q ? [deg(q[1]), deg(q[3] / q[0]), deg(q[2])] : ['–', '–', '–']; v.forEach((s, j) => text(b, s, x + X[j], y, S, q ? [COOL, AMBER, HOT][j] : 'rgba(255,214,170,.25)', { a: 'right', f: M, w: j === 1 ? 500 : 400 })); }
         }
     }

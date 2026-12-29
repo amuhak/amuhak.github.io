@@ -90,7 +90,7 @@ void main() {
 const mul = (a, b) => { const o = new Float32Array(16); for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) for (let k = 0; k < 4; k++) o[i * 4 + j] += a[k * 4 + j] * b[i * 4 + k]; return o; };
 const ss = (a, b, x) => { x = Math.min(1, Math.max(0, (x - a) / (b - a))); return x * x * (3 - 2 * x); }, pulse = (t, a, up, down) => t < a ? Math.exp(-(((t - a) / up) ** 2)) : Math.exp(-(((t - a) / down) ** 2));
 export class Koi {
-    /** data: koi.bin, unpacked. pose: { at, yaw, pitch, bank, scale, bend, round }. round: its way, a figure of eight along the street: { a: metres to each end, k: how wide, low, high: metres down at the near end and up at the far one, secs }. */
+    /** data: koi.bin, unpacked. pose: { at, yaw, pitch, bank, scale, bend, round }. round: its way, a figure of eight along the street: { a: metres to each end, k: how wide, near: how much of a towards the visitor, low, high: metres down at the near end and up at the far one, secs }. */
     constructor(gl, data, pose) {
         const [nv, nt, ns] = new Uint32Array(data, 0, 3), V = new Int16Array(data, 16, nv * 18), S = new Int16Array(data, 16 + nv * 36, ns * 12), T = new Uint32Array(data, 16 + (nv * 36 + ns * 24 + 3 & ~3), nt * 3), weave = (a, n, k) => { const o = new Int16Array(n * k); for (let c = 0; c < k; c++) for (let i = 0; i < n; i++) o[i * k + c] = a[c * n + i]; return o; };
         Object.assign(this, { gl, nt, ns, pose, born: null, level: 0 }); this.fins = this.split(weave(V, nv, 18), T); this.p = [[BODY_V, BODY_F], [DUST_V, DUST_F], [QUAD, LIGHT], [QUAD, LAY], [SAT_V, DUST_F]].map(q => program(gl, ...q)); this.wait = [...this.p]; this.plain = gl.createVertexArray();
@@ -111,7 +111,7 @@ export class Koi {
     boot(t, early) { if (this.born !== null) return; this.born = early ? t - 60 : t; this.calm = !!early; this.next = t + 6; }
     /** The figure of eight as points an equal step apart: [x, y, z, heading, turn per metre, climb], from where it rests and back there. */
     round() {
-        const { pose } = this, { a, k, low, high } = pose.round, N = 720, P = Array.from({ length: N + 1 }, (_, i) => { const v = Math.PI / 2 + i / N * 2 * Math.PI, c = Math.cos(v), s = Math.sin(v), q = 1 + s * s, l = a * c / q; return [k * l * s, l > 0 ? l * .74 : l, l > 0 ? -low * ss(0, a, l) : high * ss(0, a, -l)]; });
+        const { pose } = this, { a, k, low, high, near = .74 } = pose.round, N = 720, P = Array.from({ length: N + 1 }, (_, i) => { const v = Math.PI / 2 + i / N * 2 * Math.PI, c = Math.cos(v), s = Math.sin(v), q = 1 + s * s, l = a * c / q; return [k * l * s, l > 0 ? l * near : l, l > 0 ? -low * ss(0, a, l) : high * ss(0, a, -l)]; });
         const m = [0]; for (let i = 1; i <= N; i++) m.push(m[i - 1] + Math.hypot(...P[i].map((v, j) => v - P[i - 1][j]))); const len = m[N], M = 240, E = []; let j = 0; for (let i = 0; i <= M; i++) { const s = i / M * len; while (j < N - 1 && m[j + 1] < s) j++; const f = (s - m[j]) / (m[j + 1] - m[j]); E.push(P[j].map((v, n) => v + (P[j + 1][n] - v) * f)); }
         const at = i => E[(i + M) % M], h = E.map((_, i) => { const p = at(i - 1), q = at(i + 1); return [Math.atan2(p[0] - q[0], q[1] - p[1]), Math.atan2(q[2] - p[2], Math.hypot(q[0] - p[0], q[1] - p[1]))]; }); for (let i = 1; i <= M; i++) h[i][0] -= 2 * Math.PI * Math.round((h[i][0] - h[i - 1][0]) / 2 / Math.PI);
         return E.map((p, i) => { const b = Math.min(M, i + 6), c = Math.max(0, i - 6); return [...p, h[i][0], (h[b][0] - h[c][0]) / ((b - c) / M * len), h[i][1]]; });
