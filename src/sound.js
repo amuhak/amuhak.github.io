@@ -8,10 +8,10 @@ import bitsM4a from './art/sound/bits.m4a';
 import AT from './art/sound/bits.json';
 const OVER = 2, opus = () => { const a = document.createElement('audio'); return a.canPlayType('audio/ogg; codecs="opus"') !== ''; };
 export class Sound {
-    /** fetched(url) -> Response, with the site's own retries. */
-    constructor(fetched) { this.fetched = fetched; this.last = {}; }
+    /** c: the AudioContext, made within the click. fetched(url) -> Response, with the site's own retries. */
+    constructor(c, fetched) { this.c = c; this.fetched = fetched; this.last = {}; }
     async on() {
-        this.want = true; const c = this.c ??= new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); c.resume();
+        this.want = true; const { c } = this; c.resume();
         this.ready ??= (async () => {
             const o = opus(), get = async (a, b) => { const r = await this.fetched(o ? a : b), d = await r.arrayBuffer(); return new Promise((ok, no) => c.decodeAudioData(d, ok, no)); };
             this.all = new GainNode(c, { gain: 0 }); const soft = new DynamicsCompressorNode(c, { threshold: -14, ratio: 4, attack: .004, release: .2 }); this.all.connect(soft).connect(c.destination); this.near = new GainNode(c, { gain: 1 }); this.near.connect(this.all);
