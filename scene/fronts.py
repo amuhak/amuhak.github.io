@@ -192,7 +192,7 @@ def post(k, P):
     # the curtain hangs from its own pole, in four pieces
     b = k.b; P.pole(b, (-1.04, f - .12, 2.27), (1.04, f - .12, 2.27), .019, 'bamx', 9, .30); w = 1.92 / 4
     for i in range(4):
-        a = -.96 + w * i; q = lambda x, z, i=i: f - .12 + (.012 + .030 * (2.26 - z)) * math.sin(x * 21 + i * 1.7) + .035 * (2.26 - z) * math.sin(i * 2.1 + 1); X = np.linspace(a + .008, a + w - .008, 41); Z = np.linspace(1.72 + .01 * (i % 2), 2.255, 9); b.M = Matrix(); b.loft([[(x, q(x, z), z) for x in X] for z in Z], 'indigo', False); xc = a + w / 2; drape(b, '〒郵便局'[i], (xc, 0, 1.985), .36, 'dye', lambda x, z, q=q: q(x, z) - .0025, bold=BRUSH)
+        a = -.96 + w * i; q = lambda x, z, i=i: f - .12 + (.010 + .052 * (2.26 - z)) * (math.sin(x * 17 + i * 1.7) + .45 * math.sin(x * 37 + i * 2.9 + 2.2 * (2.26 - z))) + .035 * (2.26 - z) * math.sin(i * 2.1 + 1); X = np.linspace(a + .008, a + w - .008, 41); Z = np.linspace(1.72 + .01 * (i % 2), 2.255, 9); b.M = Matrix(); b.loft([[(x, q(x, z), z) for x in X] for z in Z], 'indigo', False); xc = a + w / 2; drape(b, '〒郵便局'[i], (xc, 0, 1.985), .36, 'dye', lambda x, z, q=q: q(x, z) - .0025, bold=BRUSH)
     k.done('curtain', smooth=60)
     # a little roof of split poles over the door side of the pavement
     b = k.b; b.M = Matrix(); e = .92; zz = lambda y: 2.72 + (y - (f - e)) * .36
