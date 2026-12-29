@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 // The speed test's page. Its letter box is played by the test: nothing here reaches the network.
 async function box(page, answer = 204) { const got = []; await page.route(/^https:/, r => { const q = r.request(); if (q.method() === 'POST') got.push(JSON.parse(q.postData())); return r.fulfill({ status: q.method() === 'OPTIONS' ? 204 : answer, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type' } }); }); return got; }
 test('says beforehand what it sends, and stays out of search engines', async ({ page }) => {
-    const got = await box(page); await page.goto('/speed.html'); await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/); await expect(page.locator('#start .small')).toContainText(/device model, browser, screen size, graphics chip/); await expect(page.locator('#go')).toBeVisible(); await page.waitForTimeout(500); expect(got).toHaveLength(0);
+    const got = await box(page); await page.goto('/speed.html'); await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/); await expect(page.locator('#start .small')).toContainText(/device model, browser and system version, screen size, graphics chip/); await expect(page.locator('#go')).toBeVisible(); await page.waitForTimeout(500); expect(got).toHaveLength(0);
     await page.goto('/'); expect(await page.locator('a[href*="speed"]').count()).toBe(0);
 });
 test('measures the real page, shows the result and sends it once', async ({ page, context }) => {

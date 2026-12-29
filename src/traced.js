@@ -30,25 +30,32 @@ async function open(not, tries = 0) {
 async function ready(T, turn) {
     try {
         if (T.lost()) throw new Error(T.lost()); const t0 = performance.now(), P = await Promise.all(packed.p.map(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))); T.fill(view, data, Object.fromEntries(names.map((n, i) => [n, P[i]])), packed.D, packed.tone); P.forEach(b => b.close()); while (!T.ready()) await rest(40);
-        (L.took ??= {})[T.kind] ??= Math.round(performance.now() - t0); T.turn = turn; fit(); const slow = await pace() / (phone ? 150 : 100); if (T.lost()) throw new Error(T.lost()); if (slow > 1) T.k = Math.max(.34, Math.sqrt(1 / slow)); fit(true);
+        (L.took ??= {})[T.kind] ??= Math.round(performance.now() - t0); T.turn = turn; fit(); let slow, h; do { while (document.hidden && !T.lost()) await rest(200); h = hides; slow = await pace() / (phone ? 150 : 100); } while (hides !== h && !T.lost()); /* a tab nobody sees has a clock that ticks once a second */ if (T.lost()) throw new Error(T.lost()); if (slow > 1) T.k = Math.max(.34, Math.sqrt(1 / slow)); fit(true);
     } catch (e) { if (T.kind !== 'webgpu' || want) throw e; await change(turn, e.message); }
 }
 /** Over to the other way, on a canvas of its own: one that was ever asked for WebGPU has no WebGL to give. The last picture stays until there is a new one, unless there is something to say meanwhile. */
 async function change(turn, why, words) {
     const { T } = L, old = canvas; canvas = old.cloneNode(); old.onpointermove = null; for (const k of ['onpointerdown', 'onpointerup', 'onpointercancel']) canvas[k] = old[k]; if (words) { old.replaceWith(canvas); wait.textContent = words; } T.free(); await ready(await open(why, 12), turn); if (words) wait.textContent = ''; else old.replaceWith(canvas);
 }
+let hides = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hides++; if (L.test) L.stop = true; } });
 const on = born => { Object.assign(L, { born, sent: [], quick: false, turning: false }); requestAnimationFrame(frame); };
 /** The chip is gone in the middle of it. */
-async function again(T) { const { born } = L; try { if (T.kind !== 'webgpu') throw new Error(T.lost()); L.born = 0; await ready(T, T.turn); on(born); } catch (e) { console.warn(e); sorry('The graphics chip gave up. Loading the page again starts it afresh.'); } }
+async function again(T) { const { born } = L; try { L.born = 0; if (T.kind !== 'webgpu') throw new Error(T.lost()); await ready(T, T.turn); on(born); } catch (e) { console.warn(e); sorry('The graphics chip gave up. Loading the page again starts it afresh.'); } }
 /** For the speed test: this way and no other, and how fast it is at a size that both ways can do. */
 L.use = async (kind, turn) => { while (L.test) { L.stop = true; await rest(20); } want = kind; L.tested = true; L.born = 0; await change(turn, undefined, `The same view with ${kind === 'webgpu' ? 'WebGPU' : 'WebGL'}`); on(performance.now()); };
-L.race = async k => { const { T } = L; while (L.test) { L.stop = true; await rest(20); } cut(0, true); T.k = k; fit(true); L.rate = 0; await test(); return { rays: Math.round(L.rate), pass: Math.round(L.cost * T.h * 100) / 100, size: [T.w, T.h] }; };
+L.race = async k => { const { T } = L; while (L.test) { L.stop = true; await rest(20); } cut(0, true); T.k = k; fit(true); L.rate = 0; for (let i = 0; i < 5 && !L.rate && !T.lost(); i++) { while (document.hidden) await rest(200); await test(); L.tested = true; } return { rays: Math.round(L.rate), pass: Math.round(L.cost * T.h * 100) / 100, size: [T.w, T.h] }; };
 /** As many pixels as this machine keeps up with; the canvas itself stays as sharp as the screen. */
-function fit(again) { const { T } = L, r = Math.min(devicePixelRatio || 1, 3), w = Math.round(innerWidth * r), h = Math.round(innerHeight * r); canvas.width = w; canvas.height = h; const k = Math.min(1, Math.sqrt((phone ? 5e5 : 2.3e6) / (w * h))) * T.k; T.size(Math.max(64, Math.round(w * k)), Math.max(64, Math.round(h * k))); L.dirty = true; if (T.g || !again) T.look(...T.turn); restart(); }
+function fit(again) { const { T } = L, r = Math.min(devicePixelRatio || 1, 3), w = Math.round(innerWidth * r), h = Math.round(innerHeight * r); canvas.width = w; canvas.height = h; const k = Math.min(1, Math.sqrt((phone ? 5e5 : 2.3e6) / (w * h))) * T.k, was = T.w; T.size(Math.max(64, Math.round(w * k)), Math.max(64, Math.round(h * k))); if (was && L.cost) L.cost *= T.w / was; L.dirty = true; if (T.g || !again) T.look(...T.turn); restart(); }
 function restart() { L.T.reset(); L.T.ask = null; L.rays = 0; L.dirty = true; L.since = performance.now(); }
 // The screen's pace, learnt while the street is still being fetched, and how much of each frame the rays may have: less as soon as frames come late
-let beat = 100, share = .8, roof = 1, last = 0, gaps = [];
-function keep(now) { const gap = now - last; last = now; if (gap > 1500) return; gaps.push(gap); if (gaps.length > 20) gaps.shift(); if (gaps.length > 9) beat = Math.max(4, Math.min(beat, [...gaps].sort((a, b) => a - b)[gaps.length >> 1])); if (L.born) share = gap < beat * 1.6 ? Math.min(Math.max(.9, L.idle ? 4 : share * .97), share + (share < roof || L.idle ? .006 : .0005)) : (roof = Math.max(.5, share * .95), Math.max(.03, share * .85)); }
+let beat = 100, share = .8, roof = 1, last = 0, gaps = [], kept = 0, check = 0;
+function keep(now) {
+    const gap = now - last, mid = () => Math.max(4, [...gaps].sort((a, b) => a - b)[gaps.length >> 1]); last = now; if (gap > 1500) return; gaps.push(gap); if (gaps.length > 20) gaps.shift();
+    // a screen can change its pace (another monitor, a battery saver): every so often a dozen frames go by with hardly any rays, and show it
+    if (kept) { if (gaps.length > 12 || L.turning) { if (gaps.length > 12) beat = mid(); share = kept; kept = 0; check = now + 15000; } return; } if (!L.born) check = now + 15000; else if (now > check && !L.turning) { kept = share; share = 0; gaps = []; return; }
+    if (gaps.length > 9) beat = share > .03 ? Math.min(beat, mid()) : mid();      // late even with hardly any rays: that is the screen as well
+    if (L.born) share = gap < beat * 1.6 ? Math.min(Math.max(.9, L.idle ? 4 : share * .97), share + (share < roof || L.idle ? .006 : .0005)) : (roof = Math.max(.5, share * .95), Math.max(.03, share * .85));
+}
 const watch = now => { if (L.born) return; keep(now); requestAnimationFrame(watch); }; requestAnimationFrame(watch);
 /** One more piece of work: as many rows as fit into this frame's share. What a row costs was measured flat out; how soon the news of it comes back says nothing, on many machines that alone takes three frames. */
 function work(most = Infinity) {
@@ -58,7 +65,7 @@ function work(most = Infinity) {
 }
 /** How long one path for every pixel takes here, in ms, before anybody is watching. */
 async function pace() {
-    const { T } = L; let news = 0; const go = async n => { const t = performance.now(); T.add(n); const f = T.mark(); while (!T.done(f)) await rest(1); const ms = performance.now() - t - news; return f.ms > ms * .7 && f.ms < ms + news ? f.ms : ms; };      // the chip's own clock where there is one, unless it talks nonsense
+    const { T } = L; let news = 0; const go = async n => { const t = performance.now(); T.add(n); const f = T.mark(); while (!T.done(f)) await rest(1); const ms = performance.now() - t - news; return f?.ms > ms * .7 && f.ms < ms + news ? f.ms : ms; };      // the chip's own clock where there is one, unless it talks nonsense
     T.timing = true; await go(8); await go(8); let n = 4, best = Infinity; news = Math.min(await go(n), await go(n), await go(n));      // the first ones also set the chip up. Hardly any rows: that is how long the news alone takes, on some laptops three frames
     for (let more = 4; more;) { n = Math.min(n * 2, T.h * 4); const ms = await go(n); if (ms < 30 && n < T.h * 4) continue; best = Math.min(best, Math.max(ms, .5) / (n - 4)); more = ms > 200 ? 0 : more - 1; n /= 2; }      // a card that was asleep takes a moment to reach its speed
     T.timing = false; L.cost = best; return best * T.h;

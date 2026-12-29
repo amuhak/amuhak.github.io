@@ -66,3 +66,11 @@ for (const [first, dice] of [['webgpu', .1], ['webgl', .9]]) test(`the speed tes
 test('the speed test on a device with WebGL only says that WebGPU is not available', async ({ page }) => {
     test.setTimeout(200_000); await page.addInitScript(() => { Object.defineProperty(navigator, 'gpu', { value: undefined }); }); const [t, b] = await measure(page); expect(t).toMatchObject({ engine: 'webgl', why: 'no WebGPU' }); expect(b.order).toEqual(['webgl']); expect(b.webgpu).toEqual({ available: false, why: 'no WebGPU' }); expect(b.webgl.rays).toBeGreaterThan(1e4); await expect(line(page)).toHaveText(/^WebGPU: not available \(no WebGPU\); WebGL: [\d.]+ million rays a second\.$/);
 });
+test('a tab nobody sees measures nothing: it waits with its measurements, and counts again if it was hidden in between', async ({ page }) => {
+    const hide = v => page.evaluate(v => { Object.defineProperty(document, 'hidden', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }, v); await page.addInitScript(() => { Object.defineProperty(document, 'hidden', { value: true, configurable: true }); });
+    await page.goto('/traced.html?engine=webgl'); await expect(page.locator('#wait')).toContainText('Teaching', { timeout: 60_000 }); await page.waitForTimeout(4000); expect(await page.evaluate(() => [window.live.born ?? null, window.live.cost ?? null])).toEqual([null, null]); await hide(false); await born(page);
+    await page.waitForFunction(() => window.live.test, null, { timeout: 60_000 }); await hide(true); await page.waitForFunction(() => !window.live.test, null, { timeout: 30_000 }); expect(await page.evaluate(() => window.live.rate || null)).toBe(null); await hide(false); await page.waitForFunction(() => window.live.rate, null, { timeout: 60_000 });
+});
+test('when WebGL is lost the page says so and the speed test leaves the rest out', async ({ page }) => {
+    await page.goto('/traced.html?engine=webgl'); await born(page); await page.evaluate(() => window.live.T.gl.getExtension('WEBGL_lose_context').loseContext()); await expect(page.locator('#wait')).toContainText('gave up', { timeout: 20_000 }); expect(await page.evaluate(() => window.live.born)).toBe(0);
+});

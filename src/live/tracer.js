@@ -152,12 +152,12 @@ export class Tracer extends Eye {
     }
     /** Rays so far, a pixel on average. Asks now, answers when the card has got there. */
     count() {
-        const { gl } = this; if (this.ask) { const s = gl.clientWaitSync(this.ask.s, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return null; const a = new Float32Array(32 * 32 * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.ask.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(this.ask.b); gl.deleteSync(this.ask.s); const at = this.ask.at, id = this.ask.id; this.ask = null; let r = 0; for (let i = 0; i < a.length; i += 4) r += a[i]; return { rays: r / 1024 * this.w * this.h, at, id }; }
+        const { gl } = this; if (gl.isContextLost()) { this.ask = null; return { rays: 0 }; } if (this.ask) { const s = gl.clientWaitSync(this.ask.s, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return null; const a = new Float32Array(32 * 32 * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.ask.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(this.ask.b); gl.deleteSync(this.ask.s); const at = this.ask.at, id = this.ask.id; this.ask = null; let r = 0; for (let i = 0; i < a.length; i += 4) r += a[i]; return { rays: r / 1024 * this.w * this.h, at, id }; }
         this.use(this.p.count, { b: this.T[1].t, next: (this.next ?? this.T[1]).t, row: this.row, size: [this.w, this.h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[9].f); gl.viewport(0, 0, 32, 32); gl.drawArrays(gl.TRIANGLES, 0, 3); const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, 32 * 32 * 16, gl.STREAM_READ); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.ask = { b, s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: performance.now(), id: this.id }; gl.flush(); return null;
     }
     /** A mark behind all the work sent so far, and whether the chip has come past it. late: do not wait for it any longer. */
     mark() { const { gl } = this, f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return f; }
-    done(f, late) { const { gl } = this; if (!late && gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED) return false; gl.deleteSync(f); return true; }
+    done(f, late) { const { gl } = this; if (!f) return true; /* the chip is gone */ if (!late && gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED) return false; gl.deleteSync(f); return true; }
     lost() { return this.gl.isContextLost() && 'The graphics chip gave up.'; }
     free() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }
