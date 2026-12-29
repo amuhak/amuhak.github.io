@@ -14,11 +14,11 @@ const names = pics.keys().map(k => k.slice(2, -5)), files = [mesh, depth, tone, 
 async function get(u) { const r = await fetch(u); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); all += +r.headers.get('content-length') || 0; const parts = [], d = r.body.getReader(); for (;;) { const { done, value } = await d.read(); if (done) break; parts.push(value); got += value.length; tell(); } return new Blob(parts, { type: r.headers.get('content-type') }); }
 let told = 0; const tell = () => { const now = performance.now(); if (told && now - told < 2500) return; told = now;      // a screen reader says every one of these
     wait.textContent = `Fetching the street: ${(got / 1e6).toFixed(1)}${all > got ? ` of ${(all / 1e6).toFixed(1)}` : ''} MB`; }, unzip = b => new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
-let packed, data;
+let packed, data; const note = () => { try { return sessionStorage.getItem('photo'); } catch { return null; } };      // a picture was being made when the browser threw the page away
 async function start() {
     wait.textContent = 'Fetching the street'; const T = await open(), [m, d, t, ...p] = await Promise.all(files.map(get)); wait.textContent = `Sorting ${view.tris.toLocaleString('en')} triangles`; await rest(20);
     const [M, D, C] = await Promise.all([unzip(m), unzip(d), t.arrayBuffer()]), w = new Worker(new URL('./live/worker.js', import.meta.url), { type: 'module' }); packed = { p, D, tone: new Uint8Array(C) }; data = await new Promise((ok, no) => { w.onmessage = e => ok(e.data); w.onerror = e => no(new Error(e.message || 'worker')); w.postMessage({ mesh: M, view }, [M]); }); w.terminate();
-    wait.textContent = 'Teaching your graphics chip to trace light'; await ready(T, innerWidth < innerHeight * .85 ? [-.165, 0] : [0, 0]); wait.textContent = ''; body.add('on'); on(performance.now());
+    wait.textContent = 'Teaching your graphics chip to trace light'; await ready(T, innerWidth < innerHeight * .85 ? [-.165, 0] : [0, 0]); wait.textContent = ''; body.add('on'); on(performance.now()); if (note()) $('#photo').click();
 }
 /** The way to the graphics chip: WebGPU where it works, else WebGL. not: why WebGPU is out of the question; tries: for a browser that has to start its graphics afresh after a crash, and has no WebGL to give until then. */
 async function open(not, tries = 0) {
@@ -30,9 +30,11 @@ async function open(not, tries = 0) {
 async function ready(T, turn) {
     try {
         if (T.lost()) throw new Error(T.lost()); const t0 = performance.now(), P = await Promise.all(packed.p.map(b => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))); T.fill(view, data, Object.fromEntries(names.map((n, i) => [n, P[i]])), packed.D, packed.tone); P.forEach(b => b.close()); while (!T.ready()) await rest(40);
-        (L.took ??= {})[T.kind] ??= Math.round(performance.now() - t0); T.turn = turn; fit(); let slow, h; do { while (document.hidden && !T.lost()) await rest(200); h = hides; slow = await pace() / (phone ? 150 : 100); } while (hides !== h && !T.lost()); /* a tab nobody sees has a clock that ticks once a second */ if (T.lost()) throw new Error(T.lost()); if (slow > 1) T.k = Math.max(.34, Math.sqrt(1 / slow)); fit(true);
-    } catch (e) { if (T.kind !== 'webgpu' || want) throw e; await change(turn, e.message); }
+        (L.took ??= {})[T.kind] ??= Math.round(performance.now() - t0); T.turn = turn; await tune(T);
+    } catch (e) { if ((T.kind !== 'webgpu' || want) && !L.photo) throw e; await change(turn, e.message); }
 }
+/** As many pixels as it can trace in good time. */
+async function tune(T) { fit(); let slow, h; do { while (document.hidden && !T.lost()) await rest(200); h = hides; slow = await pace() / (phone ? 150 : 100); } while (hides !== h && !T.lost()); /* a tab nobody sees has a clock that ticks once a second */ if (T.lost()) throw new Error(T.lost()); if (slow > 1) T.k = Math.max(.34, Math.sqrt(1 / slow)); fit(true); }
 /** Over to the other way, on a canvas of its own: one that was ever asked for WebGPU has no WebGL to give. The last picture stays until there is a new one, unless there is something to say meanwhile. */
 async function change(turn, why, words) {
     const { T } = L, old = canvas; canvas = old.cloneNode(); old.onpointermove = null; for (const k of ['onpointerdown', 'onpointerup', 'onpointercancel']) canvas[k] = old[k]; if (words) { old.replaceWith(canvas); wait.textContent = words; } T.free(); await ready(await open(why, 12), turn); if (words) wait.textContent = ''; else old.replaceWith(canvas);
@@ -40,12 +42,12 @@ async function change(turn, why, words) {
 let hides = 0; document.addEventListener('visibilitychange', () => { if (document.hidden) { hides++; if (L.test) L.stop = true; } });
 const on = born => { Object.assign(L, { born, sent: [], quick: false, turning: false }); requestAnimationFrame(frame); };
 /** The chip is gone in the middle of it. */
-async function again(T) { const { born } = L; try { L.born = 0; if (T.kind !== 'webgpu') throw new Error(T.lost()); await ready(T, T.turn); on(born); } catch (e) { console.warn(e); sorry('The graphics chip gave up. Loading the page again starts it afresh.'); } }
+async function again(T) { const { born, photo } = L; try { L.born = 0; if (T.kind !== 'webgpu' && !photo) throw new Error(T.lost()); await ready(T, T.turn); await photo?.back(); on(born); } catch (e) { console.warn(e); sorry(photo?.lost() ?? 'The graphics chip gave up. Loading the page again starts it afresh.'); } }
 /** For the speed test: this way and no other, and how fast it is at a size that both ways can do. */
 L.use = async (kind, turn) => { while (L.test) { L.stop = true; await rest(20); } want = kind; L.tested = true; L.born = 0; await change(turn, undefined, `The same view with ${kind === 'webgpu' ? 'WebGPU' : 'WebGL'}`); on(performance.now()); };
 L.race = async k => { const { T } = L; while (L.test) { L.stop = true; await rest(20); } cut(0, true); T.k = k; fit(true); L.rate = 0; for (let i = 0; i < 5 && !L.rate && !T.lost(); i++) { while (document.hidden) await rest(200); await test(); L.tested = true; } return { rays: Math.round(L.rate), pass: Math.round(L.cost * T.h * 100) / 100, size: [T.w, T.h] }; };
 /** As many pixels as this machine keeps up with; the canvas itself stays as sharp as the screen. */
-function fit(again) { const { T } = L, r = Math.min(devicePixelRatio || 1, 3), w = Math.round(innerWidth * r), h = Math.round(innerHeight * r); canvas.width = w; canvas.height = h; const k = Math.min(1, Math.sqrt((phone ? 5e5 : 2.3e6) / (w * h))) * T.k, was = T.w; T.size(Math.max(64, Math.round(w * k)), Math.max(64, Math.round(h * k))); if (was && L.cost) L.cost *= T.w / was; L.dirty = true; if (T.g || !again) T.look(...T.turn); restart(); }
+function fit(again) { const { T } = L, r = Math.min(devicePixelRatio || 1, 3), [W, H] = L.photo?.frame() ?? [innerWidth, innerHeight], w = Math.round(W * r), h = Math.round(H * r); canvas.width = w; canvas.height = h; const k = Math.min(1, Math.sqrt((phone ? 5e5 : 2.3e6) / (w * h))) * T.k, was = T.w; T.size(Math.max(64, Math.round(w * k)), Math.max(64, Math.round(h * k))); if (was && L.cost) L.cost *= T.w / was; L.dirty = true; if (T.g || !again) T.look(...T.turn); restart(); }
 function restart() { L.T.reset(); L.T.ask = null; L.rays = 0; L.dirty = true; L.since = performance.now(); }
 // The screen's pace, learnt while the street is still being fetched, and how much of each frame the rays may have: less as soon as frames come late
 let beat = 100, share = .8, roof = 1, last = 0, gaps = [], kept = 0, check = 0;
@@ -73,7 +75,7 @@ async function pace() {
 function frame() {
     if (!L.born) return; const { T } = L, now = performance.now(), age = (now - L.born) / 1000; if (T.lost() && !L.test) { again(T); return; } requestAnimationFrame(frame); if (L.test) { last = now; return; } keep(now); if (L.quick && !L.turning) { L.quick = false; restart(); }
     // at first the light comes in slowly enough to be seen; then the line slides in with the other picture
-    const early = now - L.since < 1600 && !reduced && !L.turning, one = T.h * (early ? .34 : 1e9); if (T.g < 16) { T.game(); L.dirty = true; } work(one);
+    const early = now - L.since < 1600 && !reduced && !L.turning, one = T.h * (early ? .34 : 1e9); if (T.g < 16) { T.game(); L.dirty = true; } if (L.job) L.job.step(beat * share); else work(one);
     if (!L.held && !L.slid && age > (reduced ? .3 : 4.2)) { body.add('split'); const x = reduced ? 1 : Math.min(1, (age - 4.2) / 1.8), e = x * x * (3 - 2 * x); cut(.46 * e); if (x === 1) { L.slid = true; setTimeout(() => body.add('knows'), 7000); } } else if (L.held) body.add('split');
     if (L.dirty) { T.show(L.cut); L.dirty = false; if (now - (L.told || 0) > 200) { L.told = now; $('#count').textContent = `Pass ${T.n.toLocaleString('en')}`; } }
     if (!L.tested && age > 8 && !L.turning && !document.hidden) test();
@@ -93,5 +95,7 @@ const sorry = s => { body.remove('on', 'split', 'scored'); wait.textContent = s;
 line.onpointerdown = e => { line.setPointerCapture(e.pointerId); const off = e.clientX - L.cut * innerWidth; line.onpointermove = e => cut((e.clientX - off) / innerWidth, true); }; line.onpointerup = line.onpointercancel = () => { line.onpointermove = null; }; line.onkeydown = e => { const d = { ArrowLeft: -.04, ArrowDown: -.04, ArrowRight: .04, ArrowUp: .04, Home: -1, End: 1 }[e.key]; if (d) { cut(L.cut + d, true); e.preventDefault(); } };
 canvas.onpointerdown = e => { if (!L.born) return; canvas.setPointerCapture(e.pointerId); const { T } = L, [a, b] = T.turn, x = e.clientX, y = e.clientY, k = 1.3 / Math.max(innerWidth, innerHeight); canvas.onpointermove = e => { if (Math.hypot(e.clientX - x, e.clientY - y) < 4 && !L.turning) return; if (L.test) L.stop = true; L.turning = true; body.add('knows'); T.look(a - (e.clientX - x) * k, b + (e.clientY - y) * k); L.turned = true; }; }; canvas.onpointerup = canvas.onpointercancel = () => { canvas.onpointermove = null; if (L.turning) { L.turning = false; } };
 const turned = () => { requestAnimationFrame(turned); if (L.turned && !L.test) { L.turned = false; restart(); L.since = 0; } }; turned();
-addEventListener('keydown', e => { if (e.key === 'Escape') location.href = $('#back').href; }); addEventListener('resize', () => { if (L.born) { if (L.test) L.stop = true; const go = () => L.test ? setTimeout(go, 50) : fit(); go(); } });
+addEventListener('keydown', e => { if (e.key === 'Escape' && !L.photo) location.href = $('#back').href; }); addEventListener('resize', () => { if (L.born) { if (L.test) L.stop = true; const go = () => L.test ? setTimeout(go, 50) : fit(); go(); } });
+// photo mode: a camera instead of the comparison (photo.js), fetched when somebody wants it
+const page = { $, body, wait, phone, view, packed: () => packed, data: () => data, canvas: () => canvas, unzip, rest, fit, tune, restart, on }; $('#photo').hidden = self !== top; /* not inside the speed test */ $('#photo').onclick = async () => { if (!L.born || L.photo) return; try { const { enter } = await import(/* webpackChunkName: "photo" */ './photo.js'); await enter(L, page); } catch (e) { console.warn(e); $('#count').textContent = 'The camera did not arrive'; } };
 cut(0); start().catch(e => { console.warn(e); sorry(/no WebGL2|WebGPU|chip/.test(e.message) ? 'This graphics chip cannot trace the street. A computer or a newer phone can.' : 'The street did not arrive. Loading the page again may help.'); });

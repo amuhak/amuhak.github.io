@@ -89,7 +89,7 @@ module.exports = {
         }),
         new webpack.DefinePlugin({ __BUILD__: JSON.stringify(build.trim().slice(0, 7)) }),
         new Head(),
-        new InlineCss(),
+        new InlineCss({ filter: f => !/^photo\./.test(f) }),      // photo mode's arrives with photo mode
         new CopyWebpackPlugin({
             patterns: [
                 { from: 'robots.txt', to: '.' },
