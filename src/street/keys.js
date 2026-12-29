@@ -41,15 +41,15 @@ ${wet ? `
         float c = max(dot(-d, n), .01), h = sqrt(.8496 + c * c), f = (c - h) / (c + h), l = (h - 1.8496 * c) / (h + 1.8496 * c); o.rgb += texture(mir, clamp(q, vec2(.002), vec2(.998))).rgb * .5 * (f * f + l * l) * far.a;
     }` : ''}
 }`;
-const far = (k, p) => Math.hypot(k.loc[0] - p[0], k.loc[1] - p[1], k.loc[2] - p[2]) + 3.5 * Math.acos(Math.min(1, k.F[0] * p[3] + k.F[1] * p[4] + k.F[2] * p[5]));      // metres, and how far one would have to turn
+const far = (k, p, slack) => { const a = Math.acos(Math.min(1, k.F[0] * p[3] + k.F[1] * p[4] + k.F[2] * p[5])); return Math.hypot(k.loc[0] - p[0], k.loc[1] - p[1], k.loc[2] - p[2]) + 3.5 * a + 14 * Math.max(0, a - slack); };      // metres, how far one would have to turn, and how much of the view this picture would miss
 export class Keys {
     /** meta: keys.json. fetched(name, kind) -> a Blob of a picture, or an ArrayBuffer for 'tiles'. room: how many pictures fit in graphics memory. */
     constructor(gl, quad, meta, fetched, room = 5) {
-        Object.assign(this, { gl, meta, fetched, k: meta.keys.map(q => ({ ...q })), queue: [], busy: 0, pool: Array.from({ length: room }, () => ({ i: -1 })) }); this.p = [program(gl, V, P), program(gl, quad, MIX(false)), program(gl, quad, MIX(true)), program(gl, V, N), program(gl, SCREEN, SHOW)]; this.p.forEach(p => p.check());
+        Object.assign(this, { gl, meta, fetched, slack: .23, k: meta.keys.map(q => ({ ...q })), queue: [], busy: 0, pool: Array.from({ length: room }, () => ({ i: -1 })) }); this.p = [program(gl, V, P), program(gl, quad, MIX(false)), program(gl, quad, MIX(true)), program(gl, V, N), program(gl, SCREEN, SHOW)]; this.p.forEach(p => p.check());
         this.none = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); const wait = this.wait = new Map(); this.unzip = new Worker(new URL('./tiles.js', import.meta.url)); this.unzip.onmessage = ({ data: d }) => { const [ok, no] = wait.get(d.id); wait.delete(d.id); d.error ? no(new Error(d.error)) : ok(d); };
     }
     /** The pictures nearest to a place [x, y, z, looking x, y, z], nearest first. */
-    nearest(p, n = 3, of = this.k) { return of.map(k => [far(k, p), k]).sort((a, b) => a[0] - b[0]).slice(0, n); }
+    nearest(p, n = 3, of = this.k) { return of.map(k => [far(k, p, this.slack), k]).sort((a, b) => a[0] - b[0]).slice(0, n); }
     /** Places the walker will come to, soonest first: their files are fetched in that order, four at a time, and what lies far behind is let go. */
     plan(places) { this.queue = [...new Set(places.flatMap((p, i) => this.nearest(p, i ? 1 : 2).map(q => q[1])))].filter(k => !k.loaded && !k.coming); const held = this.k.filter(k => k.loaded && !k.slot); if (held.length > 40) for (const [, k] of this.nearest(places[0], 99, held).slice(40)) this.drop(k); this.pump(); }
     pump() { while (this.busy < 4 && this.queue.length && !this.dead) { this.busy++; this.fetch(this.queue.shift()).catch(e => { console.warn('A picture of the walk is missing.', e); }).finally(() => { this.busy--; this.pump(); }); } }
