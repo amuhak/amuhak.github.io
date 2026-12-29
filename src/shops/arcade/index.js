@@ -2,6 +2,7 @@
 import { trace } from './glyphs.js';
 import { moon } from './moon.js';
 import { deck } from './deck.js';
+import { here } from '../here.js';
 export const surfaces = { screen: { w: 768, h: 1024 }, keys: { w: 1024, h: 384 } };
 export const sounds = ['key', 'sweep', 'judge', 'sift', 'caught', 'escaped', 'refuse'];
 const AMBER = '#ffcd83', RED = '#ff3f31', CYAN = '#38d6ff', PALE = '#ffe4bf', TAU = Math.PI * 2, CX = 384, CY = 370, R = 222;
@@ -144,5 +145,5 @@ export async function open({ phone, reduced, sound, say, visit, signal }) {
         key(e) { if (e.ctrlKey || e.metaKey || e.altKey) return false; const c = e.key === 'Enter' ? '>' : e.key === 'Backspace' ? '<' : /^[a-z]$/i.test(e.key) ? e.key.toUpperCase() : ''; if (!c || (V.entry === null && c.length && !/[A-Z]/.test(c))) return false; enter(c); return true; },
         close() { if (closed) return; closed = true; worker.terminate(); show = null; tweens = []; form.remove(); for (const c of [screen, soft, lines, board.canvas, sky?.canvas]) if (c) c.width = c.height = 0; }
     };
-    signal?.addEventListener('abort', shop.close, { once: true }); if (signal?.aborted) shop.close(); return shop;
+    signal?.addEventListener('abort', shop.close, { once: true }); if (signal?.aborted) shop.close(); await here(worker, signal); return shop;
 }

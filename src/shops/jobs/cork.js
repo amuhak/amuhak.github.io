@@ -1,5 +1,5 @@
 // Off the main thread: pressed cork, a few thousand pinholes, and paler patches where old notices hung.
-onmessage = ({ data: { w, h, slots } }) => {
+postMessage(0); onmessage = ({ data: { w, h, slots } }) => {
     let s = 5; const r = () => (s = Math.imul(s ^ s >>> 15, 1 | s), s ^= s + Math.imul(s ^ s >>> 7, 61 | s), ((s ^ s >>> 14) >>> 0) / 4294967296);
     const c = 4.6, gw = Math.ceil(w / c) + 3, gh = Math.ceil(h / c) + 3, px = new Float32Array(gw * gh), py = new Float32Array(gw * gh), tone = new Float32Array(gw * gh); for (let i = 0; i < gw * gh; i++) { px[i] = r(); py[i] = r(); const t = r(); tone[i] = t < .045 ? -.8 + r() * .3 : t > .9 ? .3 + r() * .25 : (r() - .5) * .42; }
     const cloud = k => { const W = Math.ceil(w / k) + 2, v = Float32Array.from({ length: W * (Math.ceil(h / k) + 2) }, r), f = t => t * t * (3 - 2 * t); return (x, y) => { const X = x / k | 0, Y = y / k | 0, a = f(x / k - X), b = f(y / k - Y), i = Y * W + X; return (v[i] * (1 - a) + v[i + 1] * a) * (1 - b) + (v[i + W] * (1 - a) + v[i + W + 1] * a) * b - .5; }; }, big = cloud(330), mid = cloud(46), wob = cloud(4);

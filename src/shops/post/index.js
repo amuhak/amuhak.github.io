@@ -4,14 +4,15 @@ import { makeLetter, split, SEAL } from './letter.js';
 import { makeSorter, SIZE } from './sorter.js';
 import { bamboo } from './bamboo.js';
 import { uuid } from './uuid.js';
+import { here } from '../here.js';
 export const surfaces = { letter: { w: 1024, h: 768 }, sorter: SIZE.wide, shoji: { w: 384, h: 384 } };
 export const sounds = ['pen', 'paper', 'stamp', 'scan', 'burn', 'tear'];
 const REPO = 'https://github.com/amuhak/chatapp', SAMPLE = "The rain won't stop. Meet me under the big lantern, and bring an umbrella.";
 
 export async function open(ctx) {
     await Promise.all([['400 40px "Oboro JP"', '朧'], ['500 40px Oboro', 'A'], ['400 40px "Oboro Mono"', '0']].map(a => document.fonts.load(...a))).catch(() => { });
-    const letter = await makeLetter(ctx.reduced, ctx.sound), sorter = makeSorter(ctx.reduced, ctx.sound, ctx.tall), garden = bamboo(ctx.reduced);
-    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), calls = new Map(); let n = 0, closed = false;
+    const worker = new Worker(new URL('./worker.js', import.meta.url), { type: 'module' }), [letter] = await Promise.all([makeLetter(ctx.reduced, ctx.sound), here(worker, ctx.signal)]), sorter = makeSorter(ctx.reduced, ctx.sound, ctx.tall), garden = bamboo(ctx.reduced);
+    const calls = new Map(); let n = 0, closed = false;
     worker.onmessage = ({ data: { id, r, error } }) => { const c = calls.get(id); calls.delete(id); error ? c?.[1](Error(error)) : c?.[0](r); };
     const call = (op, a) => new Promise((ok, no) => { calls.set(++n, [ok, no]); worker.postMessage({ id: n, op, ...a }); });
     const devices = call('devices', { count: 2 }), me = uuid(); let chat; devices.catch(() => { });
