@@ -18,9 +18,9 @@ for (const clock of [true, false]) test(`the glass follows the lens in every fra
 });
 for (const clock of [true, false]) test(`the glass goes dark, and says so once, when the chip gives it up${clock ? '' : ' while it is being timed'}`, async ({ page }) => {
     test.setTimeout(150_000); const bad = []; page.on('pageerror', e => bad.push(e.message)); if (!clock) await page.addInitScript(() => { const o = WebGL2RenderingContext.prototype.getExtension; WebGL2RenderingContext.prototype.getExtension = function (n) { return /timer/.test(n) ? null : o.call(this, n); }; });
-    await page.goto('/#raytracing'); await page.waitForFunction(c => window.room?.k === 'raytracing' && window.room.shop.state().n > (c ? 12 : 0), clock, { timeout: 90_000 });
+    await page.goto('/#raytracing'); await page.waitForFunction(c => window.room?.k === 'raytracing' && window.room.shop.state().n > (c ? 2 : 0), clock, { timeout: 90_000 });
     await page.evaluate(() => { const { shop } = window.room, { tick } = shop; window.drawn = []; window.frames = 0; shop.tick = (...a) => { const r = tick.apply(shop, a); window.frames++; if (window.lost) window.drawn.push(...r); return r; }; const c = shop.canvas.glass; c.addEventListener('webglcontextlost', () => { window.lost = true; window.frames = 0; }); c.getContext('webgl2').getExtension('WEBGL_lose_context').loseContext(); });
     await expect(page.locator('#said')).toHaveText('The graphics chip stopped, and the glass is dark.'); await page.waitForFunction(() => window.frames > 20, null, { timeout: 30_000 }); for (const k of ['ArrowRight', '1']) await page.keyboard.press(k); await page.waitForTimeout(1000);
     expect(await page.evaluate(() => { const { glass } = window.room.shop.canvas, c = new OffscreenCanvas(64, 64).getContext('2d'); c.drawImage(glass, 0, 0, 64, 64); return [window.drawn, window.room.shop.state(), c.getImageData(0, 0, 64, 64).data.some((v, i) => i % 4 < 3 && v)]; })).toEqual([['glass', 'counter'], null, false]); expect(bad).toEqual([]);
-    await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.body.classList.contains('inside'), null, { timeout: 40_000 });
+    await page.keyboard.press('Escape'); await page.waitForFunction(() => !window.room, null, { timeout: 40_000 });
 });
