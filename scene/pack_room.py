@@ -11,6 +11,7 @@ def mask(live, cam, at, out, w=1536):
 def main(room, view, src, speed=0):
     R = pack.R; d = np.load(src); g = {k: d[k].astype('f4') for k in d.files if k[0] != '_'}; Z = grade.read(src[:-4] + '_data.exr')['Depth'][..., 0]; H, W = Z.shape; live = g.pop('live'); base = sum(g.values()); cam = layout.CAMS[f'{room}_{view}']
     S = {k.split('.')[1]: dict(at=[[round(x, 4) for x in p] for p in v], **({'paper': 1} if k in PAPER else {}), **({'light': 1} if k in LIGHT else {})) for k, v in json.load(open(next(p for p in (f'{R}/.work/room_{room}_{view}.json', f'{R}/.work/street_land.json') if os.path.exists(p)))).items() if k.split('.')[0] == room}
+    if 'wall' in S: S = {'wall': S.pop('wall'), **S}      # what hangs on it is drawn after it
     if 'track' in S: S['shade'] = dict(S['track'], paper=1); mask(live, cam, S['track']['at'], f'{R}/src/shops/station/track-mask')
     z = np.clip(np.log2(np.clip(Z, .25, 1024)) / 10 + .2, 0, 1); jobs = []; tiers = []; near = z.copy()
     for ax in (0, 1):      # edges reach two pixels out, as on the street

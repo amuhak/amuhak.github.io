@@ -3,7 +3,7 @@ Wide: the map hangs on a tiled pillar with the platform to its right; across the
 The rain past the roof and the train that comes through are live (src/shops/station/track.js): they are drawn on a clear pane along the platform's edge, `Live_track`; tall, the train's windows light the tiles, `Live_wall`."""
 from kit import *; import numpy as np; from rooms.parts import *; from rooms.vending import vending; import rooms.vending as V, life
 RED = (.62, .02, .015)
-PANE = (2.4, 11.4, -1.1, 2.80)      # the clear pane at the platform's edge: from y, to y, from z, to z
+PANE = (2.4, 11.4, -.06, 2.80)      # the clear pane at the platform's edge: from y, to y, from z, to z
 def tiles(g):
     """-> color, 1 on the tile and 0 in the joint, the tile's own random number, distance from its edge"""
     x, y, z = g.xyz(g.pos()); w, h = .148, .074; row = g.m('FLOOR', g.m('DIVIDE', z, h)); u = g.m('ADD', g.m('DIVIDE', g.m('ADD', x, y), w), g.m('MULTIPLY', .5, g.m('FLOORED_MODULO', row, 2.0))); a, b = g.m('FRACT', u), g.m('FRACT', g.m('DIVIDE', z, h)); e = g.m('MINIMUM', g.m('MULTIPLY', g.m('MINIMUM', a, g.m('SUBTRACT', 1.0, a)), w), g.m('MULTIPLY', g.m('MINIMUM', b, g.m('SUBTRACT', 1.0, b)), h)); k = g.rng(e, .0014, .0030, smooth=True); r = g.white(g.comb(g.m('FLOOR', u), row, 3))[0]

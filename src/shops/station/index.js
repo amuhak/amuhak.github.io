@@ -2,14 +2,15 @@
 import { gate, results, site } from './data.js';
 import { makeBoard } from './board.js';
 import { makeMap } from './map.js';
-export const surfaces = { board: { w: 1024, h: 680 }, map: { w: 1024, h: 1024 } };
+import { makeTrack } from './track.js';
+export const surfaces = { board: { w: 1024, h: 680 }, map: { w: 1024, h: 1024 } };      // and what track.js draws beyond the platform's edge
 export const sounds = ['flaps', 'train', 'gate', 'lever'];
 
 export async function open(ctx) {
     await Promise.all([['400 40px "Oboro JP"', '朧'], ['600 40px Oboro', 'A'], ['300 40px Oboro', '0']].map(a => document.fonts.load(...a))).catch(() => { });
     let set = 0, quiet = 0, next = 0, held = false;
     const board = makeBoard(ctx.reduced, ctx.sound), map = makeMap(ctx.reduced, ctx.sound, laps => ctx.say(`Off after ${laps} lap${laps > 1 ? 's' : ''}.`));
-    const controls = panel();
+    const controls = panel(), track = await makeTrack(ctx);
     board.gate(0); board.results(); if (!ctx.reduced) map.set(0, 10);
 
     function choose(i) {
@@ -40,10 +41,10 @@ export async function open(ctx) {
     }
     let on = '';
     return {
-        canvas: { board: board.canvas, map: map.canvas }, controls,
+        canvas: { board: board.canvas, map: map.canvas, ...track.canvas }, controls,
         tick(t, dt) {
-            dt = Math.max(0, dt || 0);             quiet += dt; if (!ctx.reduced && !map.busy && quiet < 120) { next -= dt; if (next <= 0) { next = 9; if (quiet > 5) map.send(); } }
-            const out = []; if (board.tick(dt)) out.push('board'); if (map.tick(dt)) out.push('map'); return out;
+            dt = Math.max(0, dt || 0); quiet += dt; if (!ctx.reduced && !map.busy && quiet < 120) { next -= dt; if (next <= 0) { next = 9; if (quiet > 5) map.send(); } }
+            const out = track.tick(Math.min(dt, .1), t); if (board.tick(dt)) out.push('board'); if (map.tick(dt)) out.push('map'); return out;
         },
         pointer(surface, type, u, v) {
             if (surface === 'board') { if (type === 'up') board.riffle(v); return; }
@@ -57,6 +58,6 @@ export async function open(ctx) {
             if (e.key === 'ArrowRight' || e.key === 'ArrowUp') choose(Math.min(3, set + 1)); else if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') choose(Math.max(0, set - 1));
             else if ((e.key === 'Enter' || e.key === ' ') && !e.repeat) send(); else return false; return true;
         },
-        close() { controls.remove(); for (const c of [board.canvas, map.canvas]) c.width = c.height = 0; },
+        close() { controls.remove(); track.close(); for (const c of [board.canvas, map.canvas]) c.width = c.height = 0; },
     };
 }
