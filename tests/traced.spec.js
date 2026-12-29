@@ -36,7 +36,7 @@ const FAIL = {
     'only runs on the processor': [/only on the processor/, null],
     'has too little room': [/does not fit/, () => { Object.defineProperty(GPUSupportedLimits.prototype, 'maxStorageBufferBindingSize', { get: () => 1e6 }); }],
     'cannot read the shader': [/line \d+/, () => { const f = GPUDevice.prototype.createShaderModule; GPUDevice.prototype.createShaderModule = function (d) { return f.call(this, { ...d, code: d.code.replace('fn path(', 'fn bath(') }); }; }],
-    'runs out of memory': [/size/, () => { const f = GPUDevice.prototype.createBuffer; GPUDevice.prototype.createBuffer = function (d) { return f.call(this, d.size > 1e7 ? { ...d, size: 2 ** 45 } : d); }; }],
+    'runs out of memory': [/size/, () => { const f = GPUDevice.prototype.createBuffer; GPUDevice.prototype.createBuffer = function (d) { return f.call(this, d.size > 3e6 ? { ...d, size: 2 ** 45 } : d); }; }],
     'runs out of memory for the picture': [/size/, () => { const f = GPUDevice.prototype.createBuffer; GPUDevice.prototype.createBuffer = function (d) { return f.call(this, window.live?.T?.ctx && d.size > 5e5 ? { ...d, size: 2 ** 45 } : d); }; }],
     'draws something wrong': [/wrong picture/, () => { GPUQueue.prototype.copyExternalImageToTexture = () => {}; }],
     'never answers': [/no picture/, () => { GPUBuffer.prototype.mapAsync = () => new Promise(() => {}); }],

@@ -3,22 +3,21 @@ const ln = Math.log1p(80 * 12), light = b => Math.expm1(b / 255 * ln) / 80, WIDE
 const pack = (n, wide = WIDE) => new Float32Array(wide * Math.max(1, Math.ceil(n / wide)) * 4);
 /** Points are differences, corners count back from the newest point. */
 function read(buf, V) {
-    const b = new Uint8Array(buf), n = V.points, m = V.tris, P = new Float32Array(m * 9), Q = new Float32Array(n * 3); let o = 0;
-    for (let a = 0; a < 3; a++) { let s = 0; for (let i = 0; i < n; i++) { s = s + b[o + i] + b[o + n + i] * 256 & 65535; Q[i * 3 + a] = V.lo[a] + s * V.step[a]; } o += 2 * n; }
-    const c = m * 3; for (let i = 0, top = 0; i < c; i++) { const k = top - (b[o + i] + b[o + c + i] * 256 + b[o + 2 * c + i] * 65536); if (k === top) top++; P[i * 3] = Q[k * 3]; P[i * 3 + 1] = Q[k * 3 + 1]; P[i * 3 + 2] = Q[k * 3 + 2]; } o += 3 * c;
-    return { P, m, own: b.subarray(o) };      // own: colour, glow and roughness of each triangle, one row of bytes for each
+    const b = new Uint8Array(buf), n = V.points, m = V.tris, P = new Float32Array(m * 9), G = new Uint16Array(m * 9), Q = new Uint16Array(n * 3); let o = 0;
+    for (let a = 0; a < 3; a++) { let s = 0; for (let i = 0; i < n; i++) { Q[i * 3 + a] = s = s + b[o + i] + b[o + n + i] * 256 & 65535; } o += 2 * n; }
+    const c = m * 3; for (let i = 0, top = 0; i < c; i++) { const k = top - (b[o + i] + b[o + c + i] * 256 + b[o + 2 * c + i] * 65536); if (k === top) top++; for (let a = 0; a < 3; a++) P[i * 3 + a] = V.lo[a] + (G[i * 3 + a] = Q[k * 3 + a]) * V.step[a]; } o += 3 * c;
+    return { P, G, m, own: b.subarray(o) };      // P: in metres, G: on the grid, own: colour, glow and roughness of each triangle, one row of bytes for each
 }
-/** The tree over them, sorted beforehand by scripts/tree.mjs. The file only says what hangs on each node, a branch at a time (four bits a child: 0 nothing, 1 a node, else a leaf of one triangle less than that); the boxes are taken from the triangles, the last nodes first. 16 numbers a node: corner, the four children's lowest x; step, highest x; lowest and highest y, z; the children, a leaf as -(first triangle * 8 + how many more) - 1. A child's box is in steps of its node's, one byte an edge, rounded outwards. */
-function tree(P, hang, count, first, at, nodes) {
-    const u = new Uint32Array(nodes.buffer), s = new Int32Array(nodes.buffer), up = [], B = new Float32Array(count * 6), box = new Float32Array(24), W = [3, 7, 8, 9, 10, 11], F = Math.fround, end = at + count; let t = first;
-    for (let i = at; i < end; i++) { if (i > at) s[up.pop()] = i; const h = hang[i * 2] | hang[i * 2 + 1] << 8, o = i * 16 + 12; for (let c = 0; c < 4; c++) { const k = h >> c * 4 & 15; if (k > 1) { s[o + c] = -(t * 8 + k - 2) - 1; t += k - 1; } } for (let c = 3; c >= 0; c--) if ((h >> c * 4 & 15) === 1) up.push(o + c); }
-    for (let i = end - 1; i >= at; i--) {
-        const o = i * 16, me = (i - at) * 6, h = hang[i * 2] | hang[i * 2 + 1] << 8; B[me] = B[me + 1] = B[me + 2] = 1e9; B[me + 3] = B[me + 4] = B[me + 5] = -1e9;
-        for (let c = 0; c < 4; c++) { const k = h >> c * 4 & 15, r = s[o + 12 + c], b = c * 6; if (!k) continue; if (k === 1) for (let e = 0; e < 6; e++) box[b + e] = B[(r - at) * 6 + e]; else { box[b] = box[b + 1] = box[b + 2] = 1e9; box[b + 3] = box[b + 4] = box[b + 5] = -1e9; const q = (-r - 1 >> 3) * 9; for (let p = q; p < q + (k - 1) * 9; p += 3) for (let e = 0; e < 3; e++) { const v = P[p + e]; if (v < box[b + e]) box[b + e] = v; if (v > box[b + 3 + e]) box[b + 3 + e] = v; } } for (let e = 0; e < 3; e++) { if (box[b + e] < B[me + e]) B[me + e] = box[b + e]; if (box[b + 3 + e] > B[me + 3 + e]) B[me + 3 + e] = box[b + 3 + e]; } }
-        for (let e = 0; e < 3; e++) {
-            const lo = nodes[o + e] = B[me + e], hi = B[me + 3 + e]; let w = F(Math.max((hi - lo) / 255, 1e-5)); while (F(lo + F(255 * w)) < hi) w = F(w * 1.0000002); nodes[o + 4 + e] = w; let L = 0, H = 0;
-            for (let c = 0; c < 4; c++) { let a = 255, b = 0; if (h >> c * 4 & 15) { const l = box[c * 6 + e], g = box[c * 6 + 3 + e]; a = Math.min(255, Math.floor((l - lo) / w)); while (a > 0 && F(lo + F(a * w)) > l) a--; b = Math.min(255, Math.max(0, Math.ceil((g - lo) / w))); while (b < 255 && F(lo + F(b * w)) < g) b++; } L |= a << c * 8; H |= b << c * 8; } u[o + W[e * 2]] = L; u[o + W[e * 2 + 1]] = H;
-        }
+/** The tree over them, sorted beforehand by scripts/tree.mjs. The file only says what hangs on each node, two bytes: how many of its six children are nodes (they come first, and stand next to each other), then two bits for each of the others, a leaf's triangles; the boxes are taken from the triangles, the last nodes first. 16 numbers a node, everything in steps of the street's own grid: its corner and the size of a 1/128 step, 16 bits each; first child and number of nodes among them (<< 20), first triangle, leaf sizes (4 bits a child); lowest x, y, z and highest x, y, z of the first four children, one byte each, rounded outwards; then the same for the last two, an axis at a time. */
+function tree(G, hang, count, first, at, u) {
+    const end = at + count, B = new Uint16Array(count * 6), box = new Uint16Array(36), st = [at], size = (h, c) => c < (h & 7) ? 0 : h >> 3 + c * 2 & 3, of = i => hang[i * 2] | hang[i * 2 + 1] << 8, wrap = (t, b, a, o, l, h) => { for (let e = 0; e < 3; e++) { if (a[o + l + e] < t[b + e]) t[b + e] = a[o + l + e]; if (a[o + h + e] > t[b + 3 + e]) t[b + 3 + e] = a[o + h + e]; } }, none = (t, b) => { t.fill(65535, b, b + 3); t.fill(0, b + 3, b + 6); }; let next = at + 1, t = first;
+    while (st.length) { const i = st.pop(), k = of(i) & 7; u[i * 16 + 3] = next | k << 20; for (let c = k; c--;) st.push(next + c); next += k; } if (next !== end) return -1;
+    for (let i = at; i < end; i++) { const h = of(i); u[i * 16 + 4] = t; for (let c = 0; c < 6; c++) { u[i * 16 + 5] |= size(h, c) << c * 4; t += size(h, c); } }
+    for (let i = end; i-- > at;) {
+        const o = i * 16, h = of(i), me = (i - at) * 6, inner = h & 7, kid = (u[o + 3] & 0xfffff) - at; let q = u[o + 4]; none(B, me);
+        for (let c = 0; c < 6; c++) { const b = c * 6, n = size(h, c); none(box, b); if (c < inner) wrap(box, b, B, (kid + c) * 6, 0, 3); else for (const e = q + n; q < e; q++) for (let k = 0; k < 9; k += 3) wrap(box, b, G, q * 9, k, k); if (c < inner || n) wrap(B, me, box, b, 0, 3); }
+        const w = [0, 1, 2].map(e => Math.max(1, Math.ceil((B[me + 3 + e] - B[me + e]) / 255 * 128))); u[o] = B[me] | B[me + 1] << 16; u[o + 1] = B[me + 2] | w[0] << 16; u[o + 2] = w[1] | w[2] << 16;
+        for (let e = 0; e < 3; e++) for (let c = 0; c < 6; c++) { const some = c < inner || size(h, c), l = some ? Math.floor((box[c * 6 + e] - B[me + e]) * 128 / w[e]) : 255, g = some ? Math.min(255, Math.ceil((box[c * 6 + 3 + e] - B[me + e]) * 128 / w[e])) : 0; if (c < 4) { u[o + 6 + e] |= l << c * 8; u[o + 9 + e] |= g << c * 8; } else { u[o + 12 + e] |= l << (c - 4) * 8 | g << (c - 2) * 8; } }
     }
     return t;
 }
@@ -29,9 +28,9 @@ function alias(w, ids, n, to, at, row) {
     while (small.length && big.length) { const a = small.pop(), b = big[big.length - 1]; al[a] = b; q[b] -= 1 - q[a]; if (q[b] < 1) small.push(big.pop()); } for (let i = 0; i < row; i++) to.set([i < n ? ids[i] : ids[0], Math.max(1e-9, i < n ? w[i] / s : 0), al[i] === i ? 2 : q[i], al[i]], (at + i) * 4);
 }
 onmessage = ({ data: { mesh, view: V } }) => {
-    const t0 = performance.now(), { P, m, own } = read(mesh, V), C = new Float32Array(m * 3), solid = m - V.glass, [N, NG] = V.nodes;
+    const t0 = performance.now(), { P, G, m, own } = read(mesh, V), C = new Float32Array(m * 3), solid = m - V.glass, [N, NG] = V.nodes;
     for (let i = 0; i < m; i++) for (let k = 0; k < 3; k++) { const a = P[i * 9 + k], b = P[i * 9 + 3 + k], c = P[i * 9 + 6 + k]; C[i * 3 + k] = (Math.min(a, b, c) + Math.max(a, b, c)) / 2; }
-    const nodes = new Float32Array(WIDE * tall((N + NG) * 4) * 4), hang = own.subarray(m * 7); if (tree(P, hang, NG, tree(P, hang, N, 0, 0, nodes), N, nodes) !== m) throw new Error('tree and street do not belong together'); const t1 = performance.now();
+    const nodes = new Uint32Array(WIDE * tall((N + NG) * 4) * 4), hang = own.subarray(m * 7), end = tree(G, hang, N, 0, 0, nodes); if ((NG ? tree(G, hang, NG, end, N, nodes) : end) !== m) throw new Error('tree and street do not belong together'); const t1 = performance.now();
     // lamps: Blender's own, then the triangles that glow most
     const glow = []; for (let i = 0; i < solid; i++) {
         const e = [light(own[m * 3 + i]), light(own[m * 4 + i]), light(own[m * 5 + i])], l = lum(...e); if (l < .04) continue; const p = i * 9, u = [P[p + 3] - P[p], P[p + 4] - P[p + 1], P[p + 5] - P[p + 2]], v = [P[p + 6] - P[p], P[p + 7] - P[p + 1], P[p + 8] - P[p + 2]], c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], a = Math.hypot(...c) / 2; if (a > 1e-6) glow.push({ i, e, u, v, a, n: c.map(q => q / a / 2), w: l * a });
@@ -59,7 +58,8 @@ onmessage = ({ data: { mesh, view: V } }) => {
         for (let i = 0; i < n; i++) { const x = cx[i] - eye[0], y = cy[i] - eye[1], z = cz[i] - eye[2], t = Math.max(0, x * d[0] + y * d[1] + z * d[2]), h = Math.hypot(x - t * d[0], y - t * d[1], z - t * d[2]); w[i] = W[i] / Math.max(h, 1.2) * Math.exp(-t * .006) * (kind[i] === 1 ? .6 : 1) / (1 + h * .15); }
         const c_ = strongest(); alias(kw, keep, c_, haze, c * ROW, ROW);
     }
-    const tris = pack(m * 3); for (let i = 0; i < m; i++) { const p = i * 9, o = i * 12, B = k => own[m * k + i]; for (let k = 0; k < 3; k++) { tris[o + k] = P[p + k]; tris[o + 4 + k] = P[p + 3 + k] - P[p + k]; tris[o + 8 + k] = P[p + 6 + k] - P[p + k]; } tris[o + 3] = B(0) * 65536 + B(1) * 256 + B(2); tris[o + 7] = B(3) * 65536 + B(4) * 256 + B(5); tris[o + 11] = B(6) + 256 * listed[i]; }
+    // eight numbers a triangle: its corners on the grid, 16 bits each; then roughness (<< 16) and whether it is among the lamps (<< 31); colour; glow
+    const tris = new Uint32Array(WIDE * tall(m * 2) * 4); for (let i = 0; i < m; i++) { const g = i * 9, o = i * 8, B = k => own[m * k + i]; for (let k = 0; k < 4; k++) tris[o + k] = G[g + k * 2] | G[g + k * 2 + 1] << 16; tris[o + 4] = G[g + 8] | B(6) << 16 | listed[i] << 31; tris[o + 5] = B(0) << 16 | B(1) << 8 | B(2); tris[o + 6] = B(3) << 16 | B(4) << 8 | B(5); }
     const o = { nodes, tris, lamps, grid, haze, root: 0, glass: NG ? N : -1, cells: [GX, GY, GZ], from: [X0, Y0, -.5], cube: S, row: ROW, tile: [HX, HY], own: V.lamps.length, count: n, ms: [Math.round(t1 - t0), Math.round(performance.now() - t1)], boxes: N + NG };
     postMessage(o, [nodes.buffer, tris.buffer, lamps.buffer, grid.buffer, haze.buffer]);
 };

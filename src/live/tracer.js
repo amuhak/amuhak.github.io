@@ -4,32 +4,34 @@ import { DOWN, UP } from '../street/shaders.js';
 import { Eye, distances } from './eye.js';
 const COMMON = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; out vec4 o;
-uniform highp usampler2D nodes; uniform sampler2D tris, lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own;
+uniform highp usampler2D nodes, tris; uniform sampler2D lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from, lo, grain, fine; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own;
 const float PI = 3.14159265; uint s; float rnd() { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return float((w >> 22u) ^ w) * 2.3283064e-10; }
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); } vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; } vec4 at(sampler2D t, int i) { return texelFetch(t, ivec2(i & 2047, i >> 11), 0); }
 void frame(vec3 n, out vec3 a, out vec3 b) { float g = n.z >= 0. ? 1. : -1., p = -1. / (g + n.z), q = n.x * n.y * p; a = vec3(1. + g * n.x * n.x * p, g * q, -g * n.x); b = vec3(q, g + n.y * n.y * p, -n.y); }
 float T; int hit; vec3 E1, E2; float rays;
-/** The four children's edges on one axis, in steps of their node's size. */
-vec4 edge(uint u) { return vec4((uvec4(u) >> uvec4(0u, 8u, 16u, 24u)) & 255u); }
-/** The nearest triangle between a and b along a ray, or any at all. st: what is still to be searched, in 400,000 rays never more than 18. */
-bool ray(vec3 p, vec3 d, float a, float b, int k, bool any) {
-    rays++; bvec3 up = greaterThanEqual(d, vec3(0.)); vec3 v = 1. / (mix(vec3(-1.), vec3(1.), up) * max(abs(d), 1e-8)); int st[24], sp = 0; T = b; hit = -1;
+/** Single bytes, and the lower halves, of whole numbers; the lowest bit that is set. */
+vec4 four(uint u) { return vec4((uvec4(u) >> uvec4(0u, 8u, 16u, 24u)) & 255u); } vec2 two(uint u) { return vec2((uvec2(u) >> uvec2(0u, 8u)) & 255u); } vec3 low(uvec3 u) { return vec3(u & 65535u); } int first(uint u) { return (floatBitsToInt(float(u & (~u + 1u))) >> 23) - 127; }
+uvec3 sel(bvec3 b, uvec3 x, uvec3 y) { return uvec3(b.x ? x.x : y.x, b.y ? x.y : y.y, b.z ? x.z : y.z); } uvec4 node(ivec2 q, int i) { return texelFetch(nodes, q + ivec2(i, 0), 0); } uvec4 tri(int k, int i) { return texelFetch(tris, ivec2((k & 1023) << 1 | i, k >> 10), 0); }
+/** The nearest triangle between a and b along a ray, or any at all. The ray is brought onto the street's grid, where everything is a whole number (worker.js says how it is laid out); how far along something lies is the same there. st: brothers still to be searched, the first of them and a bit for each; in 300,000 rays never more than 9. */
+bool ray(vec3 p_, vec3 d_, float a, float b, int k, bool any) {
+    rays++; vec3 p = (p_ - lo) * fine, d = d_ * fine; bvec3 up = greaterThanEqual(d, vec3(0.)); vec3 v = 1. / (mix(vec3(-1.), vec3(1.), up) * max(abs(d), 1e-6)); T = b; hit = -1; uint st[24], base = uint(k), left = 1u; int sp = 0, pick = 0;
     for (int g = 0; g < 700; g++) {
-        if (k >= 0) {
-            ivec2 q = ivec2((k & 511) << 2, k >> 9); uvec4 A = texelFetch(nodes, q, 0), B = texelFetch(nodes, q + ivec2(1, 0), 0), C = texelFetch(nodes, q + ivec2(2, 0), 0); ivec4 K = ivec4(texelFetch(nodes, q + ivec2(3, 0), 0)); vec3 o = (uintBitsToFloat(A.xyz) - p) * v, w = uintBitsToFloat(B.xyz) * v; uvec3 L = uvec3(A.w, C.xz), H = uvec3(B.w, C.yw), l = uvec3(up.x ? L.x : H.x, up.y ? L.y : H.y, up.z ? L.z : H.z), h = uvec3(up.x ? H.x : L.x, up.y ? H.y : L.y, up.z ? H.z : L.z);
-            vec4 near = max(max(o.x + w.x * edge(l.x), o.y + w.y * edge(l.y)), max(o.z + w.z * edge(l.z), vec4(a))); bvec4 hits = lessThanEqual(near, min(min(o.x + w.x * edge(h.x), o.y + w.y * edge(h.y)), min(o.z + w.z * edge(h.z), vec4(T))));
-            if (hits.x || hits.y || hits.z || hits.w) {      // on to the nearest child; a lamp's ray to the first, they stand in the order that stops such rays soonest
-                int c; if (any) c = hits.x ? 0 : hits.y ? 1 : hits.z ? 2 : 3; else { vec4 t = mix(vec4(1e30), near, hits); float n = min(min(t.x, t.y), min(t.z, t.w)); c = t.x == n ? 0 : t.y == n ? 1 : t.z == n ? 2 : 3; }
-                if (hits.w && c != 3) st[sp++] = K.w; if (hits.z && c != 2) st[sp++] = K.z; if (hits.y && c != 1) st[sp++] = K.y; if (hits.x && c != 0) st[sp++] = K.x; k = c == 0 ? K.x : c == 1 ? K.y : c == 2 ? K.z : K.w; continue;
-            }
-        } else {
-            int q = -k - 1, i = q >> 3, e = i + (q & 7); for (; i <= e; i++) {
-                vec3 V = at(tris, i * 3).xyz, e1 = at(tris, i * 3 + 1).xyz, e2 = at(tris, i * 3 + 2).xyz, h = cross(d, e2); float c = dot(e1, h); if (abs(c) < 1e-12) continue; c = 1. / c; vec3 w = p - V; float x = dot(w, h) * c; if (x < 0. || x > 1.) continue; vec3 m = cross(w, e1); float y = dot(d, m) * c; if (y < 0. || x + y > 1.) continue; float t = dot(e2, m) * c; if (t > a && t < T) { T = t; hit = i; E1 = e1; E2 = e2; if (any) return true; }
-            }
+        left &= ~(1u << pick); if (left != 0u) st[sp++] = base << 8 | left;
+        int i = int(base) + pick; ivec2 q = ivec2((i & 511) << 2, i >> 9); uvec4 A = node(q, 0), B = node(q, 1), C = node(q, 2); uvec3 X = node(q, 3).xyz; vec3 o = (low(uvec3(A.x, A.x >> 16, A.y)) - p) * v, w = low(uvec3(A.y >> 16, A.z, A.z >> 16)) * .0078125 * v; uvec3 L = uvec3(B.zw, C.x), H = C.yzw, l = sel(up, L, H), h = sel(up, H, L), l2 = sel(up, X, X >> 16), h2 = sel(up, X >> 16, X);
+        vec4 near = max(max(o.x + w.x * four(l.x), o.y + w.y * four(l.y)), max(o.z + w.z * four(l.z), vec4(a))); bvec4 hits = lessThanEqual(near, min(min(o.x + w.x * four(h.x), o.y + w.y * four(h.y)), min(o.z + w.z * four(h.z), vec4(T))));
+        vec2 near2 = max(max(o.x + w.x * two(l2.x), o.y + w.y * two(l2.y)), max(o.z + w.z * two(l2.z), vec2(a))); bvec2 hits2 = lessThanEqual(near2, min(min(o.x + w.x * two(h2.x), o.y + w.y * two(h2.y)), min(o.z + w.z * two(h2.z), vec2(T))));
+        uint all = (hits.x ? 1u : 0u) | (hits.y ? 2u : 0u) | (hits.z ? 4u : 0u) | (hits.w ? 8u : 0u) | (hits2.x ? 16u : 0u) | (hits2.y ? 32u : 0u); int n = int(A.w >> 20); base = A.w & 0xfffffu; left = all & ((1u << n) - 1u); uint leaves = all >> n << n;
+        // on to the nearest child; a lamp's ray to the first, they stand in the order that stops such rays soonest
+        if (any) pick = first(left); else { const uvec4 I = uvec4(1u, 2u, 4u, 8u); const uvec2 J = uvec2(16u, 32u); uvec4 t = floatBitsToUint(mix(vec4(1e30), near, equal(uvec4(left) & I, I))) & ~7u | uvec4(0u, 1u, 2u, 3u); uvec2 t2 = floatBitsToUint(mix(vec2(1e30), near2, equal(uvec2(left) & J, J))) & ~7u | uvec2(4u, 5u); pick = int(min(min(min(t.x, t.y), min(t.z, t.w)), min(t2.x, t2.y)) & 7u); }
+        // the triangles of every leaf it meets, one after the other: a leaf's first is found by adding up the sizes before it
+        int f = 1, e = 0; for (int z = 0; z < 48; z++) {
+            if (f > e) { if (leaves == 0u) break; int j = first(leaves) * 4; leaves &= leaves - 1u; uint m = B.y & ((1u << j) - 1u); f = int(B.x + (((m & 0x0f0f0f0fu) + ((m >> 4) & 0x0f0f0f0fu)) * 0x01010101u >> 24)); e = f + int(B.y >> j & 15u) - 1; }
+            uvec4 R = tri(f, 0); vec3 O = low(uvec3(R.x, R.x >> 16, R.y)), e1 = low(uvec3(R.y >> 16, R.z, R.z >> 16)) - O, e2 = low(uvec3(R.w, R.w >> 16, tri(f, 1).x)) - O, h = cross(d, e2); float c = dot(e1, h), q = 1. / c; vec3 w = p - O; float x = dot(w, h) * q; vec3 m = cross(w, e1); float y = dot(d, m) * q, t = dot(e2, m) * q;
+            if (x >= 0. && y >= 0. && x + y <= 1. && t > a && t < T && abs(c) >= 5e-5) { T = t; hit = f; E1 = e1; E2 = e2; if (any) return true; } f++;
         }
-        if (sp == 0) break; k = st[--sp];
+        if (left == 0u) { if (sp == 0) break; uint e = st[--sp]; base = e >> 8; left = e & 255u; pick = first(left); }
     }
-    return hit >= 0;
+    if (hit >= 0) { E1 *= grain; E2 *= grain; } return hit >= 0;
 }
 vec3 sky(vec3 d) { return dec(texture(env, vec2(.5 + atan(-d.x, -d.y) / (2. * PI), min(acos(clamp(d.z, -1., 1.)) / PI / up, .999))).rgb); }
 /** Where a direction from the standpoint falls in its pictures. */
@@ -85,7 +87,7 @@ void path() {
     }
     for (int i = 0; i < bounces; i++) {
         if (!ray(p, d, e, 400., root, false)) { sum += k * few(sky(d), 20.); break; }
-        int h = hit; float l = T; vec3 N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) N = -N; vec3 x = p + d * l; float A = at(tris, h * 3).w, G = at(tris, h * 3 + 1).w, B = at(tris, h * 3 + 2).w; vec3 kd = mod(floor(A / vec3(65536., 256., 1.)), 256.) / 255., g = dec(mod(floor(G / vec3(65536., 256., 1.)), 256.) / 255.); kd *= kd; bool listed = B >= 256.;
+        int h = hit; float l = T; vec3 N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) N = -N; vec3 x = p + d * l; uvec3 Q = tri(h, 1).xyz; vec3 kd = vec3(uvec3(Q.y) >> uvec3(16u, 8u, 0u) & 255u) / 255., g = dec(vec3(uvec3(Q.z) >> uvec3(16u, 8u, 0u) & 255u) / 255.); kd *= kd; bool listed = Q.x >> 31 == 1u;
         if (i == 0) { vec3 y = x - eye; vec2 m = onmap(y); if (m.x > 0. && m.y > 0. && m.x < 1. && m.y < 1.) { ivec2 c = ivec2(m * ms); float z = texelFetch(dist, c, 0).r, f = dot(y, F); if (abs(z - f) < .04 + .012 * f) { vec3 a = texelFetch(col, c, 0).rgb, b = texelFetch(gls, c, 0).rgb; kd = min(a * a + b * b * .8, vec3(.92)); g = dec(texelFetch(emit, c, 0).rgb); } } }      // the standpoint's own pictures know it better
         vec3 k0 = k; k *= exp(-sigma * l); sum += k0 * glow / sigma * (1. - exp(-sigma * l)); if (sharp && i == 0) { vec2 m = onmap(vec3(d.xy, abs(d.z))); if (m.x > 0. && m.x < 1.) sum += k0 * few(fog(p, d, l, clamp(m, 0., 1.)), 4.); }
         if (sharp || !listed) sum += few(k * g, sharp ? 60. : 6.); p = x + N * (.004 + .0004 * l); e = .004; sum += few(k * direct(p, N, -d, kd, vec3(0.), 1., 3, e), 12.); k *= kd; sharp = false; float a = min(.95, max(k.r, max(k.g, k.b)) * 2.); if (i > 0) { if (rnd() > a) break; k /= a; } d = around(N);
@@ -126,7 +128,7 @@ export class Tracer extends Eye {
     /** data: from worker.js; pics: decoded pictures by name; depth: the packed distances; tone: the film curve */
     fill(view, data, pics, depth, tone) {
         const { gl } = this; this.see(view, data); this.t = {}; const big = (a, ...f) => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, f[0], 2048, a.length / 8192, 0, ...f.slice(1), a); return t; };
-        this.t.nodes = big(new Uint32Array(data.nodes.buffer), gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT); for (const k of ['tris', 'lamps', 'grid', 'haze']) this.t[k] = big(data[k], gl.RGBA32F, gl.RGBA, gl.FLOAT); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        for (const k of ['nodes', 'tris']) this.t[k] = big(data[k], gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT); for (const k of ['lamps', 'grid', 'haze']) this.t[k] = big(data[k], gl.RGBA32F, gl.RGBA, gl.FLOAT); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         for (const k in pics) { const soft = k === 'env' || k === 'probe', t = this.t[k] = texture(gl, soft ? gl.LINEAR : gl.NEAREST); if (soft) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, pics[k]); if (k === 'probe') { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); } }
         const t = this.t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ...view.size, 0, gl.RED, gl.FLOAT, distances(depth, view.size));
         this.tone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.tone); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, 17, 17, 17, 0, gl.RGB, gl.UNSIGNED_BYTE, tone);

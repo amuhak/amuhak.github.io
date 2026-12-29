@@ -7,7 +7,7 @@ export class Eye {
     wide(a) { return Math.min(Math.tan(this.view.fov * Math.PI / 360), .86 * a); }
     all(bounces) {
         const V = this.view, D = this.data, I = (...a) => new Int32Array(a), a = this.w / this.h, [x, y] = this.turn, cy = Math.cos(y), F0 = V.F.map((f, i) => f * Math.cos(x) + V.R[i] * Math.sin(x)), vF = norm(F0.map((f, i) => f * cy + V.U[i] * Math.sin(y))), vR = norm(cross(vF, [0, 0, 1])), vU = cross(vR, vF), tx = this.wide(a);
-        return { eye: V.eye, F: V.F, R: V.R, U: V.U, vF, vR, vU, tanv: V.tan, vtan: [tx, tx / a], size: [this.w, this.h], sigma: V.fog.color.map(c => c * V.fog.density), glow: V.fog.glow, hg: V.fog.g, far: V.far, up: V.up, from: D.from, cube: D.cube, cells: I(...D.cells), tile: D.tile, root: I(D.root), glass: I(D.glass), own: I(D.own), n: I(0), bounces: I(bounces) };
+        return { eye: V.eye, F: V.F, R: V.R, U: V.U, vF, vR, vU, tanv: V.tan, vtan: [tx, tx / a], size: [this.w, this.h], sigma: V.fog.color.map(c => c * V.fog.density), glow: V.fog.glow, hg: V.fog.g, far: V.far, up: V.up, from: D.from, lo: V.lo, grain: V.step, fine: V.step.map(v => 1 / v), cube: D.cube, cells: I(...D.cells), tile: D.tile, root: I(D.root), glass: I(D.glass), own: I(D.own), n: I(0), bounces: I(bounces) };
     }
     /** The eight lamps that count most for an ordinary game. */
     strongest() { const { view } = this, own = view.lamps.map((l, i) => [i, l.e.reduce((s, c) => s + c, 0) / Math.max(20, Math.hypot(...l.p.map((c, k) => c - view.eye[k] - view.F[k] * 8)) ** 2)]).sort((a, b) => b[1] - a[1]); return new Int32Array(own.slice(0, 8).map(q => q[0])); }
