@@ -58,7 +58,7 @@ export function makeMap(reduced, sound, arrive) {
         QS.forEach((q, i) => { const a = dialAt(q), c = Math.cos(a), n = Math.sin(a), on = i === set; g.fillStyle = on ? '#ffe4bf' : '#59626a'; g.beginPath(); g.arc(CX + DIAL * c, CY + DIAL * n, 7, 0, TAU); g.fill(); text(g, gate[i].q, CX + (DIAL + 50) * c, CY + (DIAL + 50) * n, 23, on ? '#ffe4bf' : '#8b9196', on ? 600 : 500, 'center'); });
         g.textBaseline = 'alphabetic';
         const kx = CX + DIAL * Math.cos(at), ky = CY + DIAL * Math.sin(at); g.fillStyle = '#000'; g.beginPath(); g.arc(kx, ky, 19, 0, TAU); g.fill(); g.fillStyle = '#ffe4bf'; g.beginPath(); g.arc(kx, ky, 14, 0, TAU); g.fill();
-        jp(g, '開門', CX, CY - 106, 30, '#ffe4bf', 'center', 6); text(g, 'Gate opens at confidence', CX, CY - 72, 25, '#b3aa9a', 500, 'center');
+        jp(g, '改札', CX, CY - 106, 30, '#ffe4bf', 'center', 6); text(g, 'Gate opens at confidence', CX, CY - 72, 25, '#b3aa9a', 500, 'center');
         text(g, s.q, CX, CY + 32, 112, '#fff3df', 300, 'center', -3);
         s.exits.forEach((p, i) => { const x = CX + (i - 1) * 108; text(g, (p % 100 ? p.toFixed(1) : p) + '%', x, CY + 88, 30, p ? LAP[i] : '#4a5157', 600, 'center'); text(g, `${i + 1} lap${i ? 's' : ''}`, x, CY + 119, 25, '#9aa1a6', 500, 'center'); });
     }

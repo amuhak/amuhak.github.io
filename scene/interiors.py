@@ -2,7 +2,7 @@
 install(C) goes before the city is built. Shops are lit by real lamps, one or two each. The rooms upstairs carry their light baked per corner (lamp, shadow, a little bounce), so hundreds of them cost no noise.
 Both cameras look along the street, so a shop shows its first metres and the end wall on the far side: every trade is laid out with x = 0 on the camera's side and its best wall at x = w. `Room` mirrors that for the right-hand side of the street."""
 from core import *; import detail; from mathutils.bvhtree import BVHTree
-import layout
+import layout, forms
 C = None
 # which trade stands where: side, middle of the frontage. Anything callable with (Room) works, so a project's own room can take a place here. Two names share one frontage.
 TRADES = {(1, -2.8): 'ramen', (1, -8.4): 'bar', (1, -15.6): 'ramen', (1, -23.4): 'ramen', (1, -29.9): 'cafe', (1, -40.6): ('optician', 'teller'), (1, -48.1): 'konbini', (1, -54.1): 'ramen', (1, -61.1): 'closed', (1, -68.6): 'aquarium', (1, -75.6): 'laundry', (1, -82.5): 'closed', (1, -89.4): 'bar', (1, -96.1): 'ramen', (1, -102.6): 'hotel',
@@ -67,12 +67,12 @@ class Room:
     def shell(s, wall=WHITE, floor=(.42, .40, .36), ceil=(.50, .50, .48), end=None):
         w, D, H, z = s.w, s.D, s.H, s.z0; q = s.quad; q(floor, [(.12, .1, z), (w - .12, .1, z), (w - .12, D, z), (.12, D, z)], 'sh_floor'); q(ceil, [(.12, D, H), (w - .12, D, H), (w - .12, .1, H), (.12, .1, H)]); q(wall, [(.12, D, z), (w - .12, D, z), (w - .12, D, H), (.12, D, H)]); q(wall, [(.12, .1, z), (.12, D, z), (.12, D, H), (.12, .1, H)]); q(end or wall, [(w - .12, D, z), (w - .12, .1, z), (w - .12, .1, H), (w - .12, D, H)])
         s.box((.05, .05, .055), .12, w - .12, D - .04, D, z, z + .10); s.box((.05, .05, .055), w - .16, w - .12, .2, D, z, z + .10)
-    def front(s, name, sub='', door=None, sill=.45, post=(.30, .30, .31), board=(.05, .05, .055), ink=(.75, .70, .60), bays=None, stick=()):
+    def front(s, name, sub='', door=None, sill=.45, post=(.30, .30, .31), board=(.05, .05, .055), ink=(.75, .70, .60), bays=None, stick=(), bold=.012):
         """Concrete piers, a name board, glass in metal frames and a pair of sliding doors. door: its middle."""
         w, z, H = s.w, s.z0, 2.75; s.b.c = WHITE; top = s.h - .55; door = w - 1.35 if door is None else door; dw = .92
-        for a, c in ((0, .14), (w - .14, w)): s.b.M = s.F; s.b.bx(min(s.X(a), s.X(c)), max(s.X(a), s.X(c)), 0, .35, 0, s.h, 'concd')
-        s.b.bx(0, w, 0, .3, top, s.h, 'concd'); s.box(board, .14, w - .14, -.05, .24, H, top, 'sh_gloss'); s.box(post, .14, w - .14, -.07, -.05, H, H + .04, 'sh_metal'); s.box(post, .14, w - .14, -.07, -.05, top - .04, top, 'sh_metal')
-        s.write(ink, name, w * (.5 if not sub else .38), -.07, (H + top) / 2, .52, wide=w * (.86 if not sub else .58)); sub and s.write(ink, sub, w * .82, -.07, (H + top) / 2 - .05, .22, wide=w * .30)
+        for a, c in ((0, .14), (w - .14, w)): s.b.M = s.F; s.b.bx(min(s.X(a), s.X(c)), max(s.X(a), s.X(c)), -.004, .35, 0, s.h, 'concd')
+        s.b.bx(0, w, -.004, .3, top, s.h, 'concd'); s.box(board, .14, w - .14, -.05, .24, H, top, 'sh_gloss'); s.box(post, .14, w - .14, -.07, -.05, H, H + .04, 'sh_metal'); s.box(post, .14, w - .14, -.07, -.05, top - .04, top, 'sh_metal')
+        s.write(ink, name, w * (.5 if not sub else .38), -.07, (H + top) / 2, .52, wide=w * (.86 if not sub else .58), bold=bold); sub and s.write(ink, sub, w * .82, -.07, (H + top) / 2 - .05, .22, wide=w * .30)
         d0, d1 = door - dw, door + dw; fr = lambda *a: s.box(post, *a, 'sh_metal'); fr(.14, w - .14, .08, .16, H - .06, H); fr(.14, w - .14, .08, .16, 2.22, 2.27)
         for a, c in ((.14, d0), (d1, w - .14)):
             if c - a < .15: continue
@@ -106,10 +106,10 @@ class Room:
             if tags: s.box((.7, .66, .5), *((x0, x1, y0 - .008, y0) if along == 'x' else (x0 - .008, x0, y0, y1)), z - .035, z + .004)
             s.goods(x0 + .02, x1 - .04, y0 + .03, y1 - .04, z, st - .06, along=along, **k)
         for a in ((x0, x0 + .03), (x1 - .03, x1)) if along == 'x' else ((y0, y0 + .03), (y1 - .03, y1)): s.box(c, *((*a, y0, y1) if along == 'x' else (x0, x1, *a)), z0, z1 + .02)
-    def bill(s, c, ink, t, u, z, w, h, on='end', sub=None, vertical=False):
+    def bill(s, c, ink, t, u, z, w, h, on='end', sub=None, vertical=False, bold=.012):
         """A printed bill with real words, on the end wall (u = y) or the back wall (u = x)."""
         d = .125; pts = [(s.w - d, u + a * w / 2, z + b * h / 2) for a, b in ((1, -1), (-1, -1), (-1, 1), (1, 1))] if on == 'end' else [(u + a * w / 2, s.D - .01, z + b * h / 2) for a, b in ((-1, -1), (1, -1), (1, 1), (-1, 1))]; s.quad(c, pts); q = (s.w - d - .006, u) if on == 'end' else (u, s.D - .016)
-        n = len(t); sz = min(w * .72, h * .8 / (n * 1.1)) if vertical else min(h * .5, w * .86 / C.text_w(t, .012)); s.write(ink, t, *q, z + (h * .12 if sub else 0), sz, on, vertical=vertical); sub and s.write(ink, sub, *q, z - h * .32, h * .15, on, wide=w * .8)
+        n = len(t); sz = min(w * .72, h * .8 / (n * 1.1)) if vertical else min(h * .5, w * .86 / C.text_w(t, bold)); s.write(ink, t, *q, z + (h * .12 if sub else 0), sz, on, vertical=vertical, bold=bold); sub and s.write(ink, sub, *q, z - h * .32, h * .15, on, wide=w * .8)
     def done(s, name): s.b.M = s.F; s.b.build(f'Shop_{name}', s.col)
 
 
@@ -127,16 +127,16 @@ def pharmacy(s):
     w, D = s.w, s.D; s.shell((.60, .62, .60), (.46, .48, .46)); s.front('水鏡薬局', '処方せん受付', door=1.35, board=(.46, .50, .47), ink=(.02, .20, .10), stick=(('くすり', w - 1.3, 2.45, .18, (.02, .30, .12)),)); s.rack(w - .55, w - .13, .4, 4.6, s.z0, 2.45, 7, 'y', sz=(.05, .13), pal=[(.62, .62, .60), (.05, .32, .16), (.60, .10, .06), (.08, .22, .42), (.66, .50, .10)], bottle=.35); s.rack(.6, w - 1.5, 1.9, 2.3, s.z0, 1.4, 4, pal=GOODS); s.rack(.3, w - .8, D - .5, D - .1, 1.0, 2.5, 5, bottle=.6)
     s.box((.50, .52, .50), .4, w - 1.4, 3.6, 4.1, s.z0, 1.1, 'sh_gloss'); s.folk(1.8, 4.5, 0, 'staff', (.60, .60, .58)); s.tubes((1.3, 3.2), (.88, 1, .96)); s.lamp(w / 2, 1.8, 2.85, 48, (.90, 1, .96), w * .7, 1.8)
 def ramen(s):
-    w, D = s.w, s.D; r = s.r; s.shell((.42, .28, .15), (.20, .13, .09), (.20, .12, .07), end=(.46, .30, .16)); s.front(('中華そば', '麺処 風原', 'らーめん 一番星', 'らーめん 三日月')[0] if w < 5.8 else '麺処 かぜはら', door=w * .5, sill=.75, post=(.12, .055, .025), board=(.10, .045, .02), ink=(.72, .56, .34), stick=(('営業中', w - .9, 2.42, .17, (.6, .08, .03)),))
+    w, D = s.w, s.D; r = s.r; s.shell((.42, .28, .15), (.20, .13, .09), (.20, .12, .07), end=(.46, .30, .16)); s.front(('中華そば', '麺処 風原', 'らーめん 一番星', 'らーめん 三日月')[0] if w < 5.8 else '麺処 かぜはら', door=w * .5, sill=.75, post=(.12, .055, .025), board=(.10, .045, .02), ink=(.72, .56, .34), stick=(('営業中', w - .9, 2.42, .17, (.6, .08, .03)),), bold=forms.BRUSH)
     n = 5; x0 = w * .5 - 1.15      # noren: split curtain, a sign on each strip
     for k, t in enumerate('ラーメン'): a = x0 + .575 * k; q = [(a + .015, -.10, 1.62), (a + .56, -.12 + .03 * (k % 2), 1.62), (a + .56, -.10, 2.24), (a + .015, -.10, 2.24)]; s.quad((.36, .025, .015), q)
-    s.write((.62, .54, .42), 'ラーメン', w * .5, -.135, 1.96, .40, wide=2.1); s.tube((.2, .1, .05), (x0 - .1, -.10, 2.25), (x0 + 2.4, -.10, 2.25), .018, 'sh_matte')
+    s.write((.62, .54, .42), 'ラーメン', w * .5, -.135, 1.96, .46, wide=2.2, bold=forms.BRUSH); s.tube((.2, .1, .05), (x0 - .1, -.10, 2.25), (x0 + 2.4, -.10, 2.25), .018, 'sh_matte')
     s.box((.30, .06, .03), .5, w - .13, 1.55, 1.95, 1.02, 1.08, 'sh_gloss'); s.box((.16, .07, .03), .5, w - .13, 1.62, 1.92, s.z0, 1.02); s.box((.26, .12, .05), .5, w - .13, 1.9, 1.98, 1.08, 1.28)      # counter
     for k in range(int((w - 1.0) / .62)):
         x = .85 + .62 * k; s.turn(RED, x, 1.15, s.z0 + .60, [(0, 0), (.15, 0), (.165, .03), (.15, .07), (0, .075)]); s.tube(STEEL, (x, 1.15, s.z0), (x, 1.15, s.z0 + .6), .025); s.turn((.6, .57, .5), x, 1.70, 1.08, [(.04, 0), (.095, .07), (.10, .07), (.05, .01)], n=12) if r.random() < .6 else None; s.box((.4, .2, .05), x + .2, x + .26, 1.80, 1.86, 1.08, 1.21); s.tube((.4, .03, .02), (x + .33, 1.83, 1.08), (x + .33, 1.83, 1.22), .022, 'sh_gloss')
     s.box((.38, .39, .40), .4, w - .13, 2.7, 3.35, s.z0, .95, 'sh_metal'); s.box((.32, .33, .34), .4, w - .13, 2.65, 3.45, 2.25, 2.7, 'sh_metal'); [(s.turn((.5, .5, .5), x, 3.0, .95, [(0, .0), (.21, 0), (.21, .38), (.23, .39), (.19, .39), (.19, .30), (0, .30)], 'sh_metal'), s.quad(WHITE, [(x - .4, 2.95, 1.25), (x + .4, 2.95, 1.25), (x + .4, 2.95, 2.5), (x - .4, 2.95, 2.5)], 'sh_steam')) for x in np.arange(1.2, w - .5, 1.15)]
     s.rack(.4, w - .2, D - .45, D - .1, 1.2, 2.5, 3, c=(.25, .13, .06), pal=[(.6, .58, .52), (.10, .16, .32), (.5, .08, .04), (.30, .16, .07)], sz=(.10, .2), bottle=.2, tags=False)
-    for k, t in enumerate(('醤油', '味噌', '塩', '餃子', '炒飯', '煮卵', '叉焼', '定食')): s.bill((.66, .58, .40), (.05, .02, .01), t, .55 + .30 * k, 2.35, .24, .62, vertical=True)      # the menu on wooden slips
+    for k, t in enumerate(('醤油', '味噌', '塩', '餃子', '炒飯', '煮卵', '叉焼', '定食')): s.bill((.66, .58, .40), (.05, .02, .01), t, .55 + .30 * k, 2.35, .24, .62, vertical=True, bold=forms.BRUSH)      # the menu on wooden slips
     s.bill((.60, .10, .05), (.70, .58, .36), '麦酒', .8, 1.62, .46, .62, sub='冷えてます'); s.bill((.62, .56, .42), (.45, .04, .02), '大盛無料', 1.6, 1.60, .60, .40)
     s.folk(w * .42, 2.35, 0, 'cook', (.55, .54, .50)); s.folk(w - 1.6, 1.05, math.pi, 'stand', (.05, .05, .08)); s.folk(w - 2.9, 1.05, math.pi, 'stand', (.14, .08, .05)) if w > 5 else None
     for x in np.arange(1.0, w - .3, 1.24): s.tube(DARK, (x, 1.7, s.H), (x, 1.7, 2.32), .008); s.turn((.10, .03, .02), x, 1.7, 2.14, [(.02, .18), (.05, .17), (.17, .02), (.16, .01)]); s.turn((4.2, 2.5, 1.1), x, 1.7, 2.12, [(0, .10), (.06, .07), (.06, .02), (0, -.02)], 'sh_glow', 10)

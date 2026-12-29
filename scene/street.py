@@ -2,7 +2,7 @@
 blender -b --factory-startup -P scene/street.py -- .work/street.blend
 Every project sign is its own object with its own lamp, both in a light group named after the shop. Everything else is the group `city`."""
 import sys, os; ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path[:0] = [f'{ROOT}/.work/roller', f'{ROOT}/scene']
-from core import *; import city as C, road as R, fx, time, json, shops, asphalt, interiors, life
+from core import *; import city as C, forms, road as R, fx, time, json, shops, asphalt, interiors, life
 from layout import *
 
 

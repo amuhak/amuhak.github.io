@@ -38,8 +38,8 @@ def chair(k, M, seed=0):
 def curtain(k, x, y, z0, z1, w=.30, seed=0):
     """A curtain gathered to one side and tied, hanging along the wall x (folds run in y)."""
     r = random.Random(seed); n, R, b = 90, [], k.b; ph = [r.uniform(0, 6) for _ in range(3)]
-    for j in range(25):
-        t = j / 24; z = z0 + (z1 - z0) * t; pinch = 1 - .52 * math.exp(-((t - .40) / .10) ** 2); R.append([(x + .035 + (.030 * math.sin(i * .62 + ph[0]) + .012 * math.sin(i * 1.37 + ph[1] + t * 1.5)) * (.6 + .4 * pinch), y + (i / n - .5) * w * pinch + .006 * math.sin(i * .3 + t * 4 + ph[2]), z) for i in range(n + 1)])
+    for j in range(97):
+        t = j / 96; z = z0 + (z1 - z0) * t; pinch = 1 - .52 * math.exp(-((t - .40) / .10) ** 2); R.append([(x + .035 + (.030 * math.sin(i * .62 + ph[0]) + .012 * math.sin(i * 1.37 + ph[1] + t * 1.5)) * (.6 + .4 * pinch), y + (i / n - .5) * w * pinch + .006 * math.sin(i * .3 + t * 4 + ph[2]), z) for i in range(n + 1)])
     b.M = Matrix(); b.loft(R, 'curtain', False); k.done('curtain', smooth=70); b = k.b; b.M = Matrix(); z = z0 + (z1 - z0) * .40; n = 40; b.loft([[(x + .035 + (.046 + e) * math.cos(t) * (1 + .05 * math.sin(7 * t)), y + (w * .245 + e) * math.sin(t), z + dz - .012 * math.cos(t)) for t in (i * math.tau / n for i in range(n))] for dz, e in ((-.016, -.004), (-.012, .001), (0, .0025), (.012, .001), (.016, -.004))], 'curtain', True); k.done('tie', smooth=70)
 def plant(k, M):
     """Nobody has watered it since the summer."""
@@ -93,7 +93,7 @@ def build(k, view):
         b = k.b; b.M = Z; b.bx(sx - .17, sx + .17, -.12, 0, 2.590, 2.780, 'plyw'); k.done('speaker', .006, seg=3); b = k.b; b.M = Z; b.bx(sx - .145, sx + .145, -.122, -.118, 2.612, 2.758, 'felt'); [b.bx(sx - .145, sx + .145, -.126, -.121, 2.618 + .0135 * i, 2.622 + .0135 * i, 'plyw') for i in range(11)]; k.done('grille')
         F = T(sx - 1.05, -.012, 2.685); b = k.b; b.M = F; b.bx(-.56, .56, -.006, .012, -.092, .092, 'plyw'); b.bx(-.535, .535, -.008, -.005, -.075, .075, 'paperw'); k.done('motto', .003); label(k.b, F, '継続は力なり', 0, 0, .105, -.0086, 'silkk', bold=.016, track=.45); k.done('motto_text')
         clock(k, T(2.58, 0, 2.28)); F = T(2.56, -.004, 1.62, 0); b = k.b; b.M = F; b.nquad((-.19, 0, -.26), (.19, 0, -.26), (.19, 0, .26), (-.19, 0, .26), 'timetable'); [b.bx(x - .02, x + .02, -.001, -.0004, z - .012, z + .012, 'yellowp') for x in (-.18, .18) for z in (-.25, .25)]; k.done('timetable')
-        F = T(3.02, -.004, 1.75, 0); b = k.b; b.M = F; b.bx(-.10, .10, 0, .002, -.38, .38, 'paperw'); label(b, F, '廊下は走らない', 0, .0, .088, -.0008, 'inkred', bold=.014, vertical=True); k.done('notice'); lectern(k, T(2.52, -.62, .18, -6))
+        F = T(3.02, -.004, 1.75, 0); b = k.b; b.M = F; b.bx(-.10, .10, 0, .002, -.38, .38, 'paperw'); label(b, F, '校内禁煙', 0, .0, .120, -.0008, 'inkred', bold=.014, vertical=True); k.done('notice'); lectern(k, T(2.52, -.62, .18, -6))
     # the shelf of notebooks: a steel case standing before the platform
     if tall: d, w, cx = 2.6, 1.196, 0; zt = .917
     else: d, w, cx = 3.1, 1.21, .295; zt = .9385
@@ -117,7 +117,7 @@ def build(k, view):
         b = k.b; b.M = Z
         for a, c in ((-2.36, -.34), (-4.64, -2.62), (-6.9, -4.90)):
             m = (a + c) / 2; [b.bx(X - .075, X - .035, y_ - .018, y_ + .018, s0, s1, 'sash') for y_ in (a + .018, m - .018, m + .018, c - .018)]; [b.bx(X - .080, X - .030, a, c, z - .02, z + .02, 'sash') for z in (s0 + .02, s1 - .02)]; b.bx(X - .075, X - .035, a, c, 1.985, 2.015, 'sash'); b.bx(X - .034, X - .022, m - .01, m + .014, 1.44, 1.52, 'chrome2')
-        k.done('sashes', .002); b = k.b; b.M = Z; b.nquad((X - .055, -6.9, s0), (X - .055, -.34, s0), (X - .055, -.34, s1), (X - .055, -6.9, s1), 'nightpane'); b.nquad((-6.2, 1, -4), (-6.2, 18, -4), (-6.2, 18, 10.4), (-6.2, 1, 10.4), 'outside'); b.tube((X + .06, -9, 2.52), (X + .06, 0, 2.52), .011, 12, 'alu'); k.done('glass', smooth=60)
+        k.done('sashes', .002); b = k.b; b.M = Z; b.nquad((X - .055, -6.9, s0), (X - .055, -.34, s0), (X - .055, -.34, s1), (X - .055, -6.9, s1), 'nightpane'); b.nquad((-6.2, 1, -4), (-6.2, 18, -4), (-6.2, 18, 10.4), (-6.2, 1, 10.4), 'outside'); b.face(b.verts(((-6.2, -16, -4), (-6.2, 1, -4), (-6.2, 1, 10.4), (-6.2, -16, 10.4))), 'outside', [(1, 0), (0, 0), (0, 1), (1, 1)]);  b.tube((X + .06, -9, 2.52), (X + .06, 0, 2.52), .011, 12, 'alu'); k.done('glass', smooth=60)
         for i, y_ in enumerate((-.40, -2.30, -2.72)): curtain(k, X + .02, y_, .80, 2.51, .30, i)
         plant(k, T(X + .085, -1.50, s0, 40)); b = k.b; b.M = Z
         for i in range(15): b.bx(X + .02, X + .10, -2.2 + .10 * i, -2.13 + .10 * i, .14, .74, 'cream')      # radiator

@@ -1,7 +1,7 @@
 """What the rooms share. Each room is its own small scene (scene/room.py builds it), in metres: x to the right, y away from the viewer, z up.
 Materials have softened, worn edges; `Kit` collects parts per light group and bevels them for real."""
 import sys, os; ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path[:0] = [p for p in (f'{ROOT}/.work/roller', f'{ROOT}/scene') if p not in sys.path]
-from core import *; import city as C, bmesh
+from core import *; import city as C, bmesh, forms
 SURF = {}
 def T(x=0, y=0, z=0, a=0, tilt=0): return Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.radians(a), 4, 'Z') @ Matrix.Rotation(math.radians(tilt), 4, 'X')
 
@@ -91,4 +91,5 @@ def jack(b, F, x, z, mat='steel', y=0, r=.006):
     M = F @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.pi / 2, 4, 'X'); lathe(b, M, [(0, 0), (r * 1.5, 0), (r * 1.5, .002), (r, .0025), (r, .011), (r * .72, .011), (r * .72, .004), (0, .004)], mat, 20); lathe(b, M, [(0, .004), (r * .2, .004), (r * .2, .009), (0, .009)], 'brass2', 8)
 def toggle(b, F, x, z, up=True, y=0):
     M = F @ Matrix.Translation((x, y, z)) @ Matrix.Rotation(math.pi / 2, 4, 'X'); lathe(b, M, [(0, 0), (.0075, 0), (.0075, .0025), (.0045, .003), (.0045, .008), (0, .008)], 'steel', 6); s = .55 if up else -.55; a = F @ Vector((x, y - .006, z)); c = F @ Vector((x, y - .024, z + s * .02)); K = b.M; b.M = Matrix(); sweep(b, [a, c], lambda t: .0016 + .0014 * t, 'chrome2', 10, 1); b.M = K
+raised = forms.raised; BRUSH, PEN = forms.BRUSH, forms.PEN
 def label(b, F, s, x, z, size, y=-.0004, mat='silk', bold=.01, vertical=False, track=.12): K = b.M; b.M = F; C.text(b, s, (x, y, z), (1, 0, 0), (0, 0, 1), size, mat, vertical, bold, track); b.M = K

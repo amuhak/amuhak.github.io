@@ -52,7 +52,7 @@ def soda(k, M):
 def tablelamp(k, M):
     b = k.b; lathe(b, M, [(0, 0), (.060, 0), (.058, .010), (.018, .018), (.012, .05), (.012, .20), (0, .20)], 'brass2', 32); lathe(b, M, [(0, .288)] + [(.108 * math.sin(t), .190 + .098 * math.cos(t)) for t in (i * math.pi / 24 for i in range(1, 13))] + [(.100, .186), (0, .20)], 'opal', 44); p = M @ Vector((0, 0, .15)); k.lamp(p + Vector((0, 0, .02)), p - Vector((0, 0, 1)), 11, (1, .60, .30), .06, kind='POINT', glossy=False)
 def pendant(k, x, y, z, power=9):
-    b = k.b; M = T(x, y, z); lathe(b, M, [(.014, .16), (.03, .15), (.10, .09), (.165, .0), (.160, .0), (.095, .085), (.02, .14)], 'teal', 44); lathe(b, M, [(0, .02), (.028, .035), (.032, .06), (.018, .10), (0, .105)], 'opal', 24); b.M = Matrix(); b.tube((x, y, z + .15), (x, y, 3.0), .004, 8, 'rubber2'); k.lamp((x, y, z - .01), (x, y, 0), power, (1, .64, .34), .16, kind='SPOT', spot=125)
+    b = k.b; M = T(x, y, z); lathe(b, M, [(0, .172), (.009, .170), (.014, .16), (.03, .15), (.10, .09), (.165, .0), (.160, .0), (.095, .085), (.02, .14)], 'teal', 44); lathe(b, M, [(0, .02), (.028, .035), (.032, .06), (.018, .10), (0, .105)], 'opal', 24); b.M = Matrix(); b.tube((x, y, z + .15), (x, y, 3.0), .004, 8, 'rubber2'); k.lamp((x, y, z - .01), (x, y, 0), power, (1, .64, .34), .16, kind='SPOT', spot=125)
 
 
 def build(k, view):

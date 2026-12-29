@@ -21,9 +21,9 @@ const STOCK = {
     // 求人票, the job ticket of a Japanese labour office, green ink on white
     ticket(g, r, w, h) {
         const G = '#2c5a4b', m = 16, L = 78, b = {}; g.fillStyle = G; g.font = face(27, 600); ['求', '人', '票'].forEach((c, i) => g.fillText(c, m + 2 + i * 40, 42)); g.font = face(14, 650); g.textAlign = 'right'; g.fillText(date(r.d * 1000).toUpperCase(), w - m, 40); g.textAlign = 'left';
-        const rows = [['職種', h - 54 - m - 52 * 2 - (r.s && h > 330 ? 54 : 0)], ['会社', 52], ['場所', 52], ...r.s && h > 330 ? [['技能', 54]] : []]; let y = 54; g.strokeStyle = G; g.lineWidth = 2.5; g.strokeRect(m, y, w - 2 * m, h - y - m); g.lineWidth = 1.2; g.fillStyle = 'rgba(44,90,75,.13)'; g.fillRect(m, y, L - m + 6, h - y - m); g.beginPath(); g.moveTo(L + 6, y); g.lineTo(L + 6, h - m); g.stroke();
+        const rows = [['職種', h - 54 - m - 52 * 2 - (r.s && h > 330 ? 54 : 0)], ['会社', 52], ['勤務地', 52], ...r.s && h > 330 ? [['スキル', 54]] : []]; let y = 54; g.strokeStyle = G; g.lineWidth = 2.5; g.strokeRect(m, y, w - 2 * m, h - y - m); g.lineWidth = 1.2; g.fillStyle = 'rgba(44,90,75,.13)'; g.fillRect(m, y, L - m + 6, h - y - m); g.beginPath(); g.moveTo(L + 6, y); g.lineTo(L + 6, h - m); g.stroke();
         const x = L + 20, W = w - m - x - 10; rows.forEach(([jp, rh], i) => {
-            if (i) { g.beginPath(); g.moveTo(m, y); g.lineTo(w - m, y); g.stroke(); } g.fillStyle = G; g.font = face(18, 400); g.fillText(jp, m + 15, y + rh / 2 + 7); g.fillStyle = '#17191c';
+            if (i) { g.beginPath(); g.moveTo(m, y); g.lineTo(w - m, y); g.stroke(); } g.fillStyle = G; g.font = face(jp.length > 2 ? 17 : 18, 400); g.fillText(jp, m + (jp.length > 2 ? 9 : 15), y + rh / 2 + 7); g.fillStyle = '#17191c';
             if (!i) b.title = fit(g, r.t, x, y + 6, W, rh - 12, 46, 20, 680, SANS, 1.1, true); else if (i === 1) b.company = fit(g, r.c, x, y + 4, W, rh - 8, 25, 14, 560, SANS, 1.14, true); else if (i === 2) b.place = fit(g, [places(r), season(r)].filter(Boolean).join(', '), x, y + 4, W, rh - 8, 22, 13, 420, SANS, 1.14, true); else fit(g, r.s, x, y + 5, W, rh - 10, 16, 12.5, 400, SANS, 1.25, true); y += rh;
         }); return b;
     },

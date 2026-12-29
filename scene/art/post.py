@@ -10,7 +10,7 @@ for j in range(ny):
         elif (i + j) % 4 == 2:
             for q in range(4): yy = b - 14 * S + q * 12 * S; d.line([(x + m + 4 * S + t * S, yy + math.sin(t / 7) * 4 * S) for t in range(0, 84)], fill=P, width=3 * S)
         else: d.polygon([(a - 32 * S, b + 24 * S), (a, b - 26 * S), (a + 32 * S, b + 24 * S)], fill=P); d.polygon([(a - 11 * S, b - 8 * S), (a, b - 26 * S), (a + 11 * S, b - 8 * S), (a + 4 * S, b - 4 * S), (a - 3 * S, b - 9 * S)], fill=(250, 248, 240))
-        d.text((x + m + 5 * S, y + h - m - 5 * S), '84', font=G(15 * S), fill=P, anchor='ls'); d.text((x + w - m - 5 * S, y + h - m - 5 * S), '朧郵便', font=G(11 * S), fill=P, anchor='rs')
+        d.text((x + m + 5 * S, y + h - m - 5 * S), ('110', '85')[(i + j) % 2], font=G(15 * S), fill=P, anchor='ls'); d.text((x + w - m - 5 * S, y + h - m - 5 * S), '朧郵便', font=G(11 * S), fill=P, anchor='rs')
 for i in range(nx + 1): [d.ellipse((ox + i * w - 2 * S, oy + t * S - 2 * S, ox + i * w + 2 * S, oy + t * S + 2 * S), fill=(120, 110, 90)) for t in range(0, ny * 122 + 1, 7)]
 for j in range(ny + 1): [d.ellipse((ox + t * S - 2 * S, oy + j * h - 2 * S, ox + t * S + 2 * S, oy + j * h + 2 * S), fill=(120, 110, 90)) for t in range(0, nx * 112 + 1, 7)]
 im.save(f'{D}/stamps.png', optimize=True)

@@ -33,7 +33,7 @@ def resistor(k, M, seed=0):
     b = k.b; b.M = M; b.tube((-.018, 0, .0022), (.018, 0, .0022), .00035, 5, 'solder'); rd = random.Random(seed); b.tube((-.0035, 0, .0022), (.0035, 0, .0022), .0014, 10, 'kraft'); [b.tube((x - .0004, 0, .0022), (x + .0004, 0, .0022), .00150, 10, rd.choice(('redp', 'yellowp', 'bluep', 'blackp', 'greenp'))) for x in (-.002, -.0008, .0004, .0022)]
 def board(k, M, w=.16, d=.10, seed=0):
     """A populated circuit board lying flat."""
-    b = k.b; b.M = M; rd = random.Random(seed); b.bx(-w / 2, w / 2, -d / 2, d / 2, .004, .0056, 'pcb')
+    M = M @ T(0, 0, -.0032); b = k.b; b.M = M; rd = random.Random(seed); b.bx(-w / 2, w / 2, -d / 2, d / 2, .004, .0056, 'pcb')
     for i in range(int(w * d * 2600)):
         x, y, q = rd.uniform(-w / 2 + .012, w / 2 - .012), rd.uniform(-d / 2 + .01, d / 2 - .01), rd.random()
         if q < .38: a, c = rd.choice(((.007, .004), (.010, .0045), (.0045, .0045))); b.bx(x - a, x + a, y - c, y + c, .0056, .0088, 'silkk'); [b.bx(x - a + j * .00254 - .0003, x - a + j * .00254 + .0003, y - c - .0015, y + c + .0015, .0056, .0066, 'solder') for j in range(1, int(2 * a / .00254) + 1)]

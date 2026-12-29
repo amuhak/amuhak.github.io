@@ -25,7 +25,7 @@ LINKS = {     # small signs over the shop fronts: side, from, to, facade |lat|, 
 HANG = {'raytracing': (-12.9, -7.7), 'onebrc': (-7.3, -4.1), 'ghostwriter': (4.1, 8.9), 'bridge': (9.3, 12.9)}; HANG_Z = (2.35, 3.6)      # tall frame: the same four hang under the name's gantry, metres from the middle of the picture
 POWER = {'post': 1900, 'arcade': 2100, 'station': 1900, 'workshop': 1500, 'school': 1500, 'jobs': 1500, 'name': 1500, 'small': 420}
 # the film's background words that would read badly here, or are not real words: swapped where the letters are drawn, so nothing else moves
-SWAP = {'記憶買取': '古本買取', 'MEMORIES BOUGHT': 'BOOKS BOUGHT', '夢ノ宿': '夢書房', 'YUME NO YADO': 'YUME BOOKS', 'DREAMS BY THE HOUR': 'OPEN ALL NIGHT', '中古義肢': '中古カメラ', 'LIMB & CO': 'CAMERA & CO', '義肢工房': '時計工房', '会員制': '本日営業', 'NO COVER': 'WELCOME'}
+SWAP = {'記憶買取': '古本買取', 'MEMORIES BOUGHT': 'BOOKS BOUGHT', '夢ノ宿': '夢書房', 'YUME NO YADO': 'YUME BOOKS', 'DREAMS BY THE HOUR': 'OPEN ALL NIGHT', '中古義肢': '中古カメラ', 'LIMB & CO': 'CAMERA & CO', '義肢工房': '時計工房', '会員制': '本日営業', 'NO COVER': 'WELCOME', 'SINCE 2049': 'SINCE 1987', '03-44-7120': '03-0000-7120', 'TEL 7714-09': 'TEL 0000-09'}
 KEEP = ('珈琲水鏡', '義肢工房', '夢ノ宿', '電氣鯉', '記憶買取', '天外', '雷電', '水鏡')      # the film's own signs further down the street
 NAME = {'land': dict(y=-60.0, z=8.0, size=3.15), 'mid': dict(y=-60.0, z=8.0, size=3.15), 'port': dict(y=-44.0, z=6.2, size=3.5)}
 # cameras: position, aim, field of view in degrees across the whole rendered picture

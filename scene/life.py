@@ -209,11 +209,11 @@ def signal(b, x, y, yaw):
         if on: b.quad((-.012, -.264, z - .02), (.032, -.264, z - .02), (.075, -.264, z - .11), (.045, -.264, z - .11), k); b.quad((-.028, -.264, z - .02), (.012, -.264, z - .02), (-.040, -.264, z - .11), (-.070, -.264, z - .11), k); b.quad((.032, -.264, z + .03), (.032, -.264, z + .05), (.072, -.264, z + .005), (.060, -.264, z - .008), k); b.quad((-.028, -.264, z + .05), (-.028, -.264, z + .03), (-.060, -.264, z - .008), (-.072, -.264, z + .005), k)
         else: q(-.028, -.002, -.11, -.02); q(.006, .032, -.11, -.02)
 def cars(col):
-    """A taxi and a van wait at the stop line of the far lanes; a few more further down, too far to look frozen."""
+    """A taxi waits at the stop line of the far lanes, a van stands where it hides no shop from the walk; a few more further down, too far to look frozen."""
     T = props.build_traffic(col)['protos']; put = lambda k, x, y, a, n: props.place_proto(T[k], n, col, Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(a), 4, 'Z'))
-    put('sedan', -6.15, -22.5, 0, 'Taxi'); put('van', -6.30, -31.2, 0, 'Van_wait'); put('sedan', 6.4, -88, 180, 'Car_a'); put('sedan', 1.9, -118, 180, 'Car_b'); put('van', 6.2, -160, 180, 'Car_c'); put('sedan', -1.9, -150, 0, 'Car_d'); put('sedan', -6.2, -205, 0, 'Car_e'); b = C.CB(); b.M = Matrix.Translation((-6.15, -22.5, 0))
+    put('sedan', -6.15, -22.5, 0, 'Taxi'); put('van', -6.30, -82.0, 0, 'Van_wait'); put('sedan', 6.4, -88, 180, 'Car_a'); put('sedan', 1.9, -118, 180, 'Car_b'); put('van', 6.2, -160, 180, 'Car_c'); put('sedan', -1.9, -150, 0, 'Car_d'); put('sedan', -6.2, -205, 0, 'Car_e'); b = C.CB(); b.M = Matrix.Translation((-6.15, -22.5, 0))
     b.cham(-.20, .20, -.42, -.28, 1.42, 1.56, 'taxi_top', .03); C.text(b, 'TAXI', (0, -.275, 1.492), (-1, 0, 0), (0, 0, 1), .105, 'black', bold=.01); b.box((.28, .86, 1.08), (.20, .03, .07), 'black'); C.text(b, '空車', (.28, .878, 1.08), (-1, 0, 0), (0, 0, 1), .060, 'taxi_led'); b.build('Taxi_roof', col)
-    for x, y in ((-6.15, -20.1), (-6.30, -28.3)):
+    for x, y in ((-6.15, -20.1), (-6.30, -79.1)):
         for q in (-.62, .62): l = light('Beam', col, 'SPOT', (x + q, y, .62), (x + q * 1.15, y + 9, -.35), 110, (.86, .93, 1), .06, spot=46, blend=.9); l.visible_glossy = l.visible_camera = False
 
 

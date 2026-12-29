@@ -14,7 +14,7 @@ export function desk({ reduced, sound, say, rand }) {
     // Words onto the form's boxes, one letter each.
     function cut(s, rows) { g.font = `29px ${M}`; const u = g.measureText('0').width, l = wrap(g, s, u * COLS + 1, rows); return l.map(x => [...x]); }
     function take(slip) {
-        const r = slip.r, fields = [['職種', 'Position', r.t, 'title'], ['会社', 'Company', r.c, 'company'], ['場所', 'Place', r.l.join(' / ') || 'Not given', 'place'], ['氏名', 'Name', 'Oboro Taro'], ['電話', 'Phone', '000-0000-0000'], ['メール', 'Email', 'taro@example.com'], ['学校', 'School', 'Oboro Night School'], ['時期', 'Start', r.se === 'off' ? 'Off season' : r.se === 'summer' ? 'Summer' : 'Any time']];
+        const r = slip.r, fields = [['職種', 'Position', r.t, 'title'], ['会社', 'Company', r.c, 'company'], ['勤務地', 'Place', r.l.join(' / ') || 'Not given', 'place'], ['氏名', 'Name', 'Oboro Taro'], ['電話', 'Phone', '000-0000-0000'], ['メール', 'Email', 'taro@example.com'], ['学校', 'School', 'Oboro Night School'], ['時期', 'Start', r.se === 'off' ? 'Off season' : r.se === 'summer' ? 'Summer' : 'Any time']];
         job = { slip, fields: fields.map(f => ({ jp: f[0], en: f[1], v: cut(f[2], f[3] === 'title' ? 2 : 1), box: slip.boxes[f[3]], lines: f[3] === 'title' ? 2 : 1 })), ...facsimile(slip) }; for (const f of job.fields) f.n = f.v.reduce((a, l) => a + l.length, 0); slip.away = 1; phase = 'in'; t = field = typed = scan = seal = 0; dirty = true; sound('paper');
         if (reduced) { field = job.fields.length; scan = 1; wait(); }
     }

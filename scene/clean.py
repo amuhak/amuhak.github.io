@@ -3,7 +3,7 @@ import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np, grade, oidn, time
 def clean(paths):
     t = time.time(); D = [grade.read(p) for p in paths]; dn = oidn.Denoiser(); mean = lambda k: sum(d[k][..., :3] for d in D) / len(D)
-    alb, nor = dn.run(mean('Denoising Albedo'), hdr=False), dn.run(mean('Denoising Normal') * .5 + .5, hdr=False) * 2 - 1; out = {}
+    alb, nor = dn.guide('albedo', mean('Denoising Albedo')), dn.guide('normal', mean('Denoising Normal')); out = {}
     for k in grade.groups(D[0]):
         X = np.stack([d['Combined_' + k][..., :3] for d in D])
         if len(D) > 2:       # a dot far brighter in one seed than in all others is a firefly

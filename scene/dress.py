@@ -1,7 +1,7 @@
 """What stands about on the pavement and hangs on the walls: real machines instead of boxes, scanned objects, and the wiring, meters and stickers every shop front collects.
 pwsh scene/run.ps1 scene/dress.py IN.blend OUT.blend      (then skins.py)"""
 import sys, os; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from kit import *; import random, life, rooms.vending as V, glob
+from kit import *; import random, life, forms, rooms.vending as V, glob
 MODEL = {}
 def model(n, *parts, tint=None):
     """A scanned object as one mesh, foot at z = 0, middle at x = y = 0."""
@@ -43,8 +43,9 @@ def scooter(c='metalr', box=True):
     for y in (-.062, .062): T(front + V3(0, y, 0), V3(.43, y * .9, .80), .017, c); T(front + V3(-.02, y, .10), front + V3(-.09, y, .34), .020, 'bikes')
     T(V3(.45, 0, .72), V3(.385, 0, .98), .026, c); lathe(b, Matrix.Translation((.465, 0, .90)) @ Matrix.Rotation(math.radians(96), 4, 'Y'), [(0, -.09), (.045, -.085), (.078, -.04), (.086, .01), (.088, .018), (.080, .020)], c, 36); lathe(b, Matrix.Translation((.465, 0, .90)) @ Matrix.Rotation(math.radians(96), 4, 'Y'), [(0, .036), (.045, .031), (.079, .017)], 'chrome2', 36)
     for s in (-1, 1): b.wire([V3(.385, 0, .985), V3(.38, s * .13, 1.02), V3(.33, s * .27, 1.03), V3(.25, s * .345, 1.00)], .012, 10, 'bikes'); T(V3(.32, s * .285, 1.026), V3(.235, s * .36, .994), .018, 'u_grip', 16); T(V3(.335, s * .25, 1.03), V3(.345, s * .29, 1.20), .005, 'bikes', 8); lathe(b, Matrix.Translation((.350, s * .295, 1.235)) @ Matrix.Rotation(math.radians(90), 4, 'Y'), [(0, -.012), (.048, -.010), (.054, .0), (.050, .004)], 'bikes', 26); T(V3(.36, s * .30, 1.012), V3(.36, s * .20, 1.03), .0055, 'bikes', 8); lathe(b, Matrix.Translation((.415, s * .15, .945)) @ Matrix.Rotation(math.radians(90), 4, 'Y'), [(0, -.05), (.020, -.045), (.030, 0), (.022, .018), (0, .024)], 'metaly', 22)
-    # leg shield: one curved white sheet, then the pressed-steel body
-    b.loft([[V3(x + .10 * abs(t) ** 2.2, w * t, z) for t in np.linspace(-1, 1, 15)] for x, w, z in ((.395, .12, .84), (.370, .20, .76), (.335, .245, .62), (.300, .245, .46), (.255, .215, .34), (.18, .17, .285))], 'pipew', False, False); b.loft([[V3(x + .012 + .10 * abs(t) ** 2.2, w * t, z) for t in np.linspace(1, -1, 15)] for x, w, z in ((.395, .12, .84), (.370, .20, .76), (.335, .245, .62), (.300, .245, .46), (.255, .215, .34), (.18, .17, .285))], 'pipew', False, False)
+    # leg shield: a curved white moulding with a rolled rim, then the pressed-steel body
+    SH = ((.395, .12, .84), (.370, .20, .76), (.335, .245, .62), (.300, .245, .46), (.255, .215, .34), (.18, .17, .285)); at = lambda t, x, w, z, d=0.0: V3(x + d + .10 * abs(t) ** 2.2, w * t, z); u = np.linspace(-1, 1, 15); b.loft([[at(t, *q, -.004) for t in u] + [at(t, *q, .014) for t in u[::-1]] for q in SH], 'pipew', True, True)
+    sweep(b, [at(t, *SH[0], .005) for t in u[2:-2]] + [at(1, *q, .005) for q in SH] + [at(t, *SH[-1], .005) for t in u[::-1][2:-2]] + [at(-1, *q, .005) for q in SH[::-1]] + [at(u[2], *SH[0], .005)], .0125, 'pipew', 10, 2, False)
     ring = lambda x, z, w, h, n=20: [V3(x, w * math.copysign(abs(math.cos(t)) ** .7, math.cos(t)), z + h * math.copysign(abs(math.sin(t)) ** .7, math.sin(t))) for t in (math.tau * j / n for j in range(n))]
     b.loft([ring(*q) for q in ((.40, .70, .035, .05), (.30, .60, .048, .055), (.15, .50, .055, .062), (.0, .50, .072, .085), (-.12, .575, .100, .110), (-.30, .60, .115, .120), (-.50, .61, .105, .100), (-.68, .60, .072, .062), (-.76, .60, .03, .03))], c, True, True)
     b.loft([ring(*q) for q in ((.02, .660, .055, .022), (-.05, .705, .105, .045), (-.20, .725, .125, .052), (-.38, .730, .120, .050), (-.52, .735, .100, .038), (-.57, .735, .06, .02))], 'u_grip', True, True)
@@ -68,7 +69,7 @@ def tidy():
         p = o.matrix_world.translation; near = -90 < p.y < 6 and abs(p.x) < 19
         if o.name.startswith('p_ac') and near: M = o.matrix_world.copy(); col = o.users_collection[0]; put(ac, M @ T(0, -.19, -.36), col, 'city', 'ac_near'); put(pipe, M, col, 'city', 'ac_pipe'); bpy.data.objects.remove(o); n += 1
         elif o.name.startswith('p_scoot'): o.data = sc['metalr' if -70 < p.y < -60 else 'metalg' if p.x > 0 else 'metaly' if p.y < -70 else 'metalr']
-        elif o.name.startswith('p_crates') and near: M = o.matrix_world.copy(); abs(p.y + 41.5) > .5 and heap(o.users_collection[0], M, i); bpy.data.objects.remove(o); n += 1
+        elif o.name.startswith('p_crates') and -90 < p.y < 6 and abs(p.x) < 22: M = o.matrix_world.copy(); abs(p.y + 41.5) > .5 and heap(o.users_collection[0], M, i); bpy.data.objects.remove(o); n += 1
     print('objects', n)
 def wall_things():
     """Meters, pipes, lamps, stickers on the piers beside the doors. Positions are the room's own (fronts.py)."""
@@ -84,6 +85,15 @@ def wall_things():
         b = k.b; b.M = Matrix(); b.bx(x - .085, x + .085, y - .012, y, z - .14, z + .13, 'metald'); M = T(x, y - .012, z + .02) @ Matrix.Rotation(math.pi / 2, 4, 'X'); lathe(b, M, [(.074, 0), (.074, .035), (.068, .040), (.066, .085), (.050, .100), (0, .104)], 'meterc', 40); b.bx(x - .06, x + .06, y - .05, y, z - .135, z - .055, 'meterc'); b.M = T(x, y - .1175, z + .02); b.bx(-.036, .036, 0, .002, -.002, .026, 'stk_w'); C.text(b, '40417', (0, -.001, .012), (1, 0, 0), (0, 0, 1), .019, 'stk_k', bold=.01); b.M = Matrix()
     def sticker(k, x, y, z, w, h, s, c='stk_w', ink='stk_k', a=0, size=None):
         b = k.b; b.M = T(x, y - .0012, z) @ Matrix.Rotation(math.radians(a), 4, 'Y'); b.bx(-w / 2, w / 2, 0, .001, -h / 2, h / 2, c); up = h > w * 1.3; n = size or (min(w * .72, h * .86 / len(s)) if up else min(h * .62, w * .86 / C.text_w(s, .01))); C.text(b, s, (0, -.0006, 0), (1, 0, 0), (0, 0, 1), n, ink, up, .014); b.M = Matrix()
+    def feed(k, y, z, x0, x1, taps, seed=0):      # what feeds the lamps over a sign: two or three cables along the wall, clipped where somebody could reach, hanging a little in between
+        r = random.Random(seed); X = [x0]
+        while X[-1] < x1 - .5: X.append(min(x1, X[-1] + r.uniform(.45, .95)))
+        for i, (q, m) in enumerate(((.0085, 'rubber2'), (.0065, 'greyp'), (.0050, 'rubber2'))[:2 + seed % 2]):
+            P = [];
+            for a, c in zip(X, X[1:]): s = r.uniform(.006, .045); P += [(a, y - q, z + .022 * i), ((a + c) / 2, y - q - r.uniform(0, .006), z + .022 * i - s)]
+            k.b.M = Matrix(); sweep(k.b, P + [(X[-1], y - q, z + .022 * i)], q, m, 8, 6)
+        k.b.M = Matrix(); [k.b.bx(a - .010, a + .010, y - .020, y, z - .014, z + .058, 'bikes') for a in X]
+        for x in taps: k.b.cham(x + .07, x + .15, y - .045, y, z - .035, z + .055, 'meterc', .006); sweep(k.b, [(x + .11, y - .022, z - .035), (x + .10, y - .024, z - .070), (x + .03, y + .040, z - .085), (x, f - .022, 3.965)], .0055, 'rubber2', 8, 7)
     for n in F.FRONT:
         col = bpy.data.collections.get(n)
         if not col: continue
@@ -94,12 +104,67 @@ def wall_things():
         if n == 'school': meter(k, x1 - .12, y, 1.70); pipe(k, [(x1 - .12, y, 1.56), (x1 - .12, y, 0)]); pipe(k, [(x1 - .12, y, 1.83), (x1 - .12, y, 4.0)]); sticker(k, x1 - .12, y, 1.38, .10, .30, '貼紙禁止', 'stk_w', 'stk_r', -1)
         if n == 'jobs': pipe(k, [(L, y, 0), (L, y, 3.0)], .020); meter(k, R_, y, 1.75); pipe(k, [(R_, y, 1.61), (R_, y, 0)]); pipe(k, [(R_, y, 1.88), (R_, y, 3.0)]); sticker(k, L + .02, y, 1.20, .10, .30, '求人相談', 'stk_w', 'stk_r', 1.5); obj += [(bin_, T(x0 + .42, f - .42, 0, 10) @ Matrix.Scale(.82, 4))]
         if k.b.v: k.done('things', .0012, 40)
+        if n != 'station':      # along the top of the front, over the name, to the lamps
+            z, taps = dict(post=(4.075, (-1.0, 1.0)), workshop=(4.075, (-1.5, 1.7)), school=(4.075, (2.5, 4.6)), jobs=(4.075, (-1.6, 0, 1.6)))[n]; feed(k, f - .102, z, x0 + .10 if n != 'school' else 1.2, x1 - .12, taps, len(n)); k.b.M = Matrix(); e = {'post': R_, 'workshop': L + .02, 'school': x1 - .12, 'jobs': R_}[n]
+            if n != 'school': sweep(k.b, [(e + .035, f - .112, z), (e + .036, f - .112, z - .045), (e + .037, y - .009, z - .12), (e + .036, y - .009, z - .35), (e + .034, y - .008, 3.2), (e + .036, y - .008, 2.62), (e + .010, y - .012, 2.45)], .0065, 'rubber2', 8, 7); k.b.bx(e - .035, e + .045, y - .040, y, 2.36, 2.46, 'meterc')
+            k.done('cables', smooth=50)
+        else:
+            k.b.M = Matrix(); sweep(k.b, [(L + .20, y - .008, 2.90), (L + .22, y - .010, 2.955), (L + .8, y - .012, 2.945), (L + 1.7, y - .012, 2.965), (L + 2.6, y - .012, 2.940), (R_ - .1, y - .010, 2.96)], .0075, 'rubber2', 8, 8); [k.b.bx(x - .010, x + .010, y - .022, y, 2.935, 2.985, 'bikes') for x in (L + .5, L + 1.4, L + 2.3, L + 3.4, L + 4.4)]; k.done('cables', smooth=50)
         [put(m, M, k.col, n) for m, M in obj]; W = F.matrix(n)
         for o in list(k.col.objects): o.matrix_world = W @ o.matrix_world; o.lightgroup = n; k.col.objects.unlink(o); col.objects.link(o)
         bpy.data.collections.remove(k.col)
-def dress():
+def arcade_things():
+    """The arcade's bare ceiling and the walls over the machines: beams that carry the lamps, the pipe that feeds them, a fan standing still for the winter, old posters in frames."""
+    col = bpy.data.collections.get('arcade')
+    if not col: return
+    k = Kit.__new__(Kit); k.room = 'arcade'; k.col = collection('arcade_things'); k.new(); r = random.Random(9); W = 3.87; W_ = Matrix.Translation((-21.9, -38.1, .15)) @ Matrix.Rotation(math.pi / 2, 4, 'Z'); b = k.b; Y = [-4.9 + .8 * i for i in range(10)]
+    for y in Y: b.cur_seed = r.random(); b.bx(-W, W, y - .045, y + .045, 2.665, 2.752, 'panelw')
+    for s in (-1, 1): b.cur_seed = r.random(); b.bx(*sorted((s * W, s * (W - .05))), -5.2, 3.05, 2.66, 2.752, 'panelw'); b.bx(*sorted((s * W, s * (W - .030))), -5.2, 3.05, 2.085, 2.125, 'panelw')
+    k.done('beams', .005); b = k.b; b.M = Matrix()
+    for x in (-1.75, 1.75):
+        b.wire([(x + .07, -5.1, 2.650), (x + .07, 2.6, 2.650)], .009, 10, 'iron'); [b.bx(x + .055, x + .085, y - .008, y + .008, 2.640, 2.668, 'steel') for y in Y]
+        for y in (-4.1, -2.5, -.9): lathe(b, T(x, y, 2.665), [(0, -.040), (.018, -.039), (.040, -.014), (.045, 0)], 'bake', 26); b.bx(x + .040, x + .100, y - .030, y + .030, 2.630, 2.667, 'bake')
+    b.wire([(1.82, -5.1, 2.650), (3.80, -5.1, 2.650), (3.845, -5.1, 2.60), (3.845, -5.1, 2.13)], .009, 10, 'iron'); k.done('feeds', smooth=50); b = k.b
+    M = T(0, -3.3, 0); lathe(b, M, [(0, 2.665), (.055, 2.665), (.050, 2.635), (.012, 2.620), (.012, 2.530), (.075, 2.520), (.105, 2.490), (.105, 2.440), (.070, 2.415), (0, 2.410)], 'brass2', 40); b.M = M
+    for i in range(4): a = math.radians(24 + 90 * i); b.M = M @ Matrix.Rotation(a, 4, 'Z'); b.bx(.09, .24, -.014, .014, 2.462, 2.468, 'brass2'); b.cur_seed = .2 * i; b.loft([[(x, y, 2.470 + .10 * y) for y in np.linspace(-q, q, 6)] for x, q in ((.20, .040), (.24, .058), (.50, .070), (.66, .066), (.70, .040))], 'veneer', False)
+    k.done('ceiling_fan', smooth=40); b = k.b; b.M = Matrix(); b.bx(-3.86, -3.68, 2.62, 2.86, 2.30, 2.60, 'bake'); b.bx(-3.69, -3.676, 2.635, 2.845, 2.315, 2.585, 'velvet'); k.done('speaker', .008)
+    for i in range(4): picture(f'bill{i}', f'{ROOT}/scene/art/game{(i * 2 + 1) % 8}.png', .55, k=.55)
+    n = 0
+    for s in (-1, 1):
+        for y in (-4.5, -3.35, -2.1, -.95, .35):
+            if (s, y) == (1, -2.1): w, h = .62, .46
+            else: w, h = ((.34, .46), (.40, .46), (.34, .46))[n % 3]
+            F = T(s * (W - .012), y + r.uniform(-.06, .06), 2.395, -90 * s) @ Matrix.Rotation(math.radians(r.uniform(-1.2, 1.2)), 4, 'Y'); b = k.b; b.M = F; e = .022
+            [b.bx(*q, 'skirt2') for q in ((-w / 2, w / 2, -.018, .010, h / 2 - e, h / 2), (-w / 2, w / 2, -.018, .010, -h / 2, -h / 2 + e), (-w / 2, -w / 2 + e, -.018, .010, -h / 2 + e, h / 2 - e), (w / 2 - e, w / 2, -.018, .010, -h / 2 + e, h / 2 - e))]; k.done('frame', .003); b = k.b; b.M = F
+            if w > .6:      # this month's best, written up by hand
+                b.nquad((-w / 2 + e, 0, -h / 2 + e), (w / 2 - e, 0, -h / 2 + e), (w / 2 - e, 0, h / 2 - e), (-w / 2 + e, 0, h / 2 - e), 'cream'); label(b, F, '今月の最高得点', 0, .158, .056, -.001, 'inkr', PEN)
+                for j, (g_, p) in enumerate((('言霊  K.O.  98 420', 0), ('鯉伝  R.S.  71 050', 0), ('疾走  Y.M.  64 900', 0), ('電光  A.T.  52 310', 0))): label(b, F, g_, 0, .078 - .072 * j, .044, -.001, 'ink', PEN)
+            else: b.nquad((-w / 2 + e, 0, -h / 2 + e), (w / 2 - e, 0, -h / 2 + e), (w / 2 - e, 0, h / 2 - e), (-w / 2 + e, 0, h / 2 - e), f'bill{n % 4}')
+            b.nquad((-w / 2 + e, -.008, -h / 2 + e), (w / 2 - e, -.008, -h / 2 + e), (w / 2 - e, -.008, h / 2 - e), (-w / 2 + e, -.008, h / 2 - e), 'smoke'); k.done('framed'); n += 1
+    [k.lamp((s * (W - .42), -2.0, 2.63), (s * W, -2.0, 2.36), 5, (1, .66, .38), 5.2, .03, glossy=False) for s in (-1, 1)]      # just enough to find the frames in the dark
+    bpy.context.view_layer.update()
+    for o in list(k.col.objects):
+        o.matrix_world = W_ @ o.matrix_world; o.lightgroup = 'arcade'; k.col.objects.unlink(o); col.objects.link(o)
+    for m in {s.material for o in col.objects for s in o.material_slots if s.material and s.material.name.split('.')[0] in ('bill0', 'bill1', 'bill2', 'bill3')}: m.cycles.emission_sampling = 'NONE'
+    bpy.data.collections.remove(k.col); print('arcade: beams, fan,', n, 'frames')
+def awning_drops(view):
+    """Rain hangs from the street's canvas awnings too. Where it falls from is written down for the browser."""
+    import json, fronts as F; b = C.CB(); L = []
+    for o in bpy.data.objects:
+        if not o.name.startswith(('Street_L', 'Street_R')): continue
+        ix = {i for i, m in enumerate(o.data.materials) if m and m.name.startswith('cloth_')}; W = o.matrix_world
+        for p in o.data.polygons:
+            if p.material_index not in ix or len(p.vertices) != 4 or abs(p.normal.z) > .2: continue
+            V = sorted((W @ o.data.vertices[i].co for i in p.vertices), key=lambda v: v.z); a, c = V[:2]
+            if (c - a).length > 2 and V[2].z - a.z < .3 and -95 < a.y < 3 and 2 < a.z < 5: L.append([list(a), list(c)])
+    for i, (a, c) in enumerate(L): forms.drops(b, a, c, step=.055, seed=i)
+    if b.v: b.build('Awning_drops', bpy.data.collections['Shops'], 60).lightgroup = 'city'
+    for n, q in dict(post=(-2.9 - .932, 2.68, -1, 1), school=(-10.6 - 1.06, 2.72, None, 1.77), workshop=(-3.9 - .033, 2.635, -1.72, 2.02)).items():
+        x0, x1 = F.span(n); M = F.matrix(n); a = x0 + (.16 if n == 'post' else .05) if q[2] in (-1, None) else q[2]; c = x1 - .16 if n == 'post' else q[3]; L.append([list(M @ Vector((x, q[0], q[1]))) for x in (a, c)])
+    json.dump([[[round(v, 3) for v in p] for p in e] for e in L], open(f'{ROOT}/.work/walk/drips_{view}.json', 'w')); print('drip edges', len(L))
+def dress(view='land'):
     C.MT.update({m.name: m for m in bpy.data.materials if m.name not in C.MT}); [plastic(n, *a) for n, a in dict(yellowp=((.55, .36, .03), .4), paperw=((.62, .60, .54), .7), silk=((.7, .7, .68), .5), silkk=((.02, .02, .022), .5)).items() if n not in C.MT]
     for n, a in dict(alu=((.62, .62, .60), .32, .9), chrome2=((.72, .73, .74), .12, 1.0), steel=((.42, .43, .44), .34, .9), iron=((.05, .05, .052), .5, .6)).items(): C.MT.setdefault(n, None) or C.MT.__setitem__(n, pbr(n, *a))
-    glow('tubec', (.80, 1, .93), 6.0) if 'tubec' not in C.MT else None; machines(); tidy(); wall_things()
+    glow('tubec', (.80, 1, .93), 6.0) if 'tubec' not in C.MT else None; plastic('greyp', (.20, .20, .20), .42) if 'greyp' not in C.MT else None; plastic('rubber2', (.018, .018, .019), .62) if 'rubber2' not in C.MT else None; machines(); tidy(); wall_things(); arcade_things(); awning_drops(view)
 if __name__ == '__main__':
     a, b = argv()[:2]; bpy.ops.wm.open_mainfile(filepath=os.path.abspath(a)); random.seed(5); dress(); bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(b), compress=True); print('[dress] saved')

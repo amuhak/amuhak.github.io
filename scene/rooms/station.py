@@ -28,7 +28,7 @@ def build(k, view):
     tall = view == 'port'; own(); V.own(); life.people(); Z = Matrix(); b = k.b; b.M = Z; E = 2.9      # x of the platform's edge
     b.quad((-6, -5, 0), (E, -5, 0), (E, 40, 0), (-6, 40, 0), 'wetc'); b.quad((E, 40, 0), (E, -5, 0), (E, -5, -1.1), (E, 40, -1.1), 'concd'); b.quad((E, -5, -1.1), (30, -5, -1.1), (30, 70, -1.1), (E, 70, -1.1), 'roof'); k.done('ground')
     # the yellow line, with its studs
-    b = k.b; b.M = Z; b.bx(E - .62, E - .32, -5, 40, 0, .004, 'yel'); [b.revolve([(0, .010), (.010, .010), (.0165, .004)], 10, 'yel', 'Z') for y in np.arange(.2, 11, .06) for x in np.arange(E - .59, E - .33, .06) if not setattr(b, 'M', T(x, y, 0))]; b.M = Z; b.bx(E - .10, E, -5, 40, -.06, .012, 'duct'); k.done('line', smooth=40)
+    b = k.b; b.M = Z; b.bx(E - .62, E - .32, -5, 40, 0, .004, 'yel'); [b.revolve([(0, .010), (.010, .010), (.0165, .004)], 10, 'yel', 'Z') for y in np.arange(.2, 11, .06) for x in np.arange(E - .59, E - .33, .06) if not setattr(b, 'M', T(x, y, 0))]; b.M = Z; b.bx(E - .10, E + .003, -5, 40, -.06, .012, 'duct'); k.done('line', smooth=40)
     b = k.b; b.M = Z
     for c in (4.0, 8.2):
         for s in (-.535, .535): b.bx(c + s - .012, c + s + .012, -5, 70, -.98, -.95, 'chrome2'); b.bx(c + s - .035, c + s + .035, -5, 70, -1.0, -.98, 'iron')
