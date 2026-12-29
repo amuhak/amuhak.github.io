@@ -4,7 +4,7 @@ import { DOWN, UP } from '../street/shaders.js';
 import { Eye, distances } from './eye.js';
 const COMMON = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; out vec4 o;
-uniform highp usampler2D nodes, tris; uniform sampler2D lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from, lo, grain, fine; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own;
+uniform highp usampler2D nodes, tris; uniform sampler2D lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from, lo, grain, fine; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own, many;
 const float PI = 3.14159265; uint s; float rnd() { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return float((w >> 22u) ^ w) * 2.3283064e-10; }
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); } vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; } vec4 at(sampler2D t, int i) { return texelFetch(t, ivec2(i & 2047, i >> 11), 0); }
 void frame(vec3 n, out vec3 a, out vec3 b) { float g = n.z >= 0. ? 1. : -1., p = -1. / (g + n.z), q = n.x * n.y * p; a = vec3(1. + g * n.x * n.x * p, g * q, -g * n.x); b = vec3(q, g + n.y * n.y * p, -n.y); }
@@ -43,7 +43,11 @@ vec3 lamp(int i, vec3 p, out vec3 l, out float d, out float shine) {
     vec4 C = at(lamps, i * 5 + 2); if (A.w == 3.) { u = sqrt(u); q += B.xyz * (1. - u) + C.xyz * u * v; } else if (A.w == 1.) { u = sqrt(u); v *= 2. * PI; q += B.xyz * u * cos(v) + C.xyz * u * sin(v); } else q += B.xyz * (2. * u - 1.) + C.xyz * (2. * v - 1.);
     q -= p; float d2 = max(dot(q, q), .01); d = sqrt(d2); l = q / d; float c = -dot(N.xyz, l); if (A.w == 3.) c = abs(c); if (c <= 0.) return vec3(0.); vec3 e = E.rgb * c / d2; if (A.w < 2. && B.w > 0.) e *= max(0., (B.w - sqrt(max(0., 1. - c * c)) / c) * C.w); return e;
 }
-void draw(sampler2D t, int row, out int i, out float p) { int k = row * 64 + int(rnd() * 64.); vec4 e = at(t, k); if (rnd() >= e.z) e = at(t, row * 64 + int(e.w)); i = int(e.x); p = e.y; }
+void draw(sampler2D t, int row, out int i, out float p) {
+    int a = row * 64; vec4 e = at(t, a + int(rnd() * 64.)); if (rnd() >= e.z) e = at(t, a + int(e.w)); i = int(e.x); p = e.y; if (i >= 0) return;
+    int b = -1 - i, k = -1; i = min(int(rnd() * float(many)), many - 1); e = at(t, b + i); if (rnd() >= e.z) { i = int(e.w); p *= e.x; } else p *= e.y;      // one of all the others
+    for (int s = 32; s > 0; s >>= 1) { e = at(t, a + k + s); int j = int(e.x); if (j == i) { p = e.y; return; } if (j < i) k += s; }      // unless it has a name here
+}
 int cube_(vec3 p) { ivec3 c = clamp(ivec3(floor((p - from) / cube)), ivec3(0), cells - 1); return (c.z * cells.y + c.y) * cells.x + c.x; }
 `;
 const TRACE = twin => COMMON + `

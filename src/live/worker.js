@@ -25,7 +25,7 @@ function tree(G, hang, count, first, at, u) {
 function alias(w, ids, n, to, at, row) {
     let s = 0; for (let i = 0; i < n; i++) s += w[i]; if (!s) { for (let i = 0; i < row; i++) to.set([0, 1, 1, i], (at + i) * 4); return; }
     const q = new Float64Array(row), al = new Int32Array(row).map((_, i) => i), small = [], big = []; for (let i = 0; i < row; i++) { q[i] = i < n ? w[i] / s * row : 0; (q[i] < 1 ? small : big).push(i); }
-    while (small.length && big.length) { const a = small.pop(), b = big[big.length - 1]; al[a] = b; q[b] -= 1 - q[a]; if (q[b] < 1) small.push(big.pop()); } for (let i = 0; i < row; i++) to.set([i < n ? ids[i] : ids[0], Math.max(1e-9, i < n ? w[i] / s : 0), al[i] === i ? 2 : q[i], al[i]], (at + i) * 4);
+    while (small.length && big.length) { const a = small.pop(), b = big[big.length - 1]; al[a] = b; q[b] -= 1 - q[a]; if (q[b] < 1) small.push(big.pop()); } let top = 0; for (let i = 1; i < n; i++) if (w[i] > w[top]) top = i; for (let i = 0; i < row; i++) { if (al[i] === i && !w[i]) { al[i] = top; q[i] = 0; } to.set([ids[i], w[i] / s, al[i] === i ? 2 : q[i], al[i]], (at + i) * 4); }
 }
 onmessage = ({ data: { mesh, view: V } }) => {
     const t0 = performance.now(), { P, G, m, own } = read(mesh, V), C = new Float32Array(m * 3), solid = m - V.glass, [N, NG] = V.nodes;
@@ -44,20 +44,28 @@ onmessage = ({ data: { mesh, view: V } }) => {
         } else { const s = l.k === 'S', co = s ? Math.cos(l.a[0] / 2) : -2; lamps.set([...l.p, 2, co, s ? Math.max(1e-4, (1 - co) * l.a[1]) : 1, l.s[0], 0, 0, 0, 0, 0, ...l.n, l.g, ...e.map(c => c / (4 * Math.PI)), 0], o); W[i] = lum(...e) / (4 * Math.PI); kind[i] = s ? 1 : 0; tight[i] = co; }
     });
     glow.forEach((g, j) => { const i = V.lamps.length + j, p = g.i * 9; lamps.set([P[p], P[p + 1], P[p + 2], 3, ...g.u, 0, ...g.v, 0, ...g.n, 0, ...g.e.map(c => c * g.a), 0], i * 20); cx[i] = C[g.i * 3]; cy[i] = C[g.i * 3 + 1]; cz[i] = C[g.i * 3 + 2]; nx[i] = g.n[0]; ny[i] = g.n[1]; nz[i] = g.n[2]; W[i] = g.w; kind[i] = 2; });
-    // which lamps matter in each four-metre cube, and along each patch of the view (for the haze)
-    const GX = 16, GY = 48, GZ = 7, S = 4, X0 = -32, Y0 = 2 - GY * S, ROW = 64, grid = pack(GX * GY * GZ * ROW), w = new Float32Array(n), keep = new Uint32Array(ROW), kw = new Float32Array(ROW);
-    const strongest = () => { let c = 0, low = 0, li = 0; for (let i = 0; i < n; i++) { const v = w[i]; if (v <= low && c === ROW) continue; if (!(v > 0)) continue; if (c < ROW) { keep[c] = i; kw[c++] = v; if (c < ROW) continue; } else { keep[li] = i; kw[li] = v; } low = Infinity; for (let k = 0; k < ROW; k++) if (kw[k] < low) { low = kw[k]; li = k; } } return c; };
-    for (let c = 0; c < GX * GY * GZ; c++) {
+    // which lamps matter in each four-metre cube, and along each patch of the view (for the haze): the 63 strongest by name, in order of their numbers. The 64th place stands for all the others and points to a longer list, one for every 32 metres (or quarter of the view), where each lamp has a place
+    const GX = 16, GY = 48, GZ = 7, S = 4, X0 = -32, Y0 = 2 - GY * S, ROW = 64, TOP = ROW - 1, w = new Float32Array(n), all = Uint32Array.from(w, (_, i) => i);
+    const lists = (rows, parts, part, weigh) => {
+        const to = pack((rows * ROW + parts * n)), rest = Array.from({ length: parts }, () => new Float64Array(n)), ids = new Uint32Array(rows * ROW), kw = new Float64Array(rows * ROW), low = new Float32Array(TOP);
+        for (let r = 0; r < rows; r++) {
+            weigh(r); const o = r * ROW, q = rest[part(r)]; let c = 0, at = 0, sum = 0; for (let i = 0; i < n; i++) { const v = w[i]; if (!(v > 0)) continue; sum += v; if (c < TOP) low[c++] = v; else if (v > low[at]) low[at] = v; else continue; if (c === TOP) { at = 0; for (let k = 1; k < TOP; k++) if (low[k] < low[at]) at = k; } }
+            const t = c < TOP ? 0 : low[at]; let over = 0, k = 0, left = 0; for (let j = 0; j < c; j++) if (low[j] > t) over++; let same = c - over; for (let i = 0; i < n; i++) { const v = w[i]; if (v > t || (v === t && v > 0 && same-- > 0)) { ids[o + k] = i; kw[o + k++] = v; } else if (v > 0) left += v; }
+            for (; k < TOP; k++) ids[o + k] = n; ids[o + TOP] = n; kw[o + TOP] = left; if (left) { let j = 0; for (let i = 0; i < n; i++) if (ids[o + j] === i) j++; else q[i] += w[i] / left; }
+        }
+        rest.forEach((q, p) => alias(q, all, n, to, rows * ROW + p * n, n));
+        for (let r = 0; r < rows; r++) { const o = r * ROW, b = rows * ROW + part(r) * n; alias(kw.subarray(o, o + ROW), ids.subarray(o, o + ROW), ROW, to, o, ROW); to[(o + TOP) * 4] = -1 - b; const left = to[(o + TOP) * 4 + 1]; for (let k = o; k < o + TOP; k++) if (ids[k] < n) to[k * 4 + 1] += left * to[(b + ids[k]) * 4 + 1]; }      // a lamp with a name can come up both ways
+        for (let i = rows * ROW; i < rows * ROW + parts * n; i++) { const b = rows * ROW + Math.floor((i - rows * ROW) / n) * n; to[i * 4] = to[(b + to[i * 4 + 3]) * 4 + 1]; }      // in the long lists a place is its lamp's number, so the first number can be how likely the other lamp is: one look instead of two
+        return to;
+    };
+    const grid = lists(GX * GY * GZ, 12, c => (c % GX >> 3) + ((c / GX | 0) % GY >> 3) * 2, c => {
         const x = X0 + (c % GX + .5) * S, y = Y0 + ((c / GX | 0) % GY + .5) * S, z = ((c / GX / GY | 0) + .5) * S - .5;
         for (let i = 0; i < n; i++) { const dx = x - cx[i], dy = y - cy[i], dz = z - cz[i], d2 = dx * dx + dy * dy + dz * dz, v = W[i] / Math.max(d2, 5); if (!kind[i]) { w[i] = v; continue; } const d = Math.sqrt(d2) + .01, k = (dx * nx[i] + dy * ny[i] + dz * nz[i]) / d, soft = Math.min(1, 3 / d), f = kind[i] === 2 ? Math.abs(k) : k; w[i] = kind[i] === 1 && f < tight[i] - soft ? 0 : v * Math.min(1, Math.max(.05, f) + soft); }
-        const c_ = strongest(); alias(kw, keep, c_, grid, c * ROW, ROW);
-    }
-    const HX = 32, HY = 20, haze = pack(HX * HY * ROW); const { eye, F, R, U, tan } = V;
-    for (let c = 0; c < HX * HY; c++) {
+    });
+    const HX = 32, HY = 20, { eye, F, R, U, tan } = V, haze = lists(HX * HY, 4, c => (c % HX >> 4) + (c < HX * HY / 2 ? 0 : 2), c => {
         const a = ((c % HX + .5) / HX * 2 - 1) * tan[0], b = (1 - ((c / HX | 0) + .5) / HY * 2) * tan[1], d = F.map((f, k) => f + R[k] * a + U[k] * b), l = Math.hypot(...d); for (let k = 0; k < 3; k++) d[k] /= l;
         for (let i = 0; i < n; i++) { const x = cx[i] - eye[0], y = cy[i] - eye[1], z = cz[i] - eye[2], t = Math.max(0, x * d[0] + y * d[1] + z * d[2]), h = Math.hypot(x - t * d[0], y - t * d[1], z - t * d[2]); w[i] = W[i] / Math.max(h, 1.2) * Math.exp(-t * .006) * (kind[i] === 1 ? .6 : 1) / (1 + h * .15); }
-        const c_ = strongest(); alias(kw, keep, c_, haze, c * ROW, ROW);
-    }
+    });
     // eight numbers a triangle: its corners on the grid, 16 bits each; then roughness (<< 16) and whether it is among the lamps (<< 31); colour; glow
     const tris = new Uint32Array(WIDE * tall(m * 2) * 4); for (let i = 0; i < m; i++) { const g = i * 9, o = i * 8, B = k => own[m * k + i]; for (let k = 0; k < 4; k++) tris[o + k] = G[g + k * 2] | G[g + k * 2 + 1] << 16; tris[o + 4] = G[g + 8] | B(6) << 16 | listed[i] << 31; tris[o + 5] = B(0) << 16 | B(1) << 8 | B(2); tris[o + 6] = B(3) << 16 | B(4) << 8 | B(5); }
     const o = { nodes, tris, lamps, grid, haze, root: 0, glass: NG ? N : -1, cells: [GX, GY, GZ], from: [X0, Y0, -.5], cube: S, row: ROW, tile: [HX, HY], own: V.lamps.length, count: n, ms: [Math.round(t1 - t0), Math.round(performance.now() - t1)], boxes: N + NG };
