@@ -57,10 +57,10 @@ export class Tracer {
         this.rays = program(gl, QUAD, RAYS(depth)); this.show = program(gl, SCREEN, SHOW); this.rays.check(); this.show.check(); this.vao = gl.createVertexArray();
         const w = this.world = world(seed), H = Math.ceil(w.balls.length / 64), data = (rows, h, fmt, f, type, wide, A) => { const t = texture(gl, gl.NEAREST), a = new A(wide * h * 4); a.set(rows.flat ? rows.flat() : rows); gl.texImage2D(gl.TEXTURE_2D, 0, fmt, wide, h, 0, f, type, a); return t; };
         this.data = [data(w.balls, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, 64, Float32Array), data(w.looks, H, gl.RGBA32F, gl.RGBA, gl.FLOAT, 64, Float32Array), data(w.cells, N, gl.RGBA16UI, gl.RGBA_INTEGER, gl.UNSIGNED_SHORT, N * 2, Uint16Array)];
-        this.lens = [0, 0]; this.n = 0;
+        this.lens = [0, 0]; this.again();
     }
     size(w, h) {
-        const { gl } = this; if (this.w === w && this.h === h) return; Object.assign(this, { w, h, n: 0 }); this.T?.forEach(q => { gl.deleteTexture(q.t); gl.deleteFramebuffer(q.f); });
+        const { gl } = this; if (this.w === w && this.h === h) return; Object.assign(this, { w, h }); this.again(); this.T?.forEach(q => { gl.deleteTexture(q.t); gl.deleteFramebuffer(q.f); });
         this.T = [0, 1].map(() => { const t = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, 1, this.full ? gl.RGBA32F : gl.RGBA16F, w, h); for (const k of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, k, this.full && !gl.getExtension('OES_texture_float_linear') ? gl.NEAREST : gl.LINEAR); const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f }; });
     }
     /** The project's camera; a tall screen looks wider, or only one ball would fit. */
@@ -68,11 +68,13 @@ export class Tracer {
         const a = this.w / this.h, eye = [13, 2, 3], F = norm(eye.map(v => -v)), R = norm(cross(F, [0, 1, 0])), U = cross(R, F), ty = Math.tan((a < 1 ? 19 : 10) * Math.PI / 180), far = 5.6, L = eye.map((v, i) => v + far * (F[i] + R[i] * this.lens[0] * ty * a + U[i] * this.lens[1] * ty)); L[1] = Math.max(L[1], 1.1);
         return { eye, F, R, U, tan: [ty * a, ty], L, axis: norm(sub(eye, L)) };
     }
-    /** Add samples; the first ones after a change start the picture again. */
-    add(spp = 1) {
-        const { gl, rays: q } = this, v = this.view(), [to, from] = this.T; gl.useProgram(q.p); gl.bindVertexArray(this.vao); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, to.f); gl.viewport(0, 0, this.w, this.h);
+    /** Start the picture afresh. */
+    again() { this.n = this.row = 0; }
+    /** Add samples; the first ones after a change start the picture again. With `rows`, only that much of the picture; it shows once the last row is in. Returns the passes done. */
+    add(spp = 1, rows = this.h) {
+        const { gl, rays: q, row: y } = this, h = Math.min(rows, this.h - y), v = this.view(), [to, from] = this.T; gl.useProgram(q.p); gl.bindVertexArray(this.vao); gl.disable(gl.BLEND); gl.disable(gl.DEPTH_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, to.f); gl.viewport(0, 0, this.w, this.h);
         [...this.data, from.t].forEach((t, i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); }); ['ball', 'look', 'cell', 'old'].forEach((k, i) => gl.uniform1i(q.u[k], i)); for (const [k, x] of [['eye', v.eye], ['F', v.F], ['R', v.R], ['U', v.U], ['lens', v.L], ['axis', v.axis]]) gl.uniform3fv(q.u[k], x);
-        gl.uniform2f(q.u.size, this.w, this.h); gl.uniform2fv(q.u.tanv, v.tan); gl.uniform1f(q.u.blur, 10 * Math.tan(.3 * Math.PI / 180)); gl.uniform1f(q.u.focus, 10); gl.uniform1i(q.u.n, this.n); gl.uniform1i(q.u.spp, spp); gl.drawArrays(gl.TRIANGLES, 0, 3); this.T.reverse(); this.n += spp;
+        gl.uniform2f(q.u.size, this.w, this.h); gl.uniform2fv(q.u.tanv, v.tan); gl.uniform1f(q.u.blur, 10 * Math.tan(.3 * Math.PI / 180)); gl.uniform1f(q.u.focus, 10); gl.uniform1i(q.u.n, this.n); gl.uniform1i(q.u.spp, spp); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, y, this.w, h); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); this.row += h; if (this.row >= this.h) { this.row = 0; this.T.reverse(); this.n += spp; } return spp * h / this.h;
     }
     draw(w, h) { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, w, h); gl.useProgram(this.show.p); gl.bindVertexArray(this.vao); gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.T[1].t); gl.uniform1i(this.show.u.pic, 0); gl.drawArrays(gl.TRIANGLES, 0, 3); }
     /** What a ray through (u, v), 0 to 1 from the top left, meets first: 'lens', one of the three big balls (0 to 2), or null. */
@@ -81,7 +83,7 @@ export class Tracer {
         if (on(c.L, .62)) return 'lens'; let n = null; this.world.balls.slice(0, 3).forEach(([x, y, z, r], i) => { const t = on([x, y, z], r); if (t && (!n || t < n[0])) n = [t, i]; }); return n && n[1];
     }
     /** What ball i is made of. */
-    look(i, l) { const { gl } = this; this.world.looks[i] = l; gl.bindTexture(gl.TEXTURE_2D, this.data[1]); gl.texSubImage2D(gl.TEXTURE_2D, 0, i, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(l)); this.n = 0; }
+    look(i, l) { const { gl } = this; this.world.looks[i] = l; gl.bindTexture(gl.TEXTURE_2D, this.data[1]); gl.texSubImage2D(gl.TEXTURE_2D, 0, i, 0, 1, 1, gl.RGBA, gl.FLOAT, new Float32Array(l)); this.again(); }
     free() { const { gl } = this; gl.getExtension('WEBGL_lose_context')?.loseContext(); }
     /** Wait until the card is done. */
     wait() { const { gl } = this; gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[1].f); gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, this.px ??= new Float32Array(4)); }
