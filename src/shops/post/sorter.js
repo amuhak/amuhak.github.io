@@ -19,7 +19,13 @@ export function makeSorter(reduced, sound, tall) {
     function head(c) {
         const B = tall ? 34 : 38; c.fillStyle = '#000'; c.fillRect(0, 0, W, 92); say(c, '仕分', EDGE, 62, B, LIT, 'Oboro JP', 'left', 400, 4); say(c, 'Sorter', EDGE + (tall ? 88 : 96), 60, 30, DIM);
         say(c, '保管', W - EDGE - (tall ? 218 : 222), 62, B, held ? LIT : DIM, 'Oboro JP', 'left', 400, 4); say(c, 'Held', W - EDGE - 126, 60, 30, DIM); say(c, held, W - EDGE, 65, 46, held ? LIT : DIM, 'Oboro Mono', 'right');
-        c.fillStyle = DIM; c.fillRect(EDGE, 88, W - 2 * EDGE, 1.5); if (!areas.length) say(c, 'Nothing held', W / 2, H / 2 + 44, tall ? 40 : 44, DIM, 'Oboro', 'center');
+        c.fillStyle = DIM; c.fillRect(EDGE, 88, W - 2 * EDGE, 1.5); if (!areas.length) { holes(c); say(c, 'Nothing held', W / 2, H / 2 + 44, tall ? 40 : 44, DIM, 'Oboro', 'center'); }
+    }
+    /** An empty rack: every pigeonhole dark, its number barely lit, and the tube's own glow behind the glass. */
+    function holes(c) {
+        const cols = tall ? 6 : 10, rows = tall ? 5 : 4, T = 104, w = (W - 2 * EDGE) / cols, h = (H - T - 20) / rows, s = c.createRadialGradient(W * .5, H * .58, 0, W * .5, H * .58, W * .62); s.addColorStop(0, 'rgba(60,170,150,.17)'); s.addColorStop(1, 'rgba(40,120,110,.05)'); c.fillStyle = s; c.fillRect(0, 92, W, H - 92);
+        for (let i = 0; i < cols * rows; i++) { const x = EDGE + (i % cols) * w, y = T + Math.floor(i / cols) * h, q = c.createLinearGradient(0, y, 0, y + h); q.addColorStop(0, 'rgba(0,0,0,.62)'); q.addColorStop(1, 'rgba(0,0,0,.12)'); c.fillStyle = q; c.fillRect(x + 5, y + 5, w - 10, h - 10); c.strokeStyle = 'rgba(79,168,150,.30)'; c.lineWidth = 1.5; c.strokeRect(x + 5, y + 5, w - 10, h - 10); if (tall ? i < 12 || i > 17 : i < 10 || i > 29 || i % 10 < 3 || i % 10 > 6) say(c, String(i + 1).padStart(2, '0'), x + 13, y + h - 14, 17, 'rgba(79,168,150,.5)', 'Oboro Mono'); }
+        const e = c.createLinearGradient(W * .10, 92, W * .52, H); e.addColorStop(0, 'rgba(190,255,240,0)'); e.addColorStop(.36, 'rgba(190,255,240,.085)'); e.addColorStop(.47, 'rgba(190,255,240,.05)'); e.addColorStop(.475, 'rgba(190,255,240,0)'); e.addColorStop(.52, 'rgba(190,255,240,.04)'); e.addColorStop(.60, 'rgba(190,255,240,0)'); c.fillStyle = e; c.fillRect(0, 92, W, H - 92);
     }
     const tail = id => id.slice(-12), size = n => n.toLocaleString('en-US') + ' bytes';
     return {

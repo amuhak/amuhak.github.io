@@ -9,7 +9,7 @@ const SITE = 'https://jobs.amuhak.com/';
 
 export async function open(ctx) {
     const { reduced, sound, say, visit, signal } = ctx, plan = ctx.tall ? TALL : WIDE, board = corkboard(Math.random, plan), machine = desk({ reduced, sound, say, rand: Math.random }); let closed = false, queue = [], turn = 0, hot = null, held = null, focus = -1, settle = 0;
-    const cork = new Worker(new URL('./cork.js', import.meta.url)); cork.onmessage = e => { cork.terminate(); closed ? e.data.close() : board.cork(e.data); }; cork.postMessage({ w: plan.W, h: plan.H, slots: plan.slots.map(s => s.slice(0, 5)) });
+    const cork = new Worker(new URL('./cork.js', import.meta.url)); cork.onmessage = async e => { cork.terminate(); await document.fonts.load('600 20px "Oboro JP"', '求済').catch(() => {}); closed ? e.data.close() : board.cork(e.data); }; cork.postMessage({ w: plan.W, h: plan.H, slots: plan.slots.map(s => s.slice(0, 5)) });
     const controls = document.createElement('div'); controls.className = 'jobs-controls'; const list = document.createElement('div'); list.className = 'jobs-list'; const go = button('Submit', () => machine.submit()); controls.append(go, list); go.hidden = true;
     function button(label, f) { const b = document.createElement('button'); b.type = 'button'; b.textContent = label; b.onclick = f; return b; }
 
@@ -18,7 +18,7 @@ export async function open(ctx) {
         queue = choose(f.rows, plan.slots.length).map((r, i) => [r, i]); board.head(f); list.append(button('jobs.amuhak.com', () => visit(SITE)));
         const when = new Date(f.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' }); say(`${queue.length} internship listings on the board, ${f.live ? 'updated' : 'saved'} ${when}.`);
     }).catch(() => {});
-    const next = () => { const s = board.slips; if (s.length) machine.take(s[(5 + 3 * turn++) % s.length]); };
+    const next = () => { const s = board.slips; if (s.length) machine.take(s[(ctx.tall ? 2 + 5 * turn++ : 5 + 3 * turn++) % s.length]); };
     const stop = () => { closed = true; queue = []; cork.terminate(); }; signal?.addEventListener('abort', stop, { once: true });
 
     return {

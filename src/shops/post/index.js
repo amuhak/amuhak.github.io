@@ -62,7 +62,7 @@ export async function open(ctx) {
     area.addEventListener('input', edit); area.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); send(); } else if (step(e)) e.preventDefault(); }); area.addEventListener('focus', () => { if (sample) { sample = false; area.select(); sync(); } });
     button.addEventListener('click', () => { if (state === 'read') { fresh(); area.focus(); } else send(); }); letter.text(text); show();
 
-    const spot = (u, v) => { const x = u * 1024, y = v * 768; return state === 'read' ? 'new' : state !== 'write' ? '' : Math.hypot(x - SEAL.x, y - SEAL.y) < SEAL.r + 14 ? 'seal' : x > 70 && x < 430 && y > 686 && y < 738 ? 'repo' : 'write'; };
+    const spot = (u, v) => { const x = u * 1024, y = v * 768; return state === 'read' ? 'new' : state !== 'write' ? '' : Math.hypot(x - SEAL.x, y - SEAL.y) < SEAL.r + 14 || Math.abs(x - SEAL.x) < 90 && y > SEAL.y - 108 && y < SEAL.y ? 'seal' : x > 70 && x < 430 && y > 686 && y < 738 ? 'repo' : 'write'; };
     // A keyboard put away with the phone's own button leaves the box focused, and only a new focus brings it back.
     const focus = () => { const s = globalThis.visualViewport; if (ctx.phone && document.activeElement === area && !(s && s.height * s.scale < innerHeight * .8)) area.blur(); area.focus({ preventScroll: true }); };
     let on = '', grab = null; const drag = i => { area.setSelectionRange(Math.min(grab, i), Math.max(grab, i), i < grab ? 'backward' : 'forward'); sync(); };

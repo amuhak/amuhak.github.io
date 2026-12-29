@@ -15,7 +15,7 @@ function drawSheet() {
     g.fillStyle = RED; g.fillRect(LEFT, 134, W - 2 * LEFT + 10, 3); g.fillRect(LEFT, 140, W - 2 * LEFT + 10, 1);
     g.globalAlpha = .42; for (let i = 0; i < LINES; i++) g.fillRect(LEFT, TOP + i * LINE + 13, i > LINES - 3 ? 738 : W - 2 * LEFT + 10, 1.4); g.globalAlpha = 1;
     say(g, 'github.com/amuhak/chatapp', LEFT, 718, 25, RED, 'Oboro', 'left', .3);
-    g.strokeStyle = RED; g.lineWidth = 2; g.globalAlpha = .55; g.setLineDash([7, 6]); g.beginPath(); g.arc(SEAL.x, SEAL.y, SEAL.r, 0, TAU); g.stroke(); g.setLineDash([]); say(g, '封', SEAL.x, SEAL.y + 21, 58, RED, 'Oboro JP', 'center'); g.globalAlpha = 1;
+    g.strokeStyle = RED; g.lineWidth = 2.4; g.globalAlpha = .75; g.setLineDash([7, 6]); g.beginPath(); g.arc(SEAL.x, SEAL.y, SEAL.r, 0, TAU); g.stroke(); g.setLineDash([]); say(g, '封', SEAL.x, SEAL.y + 21, 58, RED, 'Oboro JP', 'center'); g.globalAlpha = 1; say(g, 'Seal to send', SEAL.x - 2, SEAL.y - 74, 29, RED, 'Oboro', 'center', .2);
     return c;
 }
 /** A red ink stamp, worn at the edges. */
@@ -90,7 +90,7 @@ export async function makeLetter(reduced, sound) {
             if (post && t > b[3]) label(); if (post) thump(post.mark, 850, 626, t - b[4], .2);
         } else drawEnvelope(1 - ease((t - b[1]) / (b[2] - b[1])), 1 - ease((t - b[0]) / (b[1] - b[0])), 1 - ease(t / b[0]));
     }
-    function cover() { g.fillStyle = '#f1e8d6'; g.beginPath(); g.arc(SEAL.x, SEAL.y, SEAL.r + 4, 0, TAU); g.fill(); g.fillStyle = 'rgba(110,80,40,.13)'; g.fillRect(0, 255, W, 1.6); g.fillRect(0, 511, W, 1.6); }
+    function cover() { g.fillStyle = '#f1e8d6'; g.fillRect(SEAL.x - 92, SEAL.y - 104, 184, 38); g.beginPath(); g.arc(SEAL.x, SEAL.y, SEAL.r + 4, 0, TAU); g.fill(); g.fillStyle = 'rgba(110,80,40,.13)'; g.fillRect(0, 255, W, 1.6); g.fillRect(0, 511, W, 1.6); }
     let old = null, thumps = [], end = null;
     const clock = d => `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
     function play(kind, at) { act = { kind, t: reduced ? 99 : 0 }; thumps = reduced ? [] : at; dirty = true; }
