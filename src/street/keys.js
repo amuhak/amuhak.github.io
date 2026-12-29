@@ -60,7 +60,7 @@ export class Keys {
         const held = this.k.filter(k => k.loaded && !k.slot && k.way !== 'main' && !L.includes(k)); if (held.length > 40) for (const [, k] of this.nearest(places[0], 99, held).slice(40)) this.drop(k); this.next = L.filter(k => k.sharp).slice(0, 5); this.pump();
     }
     pump() {
-        const run = job => { this.busy++; job.catch(e => { console.warn('A picture of the walk is missing.', e); }).finally(() => { this.busy--; this.pump(); }); }; while (this.busy < 4 && this.queue.length && !this.dead) run(this.fetch(this.queue.shift()));
+        const run = job => { this.busy++; job.catch(e => { if (!this.dead) console.warn('A picture of the walk is missing.', e); }).finally(() => { this.busy--; this.pump(); }); }; while (this.busy < 4 && this.queue.length && !this.dead) run(this.fetch(this.queue.shift()));
         if (!this.busy && !this.dead) { const k = this.next?.find(k => !k.fine && !k.lost); if (k) run(this.refine(k)); }      // the sharp ones come when nothing small is missing any more
     }
     /** A picture's tiles, as the graphics card wants them. */

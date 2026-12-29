@@ -93,20 +93,30 @@ export class Koi {
     /** data: koi.bin, unpacked. pose: { at, yaw, pitch, bank, scale, bend, round }. round: its way, a figure of eight along the street: { a: metres to each end, k: how wide, near: how much of a towards the visitor, low, high: metres down at the near end and up at the far one, secs }. */
     constructor(gl, data, pose) {
         const [nv, nt, ns] = new Uint32Array(data, 0, 3), V = new Int16Array(data, 16, nv * 18), S = new Int16Array(data, 16 + nv * 36, ns * 12), T = new Uint32Array(data, 16 + (nv * 36 + ns * 24 + 3 & ~3), nt * 3), weave = (a, n, k) => { const o = new Int16Array(n * k); for (let c = 0; c < k; c++) for (let i = 0; i < n; i++) o[i * k + c] = a[c * n + i]; return o; };
-        Object.assign(this, { gl, nt, ns, pose, born: null, level: 0 }); this.fins = this.split(weave(V, nv, 18), T); this.p = [[BODY_V, BODY_F], [DUST_V, DUST_F], [QUAD, LIGHT], [QUAD, LAY], [SAT_V, DUST_F]].map(q => program(gl, ...q)); this.wait = [...this.p]; this.plain = gl.createVertexArray();
-        const vao = (d, k, at) => { const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); at.forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.SHORT, false, k * 2, o * 2); }); return v; };
-        this.body = vao(this.fins.V, 18, [[3, 0], [3, 3], [3, 6], [2, 9], [3, 11], [3, 14], [1, 17]]); const e = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.fins.T, gl.STATIC_DRAW); this.dust = vao(weave(S, ns, 12), 12, [[3, 0], [3, 3], [2, 6], [3, 8], [1, 11]]); gl.bindVertexArray(null); this.set = []; delete this.fins.V; delete this.fins.T;
+        Object.assign(this, { gl, nt, ns, pose, born: null, level: 0, p: [], set: [], took: [], gap: 0, left: [[-1, 2, 0, 1, 4, 3], [-1, 0, 1, 3]] });
+        const vao = (d, k, at) => { const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); at.forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.SHORT, false, k * 2, o * 2); }); return v; }, x = gl.getExtension('KHR_parallel_shader_compile');
+        this.todo = [
+            ['sort', () => { this.fins = this.split(weave(V, nv, 18), T); }],
+            ['body', () => { this.body = vao(this.fins.V, 18, [[3, 0], [3, 3], [3, 6], [2, 9], [3, 11], [3, 14], [1, 17]]); gl.bindVertexArray(null); delete this.fins.V; }],
+            ['faces', () => { gl.bindVertexArray(this.body); const e = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.fins.T, gl.STATIC_DRAW); gl.bindVertexArray(null); delete this.fins.T; }],
+            ['scales', () => { this.dust = vao(weave(S, ns, 12), 12, [[3, 0], [3, 3], [2, 6], [3, 8], [1, 11]]); gl.bindVertexArray(null); this.plain = gl.createVertexArray(); }],
+            ...[[BODY_V, BODY_F], [DUST_V, DUST_F], [QUAD, LIGHT], [QUAD, LAY], [SAT_V, DUST_F]].map((q, i) => [`shader ${i}`, () => { this.p[i] = program(gl, ...q); }, () => { if (x && !gl.getProgramParameter(this.p[i].p, x.COMPLETION_STATUS_KHR)) return false; this.p[i].check(); return true; }]),
+        ];
     }
+    /** Once a frame, from the moment it is here: one small piece of getting ready, then two frames of nothing. All at once it stood still for a second on iPhones. took: what each piece cost, as the longest frame after it, in ms. */
+    step(now) {
+        const ms = (now - (this.then ?? now)) * 1000; this.then = now; this.gap = Math.max(this.gap, ms); if (this.did) { if (++this.idle < 3) return; this.took.push([this.did, Math.round(this.gap)]); this.did = null; } this.gap = 0; const j = this.todo[0]; if (!j || this.dead) return;
+        try { if (!this.begun) { this.begun = true; j[1](); this.note(j[0]); if (j[2]) return; } else if (!j[2]()) return; else this.note(`${j[0]} in use`); this.todo.shift(); this.begun = false; } catch (e) { console.warn('No koi this time.', e); this.dead = true; }
+    }
+    note(s) { this.did = s; this.idle = 0; }
     /** What hides things comes first, then the scales still half in the skin, the see-through fins, and the end of the body that thins out over the tail. */
     split(V, T) {
         const n = T.length / 3, to = new Uint8Array(n), size = [0, 0, 0, 0], o = new Uint32Array(T.length); for (let i = 0; i < n; i++) { let y = 1e9, f = 1e9; for (let j = 0; j < 3; j++) { const v = T[i * 3 + j] * 18; if (V[v + 1] < y) y = V[v + 1]; if (V[v + 9] < f) f = V[v + 9]; } const k = V[T[i * 3] * 18 + 17]; size[to[i] = k === 2 ? 2 : y < -15.5 * 400 ? 3 : k === 1 && f < 31900 ? 1 : 0] += 3; }
         const from = size.map((_, i) => size.slice(0, i).reduce((x, y) => x + y, 0)), at = [...from]; for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) o[at[to[i]]++] = T[i * 3 + j]; return { V, T: o, part: size.map((l, i) => [l, from[i] * 4]) };
     }
-    /** Have the shaders arrived? Asked every frame, so that nobody walking up to it has to stand still for them. */
-    ready() {
-        const { gl, wait } = this; if (!wait.length) return !this.dead; const x = gl.getExtension('KHR_parallel_shader_compile'); if (x && wait.some(p => !gl.getProgramParameter(p.p, x.COMPLETION_STATUS_KHR))) return false;
-        try { do wait.shift().check(); while (x && wait.length); } catch (e) { console.warn('No koi this time.', e); this.dead = true; wait.length = 0; } return !wait.length && !this.dead;
-    }
+    ready() { return !this.todo.length && !this.dead; }
+    /** Ready, but never drawn: the first time costs a chip as much as the shaders do. */
+    get cold() { return this.ready() && !!this.left[0].length; }
     /** Start it up at time t (seconds); early: it was already there. */
     boot(t, early) { if (this.born !== null) return; this.born = early ? t - 60 : t; this.calm = !!early; this.next = t + 6; }
     /** The figure of eight as points an equal step apart: [x, y, z, heading, turn per metre, climb], from where it rests and back there. */
@@ -132,20 +142,22 @@ export class Koi {
     drop(q) { const { gl } = this; gl.deleteRenderbuffer(q.c); gl.deleteRenderbuffer(q.z); gl.deleteFramebuffer(q.f); gl.deleteFramebuffer(q.r); gl.deleteTexture(q.t); }
     /** Over a finished picture: to (framebuffer), seen by cam, behind whatever `veil` says is nearer. level: set for the picture in the puddles, the height of the water. fine: 1 for the still street's nearness. */
     draw(to, w, h, cam, veil, time, { level = null, fine = 0 } = {}) {
-        const { gl, p, pose } = this, I = this.glow(time); if (!this.ready()) { if (this.born !== null && !this.calm) this.born = time; return; } if (!(I > .002)) return; const lie = this.lie(time); const t = time % 3600, flip = level !== null, q = this.size(flip ? 1 : 0, w, h), vp = flip ? mul(cam.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 2 * level, 1])) : cam.vp, eye = flip ? [cam.loc[0], cam.loc[1], 2 * level - cam.loc[2]] : cam.loc;
+        const { gl, p, pose } = this, I = this.glow(time); if (!this.ready()) { if (this.born !== null && !this.calm) this.born = time; return; } const flip = level !== null, left = this.left[+flip]; let only = null; if (I > .002) left.length = 0; else { if (!left.length || this.did) return; only = left.shift(); this.note(`first ${flip ? 'puddle ' : ''}${only}`); }
+        const on = i => only === null || only === i;      // asleep, it is drawn once without any light, a piece at a time, which nobody sees
+        const lie = this.lie(time), t = time % 3600, q = this.size(flip ? 1 : 0, w, h), vp = flip ? mul(cam.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 2 * level, 1])) : cam.vp, eye = flip ? [cam.loc[0], cam.loc[1], 2 * level - cam.loc[2]] : cam.loc;
         const cy = Math.cos(lie.yaw), sy = Math.sin(lie.yaw), cp = Math.cos(lie.pitch), sp = Math.sin(lie.pitch), b = lie.bank + .12 * Math.sin(t * .9), cb = Math.cos(b), sb = Math.sin(b), at = lie.at.map((v, i) => v + [Math.sin(t * .31) * .5, Math.sin(t * .23) * .6, Math.sin(t * .9) * .45][i]);
         const Y = [-sy * cp, cy * cp, sp], X0 = [cy, sy, 0], Z0 = [sy * sp, -cy * sp, cp], X = X0.map((v, i) => v * cb - Z0[i] * sb), Z = X0.map((v, i) => v * sb + Z0[i] * cb), M = new Float32Array([...X, ...Y, ...Z]), k = pose.scale;
         const use = (g, u) => { gl.useProgram(g.p); let n = 0; for (const [a, v] of Object.entries({ t, amp: lie.amp, bend: lie.bend + .22 * Math.sin(t * .8), bendv: pose.bendv ?? 0, glitch: .6, intensity: I, gain: pose.gain ?? 1.7, vp, turnM: M, at, scale: k, eye, veil, fine, size: [w, h], ...u })) { const l = g.u[a]; if (l == null) continue; if (v instanceof WebGLTexture) { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, v); gl.uniform1i(l, n++); } else if (typeof v === 'number') gl.uniform1f(l, v); else if (v.length === 16) gl.uniformMatrix4fv(l, false, v); else if (v.length === 9) gl.uniformMatrix3fv(l, false, v); else if (v.length === 20) gl.uniform4fv(l, v); else gl[`uniform${v.length}f`](l, ...v); } };
         // its light on what is there, before it hides anything
         const lamps = new Float32Array([22, 10, -4, -18, -34].flatMap((y, i) => [...at.map((v, j) => v + Y[j] * y * k), [.5, .75, .6, .35, 0][i]])), see = { cam: eye, F: cam.F, R: cam.R, U: cam.U, tanv: cam.tan, map: cam.map, lamp: lamps, power: I * (pose.gain ?? 1.7) };
         if (flip) { see.F = [cam.F[0], cam.F[1], -cam.F[2]]; see.R = [cam.R[0], cam.R[1], -cam.R[2]]; see.U = [cam.U[0], cam.U[1], -cam.U[2]]; }
-        gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.bindVertexArray(this.plain); gl.viewport(0, 0, w, h); if (!flip) { gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.blendFunc(gl.DST_COLOR, gl.ONE); use(p[2], { ...see, power: see.power * (pose.light ?? 60) }); gl.drawArrays(gl.TRIANGLES, 0, 3); }
-        gl.bindFramebuffer(gl.FRAMEBUFFER, q.f); gl.clearColor(0, 0, 0, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(this.body); use(p[0], {});
-        gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA); this.fins.part.forEach(([n, from], i) => { i ? gl.enable(gl.BLEND) : gl.disable(gl.BLEND); gl.depthMask(i !== 2); gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, from); }); gl.depthMask(false);
-        gl.bindVertexArray(this.dust); use(p[1], { focal: h / 2 / (cam.tan[1] * cam.map[1]), speed: 7 }); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.drawArrays(gl.POINTS, 0, this.ns); if (!flip) { gl.bindVertexArray(this.plain); use(p[4], { power: I, fat: h / 1080 }); gl.drawArrays(gl.POINTS, 0, 1); } gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, q.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, q.r); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.bindVertexArray(this.plain); gl.viewport(0, 0, w, h); use(p[3], { ...see, fish: q.t, haze: pose.haze ?? .012 }); gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.ONE); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
+        gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.bindVertexArray(this.plain); gl.viewport(0, 0, w, h); if (!flip && on(2)) { gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.blendFunc(gl.DST_COLOR, gl.ONE); use(p[2], { ...see, power: see.power * (pose.light ?? 60) }); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+        gl.bindFramebuffer(gl.FRAMEBUFFER, q.f); gl.clearColor(0, 0, 0, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); if (on(0)) { gl.bindVertexArray(this.body); use(p[0], {});
+        gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA); this.fins.part.forEach(([n, from], i) => { i ? gl.enable(gl.BLEND) : gl.disable(gl.BLEND); gl.depthMask(i !== 2); gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, from); }); } gl.depthMask(false); gl.enable(gl.BLEND);
+        if (on(1)) { gl.bindVertexArray(this.dust); use(p[1], { focal: h / 2 / (cam.tan[1] * cam.map[1]), speed: 7 }); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.drawArrays(gl.POINTS, 0, this.ns); } if (!flip && on(4)) { gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.bindVertexArray(this.plain); use(p[4], { power: I, fat: h / 1080 }); gl.drawArrays(gl.POINTS, 0, 1); } gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, q.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, q.r); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.bindVertexArray(this.plain); gl.viewport(0, 0, w, h); if (on(3)) { use(p[3], { ...see, fish: q.t, haze: pose.haze ?? .012 }); gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.ONE); gl.drawArrays(gl.TRIANGLES, 0, 3); } gl.disable(gl.BLEND);
     }
-    free() { this.set.forEach(q => q && this.drop(q)); this.p.forEach(p => this.gl.deleteProgram(p.p)); [this.body, this.dust, this.plain].forEach(v => this.gl.deleteVertexArray(v)); }
+    free() { this.set.forEach(q => q && this.drop(q)); this.p.forEach(p => this.gl.deleteProgram(p.p)); [this.body, this.dust, this.plain].forEach(v => v && this.gl.deleteVertexArray(v)); }
 }
 /** The file, unpacked. */
 export const unpack = async r => new Response(r.body.pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();

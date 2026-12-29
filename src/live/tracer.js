@@ -38,7 +38,8 @@ vec3 lamp(int i, vec3 p, out vec3 l, out float d, out float shine) {
 void draw(sampler2D t, int row, out int i, out float p) { int k = row * 64 + int(rnd() * 64.); vec4 e = at(t, k); if (rnd() >= e.z) e = at(t, row * 64 + int(e.w)); i = int(e.x); p = e.y; }
 int cube_(vec3 p) { ivec3 c = clamp(ivec3(floor((p - from) / cube)), ivec3(0), cells - 1); return (c.z * cells.y + c.y) * cells.x + c.x; }
 `;
-const TRACE = q => COMMON(q) + `
+const TRACE = (q, twin) => COMMON(q) + `
+${twin ? 'uniform sampler2D old;' : ''}
 float D(float c, float a) { float k = c * c * (a - 1.) + 1.; return a / (PI * k * k); }
 /** How likely a surface as rough as r sends light from l on to v (counts masking on the way in). */
 float lobe(vec3 v, vec3 l, vec3 n, float r) { float a = r * r * r * r, nv = max(dot(n, v), .02); vec3 h = normalize(v + l); float g = 2. * nv / (nv + sqrt(a + (1. - a) * nv * nv)); return g * D(max(dot(n, h), 0.), a) / (4. * nv); }
@@ -86,7 +87,7 @@ void path() {
     o = vec4(sum, rays);
 }
 // One path in many millions breaks. Left in, that point stays broken and the glow spreads it into a black hole. Looked at as bits, because compilers take a plain comparison away.
-void main() { path(); if (any(equal(floatBitsToUint(o.rgb) & 0x7f800000u, uvec3(0x7f800000u))) || lum(o.rgb) > 1e4) o.rgb = vec3(0.); }`;
+void main() { path(); if (any(equal(floatBitsToUint(o.rgb) & 0x7f800000u, uvec3(0x7f800000u))) || lum(o.rgb) > 1e4) o.rgb = vec3(0.); ${twin ? 'o += texelFetch(old, ivec2(gl_FragCoord.xy), 0);' : ''} }`;
 // What a game without ray tracing does: every lamp counted, the eight strongest with hard shadows, a flat glow for all the light that bounces, one ready-made picture for whatever shines, and haze that glows around those eight as if nothing stood in the way.
 const GAME = q => COMMON(q) + `
 uniform int best[8]; uniform vec3 flat_, air;
@@ -105,16 +106,16 @@ void main() {
     c = mix(air, c, exp(-l * .0045)) + h * sigma / (4. * PI); o = vec4(c, 1.);
 }`;
 const MIX = `#version 300 es
-precision highp float; in vec2 v; out vec4 o; uniform sampler2D a, b; uniform float cut, na, nb, row; void main() { ivec2 p = ivec2(gl_FragCoord.xy); if (v.x < cut) { o = vec4(texelFetch(a, p, 0).rgb / max(na, 1.), 1.); return; } float n = nb + (float(p.y) < row ? 1. : 0.); o = vec4(n > 0. ? texelFetch(b, p, 0).rgb / n : texelFetch(a, p, 0).rgb / max(na, 1.) * .0, 1.); }`;
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D a, b, next; uniform float cut, na, nb, row; void main() { ivec2 p = ivec2(gl_FragCoord.xy); if (v.x < cut) { o = vec4(texelFetch(a, p, 0).rgb / max(na, 1.), 1.); return; } bool more = float(p.y) < row; float n = nb + (more ? 1. : 0.); o = vec4(n > 0. ? (more ? texelFetch(next, p, 0).rgb : texelFetch(b, p, 0).rgb) / n : texelFetch(a, p, 0).rgb / max(na, 1.) * .0, 1.); }`;
 const SHOW = `#version 300 es
 precision highp float; precision highp sampler3D; in vec2 v; out vec4 o; uniform sampler2D pic, near, wide; uniform sampler3D tone; void main() { vec2 q = vec2(v.x, 1. - v.y); vec3 c = texture(pic, q).rgb + texture(near, q).rgb * .045 + texture(wide, q).rgb * .010; vec2 e = v - .5; c *= 1. - dot(e, e) * .8; vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb; float g = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; o = vec4(x + g / 255., 1.); }`;
 const COUNT = `#version 300 es
-precision highp float; precision highp sampler2D; out vec4 o; uniform sampler2D b; uniform vec2 size; void main() { float s = 0.; vec2 c = floor(gl_FragCoord.xy); for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) s += texelFetch(b, ivec2((c * 8. + vec2(x, y) + .5) / 256. * size), 0).a; o = vec4(s / 64., 0., 0., 1.); }`;
+precision highp float; precision highp sampler2D; out vec4 o; uniform sampler2D b, next; uniform vec2 size; uniform float row; void main() { float s = 0.; vec2 c = floor(gl_FragCoord.xy); for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { ivec2 p = ivec2((c * 8. + vec2(x, y) + .5) / 256. * size); s += float(p.y) < row ? texelFetch(next, p, 0).a : texelFetch(b, p, 0).a; } o = vec4(s / 64., 0., 0., 1.); }`;
 
 const norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 export class Tracer {
     constructor(canvas) {
-        const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' }); this.canvas = canvas; if (!gl) throw new Error('no WebGL2'); if (!gl.getExtension('EXT_color_buffer_float') || !gl.getExtension('EXT_float_blend')) throw new Error('This graphics chip cannot add up light.'); if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) throw new Error('This graphics chip is too small.');
+        const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' }); this.canvas = canvas; if (!gl) throw new Error('no WebGL2'); this.twin = !gl.getExtension('EXT_float_blend'); /* iPhones */ if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This graphics chip cannot add up light.'); if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) throw new Error('This graphics chip is too small.');
         gl.bindVertexArray(gl.createVertexArray()); this.turn = [0, 0]; this.k = 1;
     }
     /** data: from worker.js; pics: decoded pictures by name; depth: the packed distances; tone: the film curve */
@@ -125,14 +126,14 @@ export class Tracer {
         const [w, h] = view.size, n = w * h, b = new Uint8Array(depth), z = new Float32Array(n), q = new Int32Array(w); for (let y = 0; y < h; y++) { let left = 0, corner = 0; for (let x = 0; x < w; x++) { const i = y * w + x, c = b[i] | b[n + i] << 8, r = c & 1 ? -(c >> 1) - 1 : c >> 1, top = q[x], v = left + top - corner + r & 65535; corner = top; q[x] = left = v; z[i] = v ? 32767.5 / v : 0; } }
         const t = this.t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, w, h, 0, gl.RED, gl.FLOAT, z);
         this.tone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.tone); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, 17, 17, 17, 0, gl.RGB, gl.UNSIGNED_BYTE, tone);
-        this.p = { trace: program(gl, QUAD, TRACE(data)), game: program(gl, QUAD, GAME(data)), mix: program(gl, QUAD, MIX), down: program(gl, QUAD, DOWN), up: program(gl, QUAD, UP), show: program(gl, SCREEN, SHOW), count: program(gl, QUAD, COUNT) };
+        this.p = { trace: program(gl, QUAD, TRACE(data, this.twin)), game: program(gl, QUAD, GAME(data)), mix: program(gl, QUAD, MIX), down: program(gl, QUAD, DOWN), up: program(gl, QUAD, UP), show: program(gl, SCREEN, SHOW), count: program(gl, QUAD, COUNT) };
         const own = view.lamps.map((l, i) => [i, l.e.reduce((s, c) => s + c, 0) / Math.max(20, Math.hypot(...l.p.map((c, k) => c - view.eye[k] - view.F[k] * 8)) ** 2)]).sort((a, b) => b[1] - a[1]); this.best = new Int32Array(own.slice(0, 8).map(q => q[0]));
     }
     /** Compiling goes on in the driver; true when it is done, so that the page never stands still for it. */
     ready() { const { gl } = this, x = gl.getExtension('KHR_parallel_shader_compile'); if (x && Object.values(this.p).some(p => !gl.getProgramParameter(p.p, x.COMPLETION_STATUS_KHR))) return false; if (!this.checked) { Object.values(this.p).forEach(p => p.check()); this.checked = true; } return true; }
     size(w, h) {
-        const { gl } = this; if (w === this.w && h === this.h) return; Object.assign(this, { w, h }); this.T?.forEach(q => { gl.deleteTexture(q.t); gl.deleteFramebuffer(q.f); }); const make = (f, w, h, linear) => { const t = texture(gl, linear ? gl.LINEAR : gl.NEAREST), b = gl.createFramebuffer(); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, b); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f: b, w, h }; };
-        this.T = [make(gl.RGBA32F, w, h), make(gl.RGBA32F, w, h), make(gl.R11F_G11F_B10F, w, h, true), ...Array.from({ length: 6 }, (_, i) => make(gl.R11F_G11F_B10F, Math.max(4, w >> i + 1), Math.max(4, h >> i + 1), true)), make(gl.RGBA32F, 32, 32)]; this.reset();
+        const { gl } = this; if (w === this.w && h === this.h) return; Object.assign(this, { w, h }); [...this.T ?? [], ...this.next ? [this.next] : []].forEach(q => { gl.deleteTexture(q.t); gl.deleteFramebuffer(q.f); }); const make = (f, w, h, linear) => { const t = texture(gl, linear ? gl.LINEAR : gl.NEAREST), b = gl.createFramebuffer(); gl.texStorage2D(gl.TEXTURE_2D, 1, f, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, b); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0); return { t, f: b, w, h }; };
+        this.next = this.twin ? make(gl.RGBA32F, w, h) : null; this.T = [make(this.twin ? gl.RGBA16F : gl.RGBA32F, w, h), make(gl.RGBA32F, w, h), make(gl.R11F_G11F_B10F, w, h, true), ...Array.from({ length: 6 }, (_, i) => make(gl.R11F_G11F_B10F, Math.max(4, w >> i + 1), Math.max(4, h >> i + 1), true)), make(gl.RGBA32F, 32, 32)]; this.reset();
     }
     reset() { const { gl } = this; this.n = this.g = 0; this.row = 0; if (!this.T) return; gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); for (const q of this.T.slice(0, 2)) { gl.bindFramebuffer(gl.FRAMEBUFFER, q.f); gl.clear(gl.COLOR_BUFFER_BIT); } this.fresh = true; }
     look(x, y) { const lim = (v, m) => Math.max(-m, Math.min(m, v)), a = this.w / this.h, tx = this.wide(a); this.turn = [lim(x, Math.max(0, Math.atan(this.view.tan[0]) - Math.atan(tx) - .07)), lim(y, Math.max(0, Math.atan(this.view.tan[1]) - Math.atan(tx / a) - .07))]; }
@@ -144,21 +145,21 @@ export class Tracer {
     }
     /** Trace this many rows more (a picture's worth of them is one sample for every pixel). */
     add(rows, bounces = 3) {
-        const { gl } = this; let left = rows; if (this.n === 0 && this.row === 0) this.u = this.all(bounces); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.enable(gl.SCISSOR_TEST); gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[1].f); gl.viewport(0, 0, this.w, this.h);
-        while (left > 0) { const k = Math.min(left, this.h - this.row); this.use(this.p.trace, { ...this.u, n: new Int32Array([this.n]) }); gl.scissor(0, this.row, this.w, k); gl.drawArrays(gl.TRIANGLES, 0, 3); this.row += k; left -= k; if (this.row >= this.h) { this.row = 0; this.n++; } }
+        const { gl } = this; let left = rows; if (this.n === 0 && this.row === 0) this.u = this.all(bounces); if (!this.twin) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); } gl.enable(gl.SCISSOR_TEST); gl.viewport(0, 0, this.w, this.h);
+        while (left > 0) { const k = Math.min(left, this.h - this.row); gl.bindFramebuffer(gl.FRAMEBUFFER, (this.next ?? this.T[1]).f); this.use(this.p.trace, { ...this.u, n: new Int32Array([this.n]), ...(this.twin ? { old: this.T[1].t } : {}) }); gl.scissor(0, this.row, this.w, k); gl.drawArrays(gl.TRIANGLES, 0, 3); this.row += k; left -= k; if (this.row >= this.h) { this.row = 0; this.n++; if (this.twin) [this.T[1], this.next] = [this.next, this.T[1]]; } }
         gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
     }
     /** One more smoothing pass of the ordinary picture. */
     game() { const { gl } = this; if (this.g >= 16) return; const u = this.all(0); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[0].f); gl.viewport(0, 0, this.w, this.h); this.use(this.p.game, { ...u, n: new Int32Array([this.g]), best: this.best, flat_: [.018, .015, .021], air: [.34, .175, .162] }); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); this.g++; }
     show(cut) {
         const { gl, p, T } = this, to = q => { gl.bindFramebuffer(gl.FRAMEBUFFER, q ? q.f : null); gl.viewport(0, 0, q ? q.w : this.canvas.width, q ? q.h : this.canvas.height); gl.drawArrays(gl.TRIANGLES, 0, 3); }, C = T.slice(3, 9);
-        this.use(p.mix, { a: T[0].t, b: T[1].t, cut, na: this.g, nb: this.n, row: this.row }); to(T[2]); let s = T[2]; C.forEach((c, i) => { this.use(p.down, { tex: s.t, px: [1 / s.w, 1 / s.h], first: i ? 0 : 1 }); to(c); s = c; }); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); for (let i = 4; i >= 1; i--) { const a = C[i + 1]; this.use(p.up, { tex: a.t, px: [1 / a.w, 1 / a.h], gain: .9 }); to(C[i]); } gl.disable(gl.BLEND);
+        this.use(p.mix, { a: T[0].t, b: T[1].t, next: (this.next ?? T[1]).t, cut, na: this.g, nb: this.n, row: this.row }); to(T[2]); let s = T[2]; C.forEach((c, i) => { this.use(p.down, { tex: s.t, px: [1 / s.w, 1 / s.h], first: i ? 0 : 1 }); to(c); s = c; }); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); for (let i = 4; i >= 1; i--) { const a = C[i + 1]; this.use(p.up, { tex: a.t, px: [1 / a.w, 1 / a.h], gain: .9 }); to(C[i]); } gl.disable(gl.BLEND);
         this.use(p.show, { pic: T[2].t, near: C[1].t, wide: C[4].t, tone: this.tone }); to(null);
     }
     /** Rays so far, a pixel on average. Asks now, answers when the card has got there. */
     count() {
         const { gl } = this; if (this.ask) { const s = gl.clientWaitSync(this.ask.s, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return null; const a = new Float32Array(32 * 32 * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.ask.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(this.ask.b); gl.deleteSync(this.ask.s); const at = this.ask.at, id = this.ask.id; this.ask = null; let r = 0; for (let i = 0; i < a.length; i += 4) r += a[i]; return { rays: r / 1024 * this.w * this.h, at, id }; }
-        this.use(this.p.count, { b: this.T[1].t, size: [this.w, this.h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[9].f); gl.viewport(0, 0, 32, 32); gl.drawArrays(gl.TRIANGLES, 0, 3); const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, 32 * 32 * 16, gl.STREAM_READ); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.ask = { b, s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: performance.now(), id: this.id }; return null;
+        this.use(this.p.count, { b: this.T[1].t, next: (this.next ?? this.T[1]).t, row: this.row, size: [this.w, this.h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[9].f); gl.viewport(0, 0, 32, 32); gl.drawArrays(gl.TRIANGLES, 0, 3); const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, 32 * 32 * 16, gl.STREAM_READ); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.ask = { b, s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: performance.now(), id: this.id }; return null;
     }
     free() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }

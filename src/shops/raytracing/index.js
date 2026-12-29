@@ -15,33 +15,45 @@ export async function open(ctx) {
         now.forEach((v, i) => { const x0 = 16 + i * 316; [...digits(v)].forEach((d, j) => { const x = x0 + j * 48, q = c.createLinearGradient(0, 38, 0, 116); q.addColorStop(0, '#050505'); q.addColorStop(.5, '#26241f'); q.addColorStop(1, '#050505'); c.fillStyle = q; c.fillRect(x, 38, 44, 78); c.fillStyle = '#f2ecdc'; c.font = "500 58px 'Oboro Mono', monospace"; c.textAlign = 'center'; c.fillText(d, x + 22, 97); }); c.fillStyle = '#17130d'; c.textAlign = 'left'; c.font = "500 20px 'Oboro', 'Oboro JP', sans-serif"; c.fillText(['RAYS PER PIXEL', 'MILLION RAYS A SECOND'][i], x0, 26); }); return true;
     }
     // how much of each frame the card spends on rays: nearly all of it, half on a laptop's battery, and less as soon as the page falls behind the screen
-    let k = 1, passes = 1, cost = 0, slow = 0, full = phone ? .7 : .85, share = full, beat = 100, last = 0, gaps = [], jobs = [], busy = 0, top = 1e9, drawn = -1, tally = 0, since = 0, began = 0; const clock = gl?.getExtension('EXT_disjoint_timer_query_webgl2');
+    let k = 1, passes = 1, cost = 0, slow = 0, full = phone ? .7 : .85, share = full, beat = 100, last = 0, gaps = [], jobs = [], busy = 0, drawn = -1, tally = 0, since = 0, began = 0; const clock = gl?.getExtension('EXT_disjoint_timer_query_webgl2'); let probing = false, probed = false, unit = 0, roof = 1;
     if (!phone) navigator.getBattery?.().then(b => { const f = () => { full = b.charging ? .85 : .45; share = Math.min(share, full); }; f(); b.addEventListener('chargingchange', f); }).catch(() => {});
     /** Clean enough? 4096 rays a pixel are; a card that is there in no time goes on for a while, so that the counter has something to count. */
     const enough = () => phone ? T.n >= MOST / 4 : T.n >= MOST && (T.n >= MOST * 16 || full < .5 || performance.now() - began > 20000);
-    /** What the card has finished, asked once a frame. The next piece of work is sized by how long this one took on the card's own clock; where the browser has none, it grows until the news of it, or the next frame, comes late, and then stays a good step below that. */
+    /** What the card has finished, asked once a frame. The next piece of work is sized by how long this one took on the card's own clock. */
     function reap() {
-        jobs.forEach(j => j.age++); while (jobs.length) {
+        while (jobs.length) {
             const [j] = jobs; if (gl.clientWaitSync(j.fence, 0, 0) === gl.TIMEOUT_EXPIRED || j.q && !gl.getQueryParameter(j.q, gl.QUERY_RESULT_AVAILABLE)) return; jobs.shift(); gl.deleteSync(j.fence); tally += T.w * T.h * j.did;
-            let f = Math.min(j.age < 2 ? 1.25 : j.age < 3 ? .95 : .6, Math.max(top *= 1.001, .1) / j.want); if (j.q) { const ms = gl.getParameter(clock.GPU_DISJOINT_EXT) ? 0 : gl.getQueryParameter(j.q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(j.q); if (!ms) continue; f = Math.max(.5, Math.min(2, beat * share / ms)); if (j.size === T.w) { cost = ms / j.did; busy = ms; } }
-            if (j.size === T.w) { passes = Math.max(.08, Math.min((j.q ? j.did : j.want) * f, phone ? 8 : 512)); if (!j.q) { cost = beat * full / passes; busy = beat * .7; } }
+            if (!j.q) continue;
+            const ms = gl.getParameter(clock.GPU_DISJOINT_EXT) ? 0 : gl.getQueryParameter(j.q, gl.QUERY_RESULT) / 1e6; gl.deleteQuery(j.q); if (!ms || j.size !== T.w) continue; cost = ms / j.did; busy = ms; passes = Math.max(.08, Math.min(j.did * Math.max(.5, Math.min(2, beat * share / ms)), phone ? 8 : 512));
         }
     }
     /** A frame's worth of rays, in pieces of 8 ms at most so that others get a turn on the card in between. A slow card gets through a pass in several frames. */
     function work() {
-        if (closed || !T || gl.isContextLost()) return; const j = { did: 0, want: passes, age: 0, size: T.w, q: clock && gl.createQuery() }; if (!T.n) began = performance.now(); if (j.q) gl.beginQuery(clock.TIME_ELAPSED_EXT, j.q);
+        if (closed || !T || gl.isContextLost()) return; const j = { did: 0, size: T.w, q: clock && gl.createQuery() }; if (!T.n) began = performance.now(); if (j.q) gl.beginQuery(clock.TIME_ELAPSED_EXT, j.q);
         if (T.row || passes < 1 && T.n) j.did = T.add(1, Math.ceil(T.h * Math.min(1, passes))); else for (let left = Math.max(1, Math.floor(passes)), one = Math.max(1, Math.floor(8 / (cost || 8))); left > 0; left -= one) { j.did += T.add(Math.min(left, one)); gl.flush(); }
         if (j.q) gl.endQuery(clock.TIME_ELAPSED_EXT); j.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); jobs.push(j);
     }
+    /** Where the browser has no such clock (iPhones): first a few frames without rays, which show how fast this room is by itself; then how long a few passes take, less the time the news of it needs. */
+    async function probe(turn = 0) {
+        probing = true; const all = turn < 2, alive = () => !closed && T && !gl.isContextLost(), rest = ms => new Promise(q => setTimeout(q, ms)), frame = () => new Promise(requestAnimationFrame), go = async n => { const t = performance.now(); tally += T.w * T.h * T.add(n); const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); while (alive() && gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() - t < 2000) await rest(1); gl.deleteSync(f); return performance.now() - t; };
+        while (alive() && jobs.length) { await frame(); reap(); } let l = await frame(), g = []; for (let i = 0; i < 12 && alive(); i++) { const n = await frame(); g.push(n - l); l = n; } if (!alive()) return; g.sort((a, b) => a - b); beat = Math.max(6, g.slice(0, 9).reduce((a, b) => a + b, 0) / 9);
+        if (all) { const news = Math.min(await go(1), alive() ? await go(1) : 0); let n = 1, ms = 0; while (alive() && ms < 24 && n < 32) { n *= 2; ms = await go(n) - news; } if (!alive()) return; unit = Math.max(ms, .3) / (n - 1) / (k * k); cost = unit * k * k; }
+        gaps = []; roof = 1; probing = false; setTimeout(() => { if (alive() && !probing && !enough()) probe(turn + 1); }, turn ? 12000 : 3000);
+    }
     /** The screen's pace, and whether the page still keeps it. */
     function pace(now) {
-        const gap = now - last; last = now; if (gap > 1500) { since = 0; return; } gaps.push(gap); if (gaps.length > 20) gaps.shift(); if (gaps.length > 9) beat = Math.max(6, Math.min(beat, [...gaps].sort((a, b) => a - b)[gaps.length >> 1]));
-        if (gap < beat * 1.6) share = Math.min(full, share + .005); else if (busy > beat * .3) { share = Math.max(.25, share * .8); top = Math.min(top, passes * .75); }      // late, and the rays may be why
+        const gap = now - last; last = now; if (gap > 1500) { since = 0; return; }
+        if (!clock) {      // the rays get what the room leaves over: less when the last frames were slower than without them, and then only slowly up to there again
+            if (!probing && unit) { gaps.push(Math.min(gap, beat * 3)); if (gaps.length > 7) { if (gaps.reduce((a, b) => a + b, 0) / gaps.length > beat * 1.1) { roof = Math.max(.12, share * .9); share = Math.max(.06, share * .75); gaps = []; } else { share = Math.min(full, share + (share < roof ? .01 : .0004)); gaps.shift(); } } passes = Math.max(.08, Math.min(beat * share / cost, phone ? 8 : 512)); }
+        } else {
+            gaps.push(gap); if (gaps.length > 20) gaps.shift(); if (gaps.length > 9) beat = Math.max(6, Math.min(beat, [...gaps].sort((a, b) => a - b)[gaps.length >> 1]));
+            if (gap < beat * 1.6) share = Math.min(full, share + .005); else if (busy > beat * .3) share = Math.max(.25, share * .8);      // late, and the rays may be why
+        }
         if (!since) { since = now; tally = 0; } else if (now - since > (rate ? 500 : 250) && tally || now - since > 4000) { const v = tally / (now - since) * 1000; rate = rate ? rate + (v - rate) * .5 : v; since = now; tally = 0; }
         // one ray a pixel must not take longer than two frames: rather fewer pixels, until there is room for more again
-        if (cost > 34) { slow ||= now; if (now - slow > 700 && k > .28) { k = Math.max(.28, k * Math.min(.8, Math.sqrt(24 / cost))); resize(); } } else { slow = 0; if (k < 1 && cost && cost / .52 < 18) { k = Math.min(1, k / .72); resize(); } }
+        if (probing) return; if (cost > 34) { slow ||= now; if (now - slow > 700 && k > .28) { k = Math.max(.28, k * Math.min(.8, Math.sqrt(24 / cost))); resize(); } } else { slow = 0; if (k < 1 && cost && cost / .52 < 18) { k = Math.min(1, k / .72); resize(); } }
     }
-    const resize = () => { T.size(Math.round(W * k), Math.round(H * k)); cost = slow = 0; passes = 1; top = 1e9; drawn = -1; };
+    const resize = () => { T.size(Math.round(W * k), Math.round(H * k)); cost = unit * k * k; slow = 0; passes = 1; drawn = -1; };
     const swap = i => { made[i] = (made[i] + 1) % 3; T.look(i, MADE[made[i]][1]); sound('glass'); say(`The ${BALL[i]} ball is ${MADE[made[i]][0]} now.`); }, clamp = (v, m) => Math.max(-m, Math.min(m, v)), move = (x, y) => { T.lens = [clamp(x, .86), clamp(y, .8)]; T.again(); };
     const controls = document.createElement('div'); controls.className = 'raytracing-controls'; if (T) BALL.forEach((n, i) => { const b = document.createElement('button'); b.type = 'button'; b.textContent = `${n[0].toUpperCase()}${n.slice(1)} ball`; b.onclick = () => swap(i); controls.append(b); }); drums();
     const stop = () => { closed = true; if (T) { T.free(); T = null; } }; signal?.addEventListener('abort', stop, { once: true });
@@ -49,7 +61,7 @@ export async function open(ctx) {
         canvas: { glass: plain || canvas, counter }, tall: !!tall, controls, further: T ? ['traced.html', 'Trace the street'] : null, state: () => T && { rate, n: T.n, k, w: T.w, h: T.h, cost, passes, share, beat },
         tick(t) {
             if (closed || !T || gl.isContextLost()) return []; const out = [];
-            if (!enough()) { pace(performance.now()); reap(); if (jobs.length < (clock ? 2 : 1)) { if (!T.n || !clock) work(); else setTimeout(work); } else if (clock) share = Math.max(.2, share * .97); } else since = 0;      // the page's own picture goes to the card first, the rays after it; only a new view is not kept waiting
+            if (!enough()) { pace(performance.now()); reap(); if (!clock && T.n && !probed) { probed = true; probe(); } else if (!probing || !T.n) if (jobs.length < 2) { if (!T.n || !clock) work(); else setTimeout(work); } else if (clock) share = Math.max(.2, share * .97); } else since = 0;      // the page's own picture goes to the card first, the rays after it; only a new view is not kept waiting
             if (T.n && T.n !== drawn) { drawn = T.n; T.draw(W, H); out.push('glass'); if (first) { first = false; say('A picture is being traced on the ground glass, ray by ray. Arrow keys move the lens; 1, 2 and 3 change the balls.'); } } if (drums()) out.push('counter'); return out;
         },
         pointer(s, type, u, v) {
