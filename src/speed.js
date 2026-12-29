@@ -39,7 +39,7 @@ const PARTS = [
         await until(() => len && far > len - 2, 22); const m = f.stop(); return { ...m, ready, len: round(len), far: round(far), wait: Math.round(wait), slow: Math.round(slow), ...bytes() };
     }],
     ['arcade', 'Inside the arcade', 11, async () => { const o = await inside('arcade'); if (o.late) return o; await rest(400); const f = new Frames(); await rest(4000); return { ...f.stop(), ...o }; }],
-    ['kasumi', 'Kasumi Optics', 9, async () => { const o = await inside('raytracing'); if (o.late) return o; await rest(1000); const f = new Frames(); await rest(5000); const s = win.room?.shop.state?.(); return { ...f.stop(), ...o, rays: s ? Math.round(s.rate) : null, n: s?.n, size: s ? [s.w, s.h] : null }; }],
+    ['kasumi', 'Kasumi Optics', 9, async () => { const o = await inside('raytracing'); if (o.late) return o; await rest(1000); const f = new Frames(); await rest(5000); const s = win.room?.shop.state?.(); return { ...f.stop(), ...o, rays: s ? Math.round(s.rate) : null, per: s?.n, size: s ? [s.w, s.h] : null }; }],
     ['bank', 'Billion Rows Bank', 9, async () => {
         const o = await inside('onebrc'); if (o.late) return o; const b = await until(() => { const b = win.document.querySelector('.onebrc-controls button'); return b && !b.disabled && b; }, 15); if (!b) return { ...o, late: true }; win.rows.clear(); const f = new Frames(); b.click(); await rest(4500); let rate = 0; for (const [n, ms] of win.rows.values()) rate += n / ms * 1000; return { ...f.stop(), ...o, rows: Math.round(rate), workers: win.rows.size };
     }],
@@ -76,7 +76,7 @@ async function test() {
 /** In plain words. A screen that shows few pictures a second is not the site's doing, so its own pace counts. */
 function judge(p) {
     if (p.none) return ['', p.k === 'walk' ? 'No walk here' : 'Not possible here']; if (p.failed || p.late) return ['poor', 'Did not finish']; if (p.k === 'unpack') return ['', 'Measured']; if (p.k === 'load') return p.all < 6000 ? ['good', 'Quick'] : p.all < 15000 ? ['fair', 'A bit slow'] : ['poor', 'Slow'];
-    return p.ms <= Math.max(18.5, beat * 1.2) && p.p95 <= Math.max(34, beat * 2.2) ? p.worst > 250 || p.wait > 1500 ? ['fair', 'Smooth, with a stop'] : ['good', 'Smooth'] : p.ms <= Math.max(34, beat * 1.5) ? ['fair', 'A bit slow'] : ['poor', 'Slow'];
+    if (p.wait > 5000) return ['poor', 'Kept waiting']; return p.ms <= Math.max(18.5, beat * 1.2) && p.p95 <= Math.max(34, beat * 2.2) ? p.worst > 250 || p.wait > 1500 ? ['fair', 'Smooth, with a stop'] : ['good', 'Smooth'] : p.ms <= Math.max(34, beat * 1.5) ? ['fair', 'A bit slow'] : ['poor', 'Slow'];
 }
 const secs = ms => num(ms) ? `${(ms / 1000).toFixed(1)} s` : '?';
 function detail(p) {
