@@ -6,7 +6,7 @@ import p2560 from './art/speed/2560.avif';
 import p3840 from './art/speed/3840.avif';
 const BOX = 'https://oboro-speed.amuly-jain.workers.dev/run', $ = q => document.querySelector(q), site = $('#site'), rest = ms => new Promise(q => setTimeout(q, ms)), round = (v, d = 1) => Math.round(v * 10 ** d) / 10 ** d, num = v => Number.isFinite(v);
 const count = n => n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} billion` : `${Math.round(n / 1e6)} million`;
-let run, win = null, seen = null, beat = 16.7;
+let run, win = null, beat = 16.7;
 
 /** Every frame of this window, which draws in step with the page inside it. */
 class Frames {
@@ -17,8 +17,7 @@ class Frames {
 async function until(f, secs = 20) { const t = performance.now(); for (;;) { let v = null; try { v = f(); } catch { /* the page is still changing */ } if (v) return v; if (performance.now() - t > secs * 1000) return null; await rest(20); } }
 /** Open one of the site's pages in the frame, and listen for its complaints from the first moment. */
 async function visit(url) {
-    const old = win?.document; site.src = url; const name = url.split(/[?#]/)[0];
-    await until(() => { const w = site.contentWindow; if (w.document === old || !w.location.pathname.endsWith(name) && !w.location.pathname.endsWith(name.replace('.html', ''))) return null; win = w; return w.document.documentElement; }, 30); if (seen === win.document) return; seen = win.document;
+    const old = win?.document; site.src = url; const ok = await until(() => { const w = site.contentWindow; if (w.document === old || w.document.URL === 'about:blank') return null; win = w; return w.document.documentElement; }, 30); if (!ok) throw new Error('The page did not come.');
     const w = win, note = (...a) => { if (run.errors.length < 12) run.errors.push(a.map(x => x?.message || String(x)).join(' ').replace(/https?:\/\/[^\s/]+/g, '').slice(0, 200)); }; w.performance.setResourceTimingBufferSize?.(3000); w.addEventListener('error', e => note(e.message || `missing ${e.target?.src || ''}`), true); w.addEventListener('unhandledrejection', e => note(e.reason)); for (const k of ['warn', 'error']) { const real = w.console[k]; w.console[k] = (...a) => { note(...a); real.apply(w.console, a); }; }
     w.rows = new Map(); if (w.Worker) w.Worker = class extends w.Worker { constructor(...a) { super(...a); this.addEventListener('message', ({ data: d }) => { if (num(d?.rows) && num(d.ms)) w.rows.set(this, [d.rows, d.ms]); }); } };      // what the bank's counters report
     try { w.busy = 0; new w.PerformanceObserver(l => { for (const e of l.getEntries()) w.busy += e.duration; }).observe({ type: 'longtask', buffered: true }); } catch { w.busy = null; }
