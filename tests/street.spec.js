@@ -213,3 +213,14 @@ test('turning the window gives each room its other board, and the letter keeps i
     await enter(page, 'post'); await page.waitForTimeout(800); await page.keyboard.type('Bring tea', { delay: 30 }); await page.locator('#out').focus(); await page.setViewportSize({ width: 400, height: 800 }); await expect.poll(() => size('sorter'), { timeout: 30_000 }).toEqual([800, 600, true]); await expect(page.getByRole('textbox', { name: 'Your letter' })).toHaveValue('Bring tea');
 });
 test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect(page.locator('#caption')).toHaveClass(/on/); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });
+
+test('every page says where it lives and what a link to it looks like, and scripts change their name with their content', async ({ request }) => {
+    for (const [file, url] of [['index', ''], ['projects', 'projects'], ['about', 'about'], ['traced', 'traced']]) {
+        const html = await (await request.get(`/${file}.html`)).text(); expect(html).toContain(`<link rel="canonical" href="https://www.amuhak.com/${url}">`); expect(html).toContain('content="https://www.amuhak.com/share.jpg"'); expect(html).toMatch(new RegExp(`src="${file}\\.[0-9a-f]{10}\\.bundle\\.js" data-cfasync="false"`));
+    }
+    for (const f of ['share.jpg', 'licenses.txt']) expect((await request.get(`/${f}`)).status()).toBe(200);
+});
+test.describe('without JavaScript', () => {
+    test.use({ javaScriptEnabled: false });
+    test('the way to the text pages is there and can be clicked', async ({ page }) => { await page.goto('/'); await page.click('#bar >> text=Projects'); await expect(page).toHaveURL(/projects/); await expect(page.locator('article').first()).toBeVisible(); });
+});

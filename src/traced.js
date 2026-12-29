@@ -12,7 +12,8 @@ const cut = (v, by) => { L.cut = Math.max(0, Math.min(1, v)); if (by) { L.held =
 // the files, counted as they come
 const names = pics.keys().map(k => k.slice(2, -5)), files = [mesh, depth, tone, ...pics.keys().map(pics)]; let got = 0, all = 0;
 async function get(u) { const r = await fetch(u); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); all += +r.headers.get('content-length') || 0; const parts = [], d = r.body.getReader(); for (;;) { const { done, value } = await d.read(); if (done) break; parts.push(value); got += value.length; tell(); } return new Blob(parts, { type: r.headers.get('content-type') }); }
-const tell = () => { wait.textContent = `Fetching the street: ${(got / 1e6).toFixed(1)}${all > got ? ` of ${(all / 1e6).toFixed(1)}` : ''} MB`; }, unzip = b => new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+let told = 0; const tell = () => { const now = performance.now(); if (told && now - told < 2500) return; told = now;      // a screen reader says every one of these
+    wait.textContent = `Fetching the street: ${(got / 1e6).toFixed(1)}${all > got ? ` of ${(all / 1e6).toFixed(1)}` : ''} MB`; }, unzip = b => new Response(b.stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
 let packed, data;
 async function start() {
     wait.textContent = 'Fetching the street'; const T = await open(), [m, d, t, ...p] = await Promise.all(files.map(get)); wait.textContent = `Sorting ${view.tris.toLocaleString('en')} triangles`; await rest(20);
