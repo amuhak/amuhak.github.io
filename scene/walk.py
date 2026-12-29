@@ -6,6 +6,10 @@ import sys, os; ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.absp
 from core import *; import time, json, math, asphalt
 A = argv(); blend, cams, out, res, spp = A[:5]; out = os.path.abspath(out); mode = A[5] if len(A) > 5 else 'beauty'; W, H = map(int, res.split('x')); L = json.load(open(cams)); L = L[int(A[6]):int(A[7])] if len(A) > 7 else L; os.makedirs(out, exist_ok=True)
 bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend)); sc = bpy.context.scene; r, c = sc.render, sc.cycles; render_setup(sc, (W, H), int(spp), float(os.environ.get('THR', .03))); use_gpu(sc) if not os.environ.get('NOGPU') else setattr(c, 'device', 'CPU'); r.use_persistent_data = False; r.use_motion_blur = r.use_compositing = False; c.use_denoising = False; vl = sc.view_layers[0]; vl.use_pass_z = vl.use_pass_position = True; vl.cycles.denoising_store_passes = mode == 'beauty'; c.seed = 7; c.adaptive_min_samples = 64 if 'THR' in os.environ else 0
+if 'FOG' in os.environ:      # so much of the street's haze, for comparing
+    for n in bpy.data.materials['CityFog'].node_tree.nodes:
+        k = {'VOLUME_SCATTER': 'Density', 'EMISSION': 'Strength'}.get(n.type); j = n.inputs.get(k) if k else None
+        if j and not j.is_linked: j.default_value *= float(os.environ['FOG']); print('[fog]', n.type, round(j.default_value, 6))
 new = asphalt.mat(); new.displacement_method = 'DISPLACEMENT'      # the road as asphalt.py has it now, whenever the file was built
 for o in bpy.data.objects:
     for i in getattr(o, 'material_slots', []):

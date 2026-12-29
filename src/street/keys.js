@@ -63,19 +63,22 @@ export class Keys {
     /** Decode what these places need, the first place first. */
     near(places) {
         const { gl, pool } = this, want = []; for (const p of places) for (const [, k] of this.nearest(p, 2)) if (want.length < pool.length && !want.includes(k)) want.push(k); this.wanted = want;
-        return Promise.all(want.map(k => {
-            if (k.slot) return k.slot.job; if (!k.loaded) return this.fetch(k).then(() => { if (!this.dead && this.wanted.includes(k)) return this.near(places); }); const free = pool.find(p => p.i < 0) || pool.find(p => !p.busy && !want.includes(p.i)); if (!free) return null; if (free.i !== -1) free.i.slot = null; Object.assign(free, { i: k, ok: false, busy: true }); k.slot = free;
+        return Promise.all(want.map((k, at) => {
+            if (k.slot) return k.slot.job; if (!k.loaded) return this.fetch(k).then(() => { if (!this.dead && this.wanted.includes(k)) return this.near(places); }); const free = pool.find(p => p.i < 0) || pool.find(p => !p.busy && !want.includes(p.i) && !this.use?.includes(p.i)) || want.slice(at + 1).reverse().map(q => q.slot).find(p => p && !p.busy && !this.use?.includes(p.i)); if (!free) return null;      // no place left: the picture needed last makes room, or the walk would wait for ever
+            if (free.i !== -1) free.i.slot = null; Object.assign(free, { i: k, ok: false, busy: true }); k.slot = free;
             return free.job = Promise.all(k.has.map(n => createImageBitmap(k.pics[n], { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))).then(async m => {
                 for (const [i, n] of k.has.entries()) {
                     if (this.dead) return; const [w, h] = this.meta.px[n], big = BIG.includes(n); gl.activeTexture(gl.TEXTURE0);
                     if (!free[n]) { free[n] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, big ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h); if (big) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameteri(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 4); } } else gl.bindTexture(gl.TEXTURE_2D, free[n]);
                     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, m[i]); if (big) gl.generateMipmap(gl.TEXTURE_2D); m[i].close(); await new Promise(r => setTimeout(r, n === 'rest' ? 12 : 0));
-                } free.ok = true; free.busy = false;
+                } free.ok = true; free.busy = false; free.since = performance.now();
             }).catch(e => { Object.assign(free, { i: -1, busy: false }); k.slot = null; throw e; });
         }));
     }
     /** Is everything here that this place needs? */
     has(p) { return this.nearest(p, 2).every(([, k]) => k.slot?.ok); }
+    /** Is there a picture that will do for this place, if not the best one? */
+    will(p) { const best = this.nearest(p, 1)[0][0], got = this.nearest(p, 1, this.pool.filter(q => q.ok).map(q => q.i))[0]; return !!got && got[0] < Math.max(5.5, best + 3); }
     /** Colour with every smaller size, and what is needed to know about each point beside it. */
     pair(w, h, z) {
         const { gl } = this, tex = (fmt, n) => { const t = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, n, fmt, w, h); if (n > 1) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); return t; }, t = tex(gl.RGBA16F, z ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1), m = tex(gl.RGBA8, 1), f = gl.createFramebuffer();
@@ -94,7 +97,8 @@ export class Keys {
     }
     /** Draw into framebuffer `to` (linear light) as seen by `cam`. gain: the city's light, then each of SIGNS. water: { t, rain, rip, guest }; guest(framebuffer, w, h, nearness, level) adds to what the puddles show. */
     draw(to, w, h, cam, gain, water, xray = 0) {
-        const { gl } = this, [A, M, N, X] = this.p, here = [...cam.loc, ...cam.F]; this.size(w, h); this.gain = gain; const [a, b, c] = this.nearest(here, 3, this.pool.filter(p => p.ok).map(p => p.i)); if (!a) return; this.level = Math.abs(cam.loc[0]) > 11.04 ? .15 : 0;
+        const { gl } = this, [A, M, N, X] = this.p, here = [...cam.loc, ...cam.F]; this.size(w, h); this.gain = gain; const now = performance.now(), [a, b, c] = this.pool.filter(p => p.ok).map(p => [far(p.i, here, this.slack) + 5 * Math.max(0, 1 - (now - p.since) / 450), p.i]).sort((a, b) => a[0] - b[0]);      // a picture that has only just come in fades in
+        if (!a) return; this.level = Math.abs(cam.loc[0]) > 11.04 ? .15 : 0;
         // the second picture fades out before a third takes its place
         const e = 1e-4, D = c ? c[0] : (b || a)[0] * 1.6 + e, x = (1 - a[0] / (D + e)) / (a[0] + e), y = b ? Math.max(0, 1 - b[0] / (D + e)) / (b[0] + e) : 0, W = y / (x + y + 1e-9), use = [a[1], (b || a)[1]], level = this.level; this.use = use;
         gl.useProgram(A.p); gl.uniformMatrix4fv(A.u.vp, false, cam.vp); gl.uniform1fv(A.u.gain, gain); gl.uniform1f(A.u.edge, .04); gl.uniform1f(A.u.level, level); PICS.forEach((n, i) => { if (n in A.u) gl.uniform1i(A.u[n], i); }); const mix = q => { gl.useProgram(q.p); ['A', 'B', 'C', 'D', 'mir'].forEach((n, i) => gl.uniform1i(q.u[n], i)); gl.uniform1f(q.u.w, W); };

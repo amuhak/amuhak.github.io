@@ -1,12 +1,11 @@
 // Where a walker can go: one line down the street and a branch from it to every shop. Ways are given as points an equal step apart, [x, y, z, looking x, y, z].
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x)), smooth = x => { x = clamp(x); return x * x * (3 - 2 * x); }, STEP = .35, JOIN = 7, TURN = 6;
-// Where a passer-by looks at each shop from: metres off the middle (left is more than 0), metres before its door. DOOR: metres down the street.
-const DOOR = { post: 29.85, arcade: 38.1, raytracing: 38.35, onebrc: 42.85, station: 48.1, workshop: 51.95, school: 58.65, jobs: 74.1, soon: 84.2 }, LOOK = [['post', 2.6, 5.5], ['raytracing', 1.7, 6.2], ['arcade', -1.5, 4.4], ['onebrc', 2.6, 5.4], ['station', 2.6, 5.6], ['workshop', -1.9, 5.3], ['school', 2.6, 5.4], ['jobs', -2.9, 5.5], ['soon', 2.6, 5.3]];
-/** Smooth through points [x, y] without overshooting. */
-function curve(P) {
-    const h = P.slice(1).map((p, i) => p[0] - P[i][0]), d = h.map((l, i) => (P[i + 1][1] - P[i][1]) / l), m = P.map((_, i) => !i || i === d.length || d[i - 1] * d[i] <= 0 ? 0 : (w => 3 * (h[i] + h[i - 1]) / w)((2 * h[i] + h[i - 1]) / d[i - 1] + (h[i] + 2 * h[i - 1]) / d[i]));
-    return x => { let i = 0; while (i < h.length - 1 && x > P[i + 1][0]) i++; const t = clamp((x - P[i][0]) / h[i]), a = t * t * (3 - 2 * t); return P[i][1] * (1 - a) + P[i + 1][1] * a + h[i] * t * (1 - t) * (m[i] * (1 - t) - m[i + 1] * t); };
-}
+// How a passer-by looks at the shops: on down the middle of the street, glancing at the front that is best seen just then. DOOR: which side (left 1), metres down the street.
+const DOOR = { post: [1, 29.85], arcade: [-1, 38.1], raytracing: [1, 38.35], onebrc: [1, 42.85], station: [1, 48.1], workshop: [-1, 51.95], school: [1, 58.65], jobs: [-1, 74.1], soon: [1, 84.2] };
+// max: how far the head turns, degrees, sideways and upright screens. wide, soft: metres over which a front holds the eye, and over which the head follows. turn: metres of walking that a radian of turning counts for. ahead: how many metres before its door each front is looked at.
+const WAYS = {
+    glance: { max: [17, 26], wide: [3.2, 3.2], soft: [1.9, 1.9], turn: 4, ahead: [{ post: 22, arcade: 25, raytracing: 21, onebrc: 20.5, station: 21, workshop: 20, school: 21, jobs: 22, soon: 22 }, { post: 23, arcade: 27, raytracing: 22, onebrc: 21.5, station: 22, workshop: 21, school: 22, jobs: 23, soon: 23 }] },
+    look: { max: [{ post: 18, arcade: 27, raytracing: 34, onebrc: 55, station: 19, workshop: 41, school: 55, jobs: 50, soon: 55 }, { post: 36, arcade: 20, raytracing: 47, onebrc: 41, station: 39, workshop: 47, school: 55, jobs: 55, soon: 52 }], wide: [3.09, 1.65], soft: [1.9, 1.08], turn: 8, ahead: [{ post: 18.8, arcade: 15.9, raytracing: 9.8, onebrc: 10.8, station: 12.6, workshop: 8.7, school: 4, jobs: 5.6, soon: 4 }, { post: 11.6, arcade: 15.8, raytracing: 10.4, onebrc: 11, station: 12.8, workshop: 10.5, school: 7.7, jobs: 7.2, soon: 7.4 }] } };
 // Each point of a trip: place and look (6), then four measures from 0 to 1: the opening view's lens, the room's lens, how far the head may turn, how much rain falls here; last the way's number and the metres along it.
 export class Route {
     /** ways: ways.json, { main: { len, path }, shop: { len, at, door, path } }. at: where the branch leaves the street. door: the pavement outside. */
@@ -20,19 +19,19 @@ export class Route {
     cross(from, a, to, b, turn) {
         const n = Math.ceil(TURN / STEP); return Array.from({ length: n + 1 }, (_, i) => { const u = i / n, o = turn ? TURN * (u * u - u) * .7 : TURN * u, k = smooth(u), p = this.at(from, a + o), q = this.at(to, b + o); return p.map((v, j) => j > 9 ? (k < .5 ? v : q[j]) : v + (q[j] - v) * k); });
     }
-    /** The walk that scrolling follows: always on down the street, drifting a little towards each shop while the head turns to its front (LOOK).
-     *  stops: { way, s, a, b }, in measures of the trip; between a and b the walker is looking at it. */
-    tour() {
-        const M = this.ways.main, Y = M.path.map(p => -p[1]), at = y => { let i = 1; while (i < Y.length - 1 && Y[i] < y) i++; return M.len * (i - 1 + (y - Y[i - 1]) / (Y[i] - Y[i - 1])) / (Y.length - 1); }, tall = this.tall, look = tall ? 56 : 53;
-        const S = LOOK.map(([way, x, ahead]) => ({ way, x, y: DOOR[way] - ahead, side: Math.sign(x) })), start = this.at('main', at(13)), X = [[13, start[0]], ...S.map(q => [q.y, q.x]), [Y.at(-1), M.path.at(-1)[0]]], T = [[0, null], [S[0].y - 8, 0]];
-        S.forEach((q, i) => { const n = S[i + 1], gap = (n?.y ?? Y.at(-1)) - q.y; T.push([q.y - .4, q.side * (look - 1.5)], [q.y + .4, q.side * (look + 1.5)]); if (!n) T.push([Y.at(-1) - .5, 0]); else if (gap > 7) T.push([q.y + Math.min(4, gap * .42), 0], [n.y - Math.min(5.5, gap * .5), 0]); else if (n.side === q.side) T.push([q.y + gap / 2, q.side * 26]); });
-        const x = curve(X), turn = curve(T.map(([y, a]) => [y, a ?? 0])), P = [], yaws = [], N = Math.ceil(Y.at(-1) / .06), y0 = Y[0];
-        for (let i = 0; i <= N; i++) { const y = y0 + (Y.at(-1) - y0) * i / N, p = this.at('main', at(y)), a = turn(Math.max(0, y)) * Math.PI / 180, l = Math.hypot(p[3], p[4]), b = Math.atan2(p[3], -p[4]) + a; if (y > 13) p[0] = x(y); p[3] = Math.sin(b) * l; p[4] = -Math.cos(b) * l; p[8] *= 1 - .7 * Math.min(1, Math.abs(a)); P.push(p); yaws.push(a); }
-        const trip = new Trip(P, 4.2), m = trip.m, stops = S.map(q => { let i = Math.round((q.y - y0) / (Y.at(-1) - y0) * N), a = i, b = i; const on = i => yaws[i] * q.side > look * .72 * Math.PI / 180; while (on(a - 1)) a--; while (on(b + 1)) b++; return { way: q.way, s: m[i], a: m[a], b: m[b] }; });
-        return { trip, stops: [{ way: 'main', s: 0, a: 0, b: .5 }, ...stops, { way: 'main', s: trip.len, a: trip.len - 1.2, b: trip.len }] };
+    /** The walk that scrolling follows. stops: { way, s, a, b }, in measures of the trip; between a and b that shop is the one being looked at. */
+    tour(kind = 'glance') {
+        const M = this.ways.main, Y = M.path.map(p => -p[1]), y0 = Y[0], y1 = Y.at(-1), v = this.tall ? 1 : 0, { turn } = WAYS[kind], [max, wide, soft, ahead] = ['max', 'wide', 'soft', 'ahead'].map(k => WAYS[kind][k][v]), dy = .06, N = Math.ceil((y1 - y0) / dy), D = Math.PI / 180, S = Object.entries(DOOR).map(([way, [side, d]]) => ({ way, side: side * (max[way] ?? max), y: d - ahead[way] })).sort((a, b) => a.y - b.y);
+        const at = y => { let i = 1; while (i < Y.length - 1 && Y[i] < y) i++; return M.len * (i - 1 + (y - Y[i - 1]) / (Y[i] - Y[i - 1])) / (Y.length - 1); }, want = Array.from({ length: N + 1 }, (_, i) => { const y = y0 + i * dy; let a = 0, all = 0; for (const q of S) { const w = Math.exp(-(((q.y - y) / wide) ** 2)); a += w * q.side; all += w; } return a / Math.max(all, .6); });
+        const k = Math.ceil(3 * soft / dy), G = Array.from({ length: 2 * k + 1 }, (_, i) => Math.exp(-(((i - k) * dy / soft) ** 2) / 2)), sum = G.reduce((a, b) => a + b), yaw = want.map((_, i) => G.reduce((s, g, j) => s + g * want[clamp(i + j - k, 0, N)], 0) / sum * smooth((i * dy - .5) / 5) * smooth((N - i) * dy / 5));
+        const P = yaw.map((a, i) => { const p = this.at('main', at(y0 + i * dy)), l = Math.hypot(p[3], p[4]), b = Math.atan2(p[3], -p[4]) + a * D; p[0] += 1.4 * Math.sin(a * D); p[3] = Math.sin(b) * l; p[4] = -Math.cos(b) * l; p[8] *= 1 - .7 * Math.abs(a) / 48; return p; }), trip = new Trip(P, turn), s = y => trip.m[clamp(Math.round((y - y0) / dy), 0, trip.m.length - 1)], near = kind === 'look' ? 4.5 : 6;
+        return { trip, stops: [{ way: 'main', s: 0, a: 0, b: .5 }, ...S.map((q, i) => ({ way: q.way, s: s(q.y), a: s(Math.max(q.y - near, i ? (q.y + S[i - 1].y) / 2 : -9)), b: s(Math.min(q.y + near, S[i + 1] ? (q.y + S[i + 1].y) / 2 : y1 - 2.5)) })), { way: 'main', s: trip.len, a: trip.len - 1.2, b: trip.len }] };
     }
     /** Out of a shop, backwards through the door, and onto the walk at s. */
-    leave(way, walk, s) { const L = this.ways[way].len, n = 24; return [...this.line(way, L, 16), ...Array.from({ length: n }, (_, i) => { const u = (i + 1) / n, k = smooth(u), q = walk.at(s - 3 * (1 - u)); return this.at(way, 16 - 5 * u).map((v, j) => j > 9 ? (k < .5 ? v : q[j]) : v + (q[j] - v) * k); })]; }
+    leave(way, walk, s) {
+        const w = this.ways[way], e = walk.at(s), d = clamp(e[11] - w.at, 0, 13), P = [...this.line(way, w.len, d), ...(d ? [] : this.line('main', w.at, e[11]))], m = [0]; for (let i = 1; i < P.length; i++) m.push(m[i - 1] + Math.hypot(...[0, 1, 2].map(j => P[i][j] - P[i - 1][j]))); const all = m.at(-1);
+        return P.map((p, i) => { const k = smooth((m[i] - all + 9) / 9); return k ? p.map((v, j) => j > 9 ? (k < .5 ? v : e[j]) : v + (e[j] - v) * k) : p; });
+    }
     /** The place on a shop's branch nearest to p. */
     beside(way, p) { const w = this.ways[way]; let best = Infinity, d = 0; for (let x = 4; x < w.door; x += STEP) { const q = this.at(way, x), m = Math.hypot(q[0] - p[0], q[1] - p[1]) + 1.5 * Math.hypot(q[3] - p[3], q[4] - p[4]); if (m < best) { best = m; d = x; } } return d; }
     /** The points from { way, d } to { way, d }. p: where the walker really stands. */
