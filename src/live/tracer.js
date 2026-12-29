@@ -2,7 +2,7 @@
 import { QUAD, SCREEN, program, texture } from '../street/gl.js';
 import { DOWN, UP } from '../street/shaders.js';
 import { Eye, distances } from './eye.js';
-const COMMON = ({ deep }) => `#version 300 es
+export const COMMON = ({ deep }) => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; out vec4 o;
 uniform sampler2D nodes, tris, lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own;
 const float PI = 3.14159265; uint s; float rnd() { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return float((w >> 22u) ^ w) * 2.3283064e-10; }
@@ -39,9 +39,10 @@ vec3 lamp(int i, vec3 p, out vec3 l, out float d, out float shine) {
 void draw(sampler2D t, int row, out int i, out float p) { int k = row * 64 + int(rnd() * 64.); vec4 e = at(t, k); if (rnd() >= e.z) e = at(t, row * 64 + int(e.w)); i = int(e.x); p = e.y; }
 int cube_(vec3 p) { ivec3 c = clamp(ivec3(floor((p - from) / cube)), ivec3(0), cells - 1); return (c.z * cells.y + c.y) * cells.x + c.x; }
 `;
-const TRACE = (q, twin) => COMMON(q) + `
-${twin ? 'uniform sampler2D old;' : ''}
-float D(float c, float a) { float k = c * c * (a - 1.) + 1.; return a / (PI * k * k); }
+const TRACE = (q, twin) => `${COMMON(q)}
+${OLD(twin)}
+${LIGHT}${FOG}${FEW}${PATH}${MAIN(twin)}`;
+export const OLD = twin => twin ? 'uniform sampler2D old;' : '', LIGHT = `float D(float c, float a) { float k = c * c * (a - 1.) + 1.; return a / (PI * k * k); }
 /** How likely a surface as rough as r sends light from l on to v (counts masking on the way in). */
 float lobe(vec3 v, vec3 l, vec3 n, float r) { float a = r * r * r * r, nv = max(dot(n, v), .02); vec3 h = normalize(v + l); float g = 2. * nv / (nv + sqrt(a + (1. - a) * nv * nv)); return g * D(max(dot(n, h), 0.), a) / (4. * nv); }
 vec3 facet(vec3 v, vec3 n, float r) {      // a tiny mirror that v can see
@@ -54,15 +55,16 @@ vec3 direct(vec3 p, vec3 n, vec3 v, vec3 kd, vec3 ks, float r, int m, float e) {
     for (int j = 0; j < m; j++) { int i; float w, d, sh; vec3 l; draw(grid, row, i, w); vec3 c = lamp(i, p, l, d, sh); float k = dot(n, l); if (k <= 0.) continue; c *= kd * k / PI + (sh > .5 && r > .12 ? ks * min(lobe(v, l, n, r), 40.) : vec3(0.)); float q = lum(c); if (q <= 0.) continue; q /= w; sum += q; if (rnd() * sum < q) { best = q * w; f = c; L = l; dd = d; } }
     if (best <= 0. || ray(p, L, e, dd * .985 - .03, root, true)) return vec3(0.); return f * (sum / (float(m) * best)) * exp(-sigma * dd);
 }
-/** Light that the haze along a ray sends to its start: one lamp, one place along the way, picked where that lamp shines most. */
+`, FEW = `vec3 few(vec3 c, float m) { float l = lum(c); return l > m ? c * (m / l) : c; }      // one lucky ray must not leave a bright dot for minutes
+`;
+const FOG = `/** Light that the haze along a ray sends to its start: one lamp, one place along the way, picked where that lamp shines most. */
 vec3 fog(vec3 p, vec3 d, float len, vec2 m) {
     ivec2 c = clamp(ivec2(m * tile), ivec2(0), ivec2(tile) - 1); int row = c.y * int(tile.x) + c.x; float sum = 0., best = 0., D = 0.; vec3 f = vec3(0.), L = f, P = f;
     for (int j = 0; j < 4; j++) { int i; float w; draw(haze, row, i, w); vec4 A = at(lamps, i * 5); vec3 q = A.xyz; if (A.w == 3.) q += (at(lamps, i * 5 + 1).xyz + at(lamps, i * 5 + 2).xyz) / 3.; vec3 x = q - p; float k = dot(x, d), h = max(length(x - k * d), .15), a = atan(-k, h), b = atan(len - k, h), t = h * tan(mix(a, b, rnd())), pdf = h / ((b - a) * (h * h + t * t)); t = clamp(t + k, 0., len);
     x = p + d * t; vec3 l; float dd, sh; vec3 e = lamp(i, x, l, dd, sh); if (lum(e) <= 0.) continue; float z = dot(l, d); e *= sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * z, 1.5)) * exp(-sigma * (t + dd)); float u = lum(e), v = u / (pdf * w); sum += v; if (rnd() * sum < v) { best = u; f = e; L = l; D = dd; P = x; } }
     if (best <= 0. || ray(P, L, .02, D * .985 - .03, root, true)) return vec3(0.); return f * (sum / (4. * best));
 }
-vec3 few(vec3 c, float m) { float l = lum(c); return l > m ? c * (m / l) : c; }      // one lucky ray must not leave a bright dot for minutes
-void path() {
+`, PATH = `void path() {
     uvec2 q = uvec2(gl_FragCoord.xy); s = q.x * 1973u + q.y * 9277u + uint(n) * 26699u | 1u; rnd(); s ^= q.y * 2654435769u + q.x * 3812015801u + uint(n) * 1597334677u; rnd(); rays = 0.; vec3 sum = vec3(0.), k = vec3(1.);
     vec2 ms = vec2(textureSize(col, 0)), px = max(vec2(1.), size / vtan * tanv / ms), v = (gl_FragCoord.xy + (vec2(rnd(), rnd()) - .5) * px) / size * 2. - 1.; vec2 m = onmap(vF + vR * v.x * vtan.x + vU * v.y * vtan.y); ivec2 t = clamp(ivec2(m * ms), ivec2(0), ivec2(ms) - 1);
     vec2 w = ((vec2(t) + .5) / ms * 2. - 1.) * vec2(1, -1) * tanv; vec3 d = F + R * w.x + U * w.y; float len = length(d); d /= len; float z = texelFetch(dist, t, 0).r, len_ = z > 0. ? z * len : far; bool gone = z <= 0. || len_ > far; len = min(len_, far);
@@ -87,7 +89,8 @@ void path() {
     }
     o = vec4(sum, rays);
 }
-// One path in many millions breaks. Left in, that point stays broken and the glow spreads it into a black hole. Looked at as bits, because compilers take a plain comparison away.
+`;
+export const MAIN = twin => `// One path in many millions breaks. Left in, that point stays broken and the glow spreads it into a black hole. Looked at as bits, because compilers take a plain comparison away.
 void main() { path(); if (any(equal(floatBitsToUint(o.rgb) & 0x7f800000u, uvec3(0x7f800000u))) || lum(o.rgb) > 1e4) o.rgb = vec3(0.); ${twin ? 'o += texelFetch(old, ivec2(gl_FragCoord.xy), 0);' : ''} }`;
 // What a game without ray tracing does: every lamp counted, the eight strongest with hard shadows, a flat glow for all the light that bounces, one ready-made picture for whatever shines, and haze that glows around those eight as if nothing stood in the way.
 const GAME = q => COMMON(q) + `
@@ -106,10 +109,10 @@ void main() {
     vec3 h = vec3(0.); for (int j = 0; j < 8; j++) { int i = best[j]; vec4 B = at(lamps, i * 5 + 1), E = at(lamps, i * 5 + 4); vec3 q = at(lamps, i * 5).xyz - eye; float k = dot(q, d), a = max(length(q - k * d), .8); h += E.rgb * (atan((l - k) / a) - atan(-k / a)) / a * .5; }
     c = mix(air, c, exp(-l * .0045)) + h * sigma / (4. * PI); o = vec4(c, 1.);
 }`;
-const MIX = `#version 300 es
+export const MIX = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D a, b, next; uniform float cut, na, nb, row; void main() { ivec2 p = ivec2(gl_FragCoord.xy); if (v.x < cut) { o = vec4(texelFetch(a, p, 0).rgb / max(na, 1.), 1.); return; } bool more = float(p.y) < row; float n = nb + (more ? 1. : 0.); o = vec4(n > 0. ? (more ? texelFetch(next, p, 0).rgb : texelFetch(b, p, 0).rgb) / n : texelFetch(a, p, 0).rgb / max(na, 1.) * .0, 1.); }`;
-const SHOW = `#version 300 es
-precision highp float; precision highp sampler3D; in vec2 v; out vec4 o; uniform sampler2D pic, near, wide; uniform sampler3D tone; void main() { vec2 q = vec2(v.x, 1. - v.y); vec3 c = texture(pic, q).rgb + texture(near, q).rgb * .045 + texture(wide, q).rgb * .010; vec2 e = v - .5; c *= 1. - dot(e, e) * .8; vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb; float g = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; o = vec4(x + g / 255., 1.); }`;
+export const SHOW = photo => `#version 300 es
+precision highp float; precision highp sampler3D; in vec2 v; out vec4 o; uniform sampler2D pic, near, wide; uniform sampler3D tone; ${photo ? 'uniform float gain; ' : ''}void main() { vec2 q = vec2(v.x, 1. - v.y); vec3 c = texture(pic, q).rgb + texture(near, q).rgb * .045 + texture(wide, q).rgb * .010; vec2 e = v - .5; c *= ${photo ? 'gain * (1. - dot(e, e) * .8)' : '1. - dot(e, e) * .8'}; vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb; float g = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - .5; o = vec4(x + g / 255., 1.); }`;
 const COUNT = `#version 300 es
 precision highp float; precision highp sampler2D; out vec4 o; uniform sampler2D b, next; uniform vec2 size; uniform float row; void main() { float s = 0.; vec2 c = floor(gl_FragCoord.xy); for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { ivec2 p = ivec2((c * 8. + vec2(x, y) + .5) / 256. * size); s += float(p.y) < row ? texelFetch(next, p, 0).a : texelFetch(b, p, 0).a; } o = vec4(s / 64., 0., 0., 1.); }`;
 
@@ -125,7 +128,7 @@ export class Tracer extends Eye {
         for (const k in pics) { const soft = k === 'env' || k === 'probe', t = this.t[k] = texture(gl, soft ? gl.LINEAR : gl.NEAREST); if (soft) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, pics[k]); if (k === 'probe') { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); } }
         const t = this.t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ...view.size, 0, gl.RED, gl.FLOAT, distances(depth, view.size));
         this.tone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.tone); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, 17, 17, 17, 0, gl.RGB, gl.UNSIGNED_BYTE, tone);
-        this.p = { trace: program(gl, QUAD, TRACE(data, this.twin)), game: program(gl, QUAD, GAME(data)), mix: program(gl, QUAD, MIX), down: program(gl, QUAD, DOWN), up: program(gl, QUAD, UP), show: program(gl, SCREEN, SHOW), count: program(gl, QUAD, COUNT) };
+        this.p = { trace: program(gl, QUAD, TRACE(data, this.twin)), game: program(gl, QUAD, GAME(data)), mix: program(gl, QUAD, MIX), down: program(gl, QUAD, DOWN), up: program(gl, QUAD, UP), show: program(gl, SCREEN, SHOW()), count: program(gl, QUAD, COUNT) };
         this.best = this.strongest();
     }
     /** Compiling goes on in the driver; true when it is done, so that the page never stands still for it. */

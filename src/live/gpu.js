@@ -1,9 +1,9 @@
 // The same street traced through WebGPU: paths are followed in a compute shader and added up in plain memory. tracer.js is the older way and stays the measure: same scene, same light, same dice, so both must come to the same picture.
 import { Eye, distances } from './eye.js';
-const WIDE = 8, HIGH = 4, SLOT = 256, JOBS = 32, GRID = 32;      // a group of points as large as most chips take at once
+export const WIDE = 8, HIGH = 4, SLOT = 256, JOBS = 32, GRID = 32;      // a group of points as large as most chips take at once
 // The first picture on a new chip, 64 by 64 points, two passes: how bright its four quarters come out, and rays per point and pass. Measured with both tracers; tests/traced.spec.js says so when the street has changed.
 const SEEN = { light: [101.6, 109.3, 81.9, 69.5], rays: 5.437 };
-const SCENE = ({ deep, grid }) => `
+export const SCENE = ({ deep, grid }) => `
 struct View { eye: vec3f, far: f32, F: vec3f, hg: f32, R: vec3f, cube: f32, U: vec3f, up: f32, vF: vec3f, root: i32, vR: vec3f, glass: i32, vU: vec3f, own: i32, sigma: vec3f, bounces: i32, glow: vec3f, corner: vec3f, tanv: vec2f, vtan: vec2f, size: vec2f, tile: vec2f, cells: vec3i, best: array<vec4i, 2> }
 struct Box { a0: vec4f, a1: vec4f, b0: vec4f, b1: vec4f } struct Tri { v: vec4f, e1: vec4f, e2: vec4f } struct Lamp { p: vec3f, kind: f32, x: vec3f, th: f32, y: vec3f, k: f32, n: vec3f, shine: f32, e: vec3f } struct Job { row: u32, rows: u32, n: u32 }
 @group(0) @binding(0) var<uniform> V: View; @group(0) @binding(1) var<storage, read> nodes: array<Box>; @group(0) @binding(2) var<storage, read> tris: array<Tri>; @group(0) @binding(3) var<storage, read> lamps: array<Lamp>; @group(0) @binding(4) var<storage, read> draws: array<vec4f>;
@@ -48,7 +48,7 @@ var<private> at: vec2f;      // where in the standpoint's pictures this point lo
 fn toward(t: vec2i) -> vec3f { let w = ((vec2f(t) + .5) / vec2f(textureDimensions(col)) * 2. - 1.) * vec2f(1., -1.) * V.tanv; return V.F + V.R * w.x + V.U * w.y; }
 fn bent(t: vec2i) -> vec3f { let N = textureLoad(nrm, t, 0).rgb * 2. - 1.003922; return normalize(N * abs(N)); }
 `;
-const TRACE = `
+export const LIGHT = `
 fn D(c: f32, a: f32) -> f32 { let k = c * c * (a - 1.) + 1.; return a / (PI * k * k); }
 /** How likely a surface as rough as r sends light from l on to v (counts masking on the way in). */
 fn lobe(v: vec3f, l: vec3f, n: vec3f, r: f32) -> f32 { let a = r * r * r * r; let nv = max(dot(n, v), .02); let h = normalize(v + l); let g = 2. * nv / (nv + sqrt(a + (1. - a) * nv * nv)); return g * D(max(dot(n, h), 0.), a) / (4. * nv); }
@@ -62,15 +62,18 @@ fn direct(p: vec3f, n: vec3f, v: vec3f, kd: vec3f, ks: vec3f, r: f32, m: i32, e:
     for (var j = 0; j < m; j++) { let w = draw(row); let o = lamp(i32(w.x), p); let k = dot(n, o.l); if (k <= 0.) { continue; } var c = kd * k / PI; if (o.shine > .5 && r > .12) { c += ks * min(lobe(v, o.l, n, r), 40.); } c *= o.e; var q = lum(c); if (q <= 0.) { continue; } q /= w.y; whole += q; if (rnd() * whole < q) { best = q * w.y; f = c; L = o.l; dd = o.d; } }
     if (best <= 0. || ray(p, L, e, dd * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (f32(m) * best)) * exp(-V.sigma * dd);
 }
-/** Light that the haze along a ray sends to its start: one lamp, one place along the way, picked where that lamp shines most. */
+`;
+const FOG = `/** Light that the haze along a ray sends to its start: one lamp, one place along the way, picked where that lamp shines most. */
 fn fog(p: vec3f, d: vec3f, len: f32, m: vec2f) -> vec3f {
     let c = clamp(vec2i(m * V.tile), vec2i(0), vec2i(V.tile) - 1); let row = HAZE + c.y * i32(V.tile.x) + c.x; let hg = V.hg; var whole = 0.; var best = 0.; var far = 0.; var f = vec3f(0.); var L = f; var P = f;
     for (var j = 0; j < 4; j++) { let w = draw(row); let i = i32(w.x); let A = lamps[i]; var q = A.p; if (A.kind == 3.) { q += (A.x + A.y) / 3.; } let y = q - p; let k = dot(y, d); let h = max(length(y - k * d), .15); let a = atan2(-k, h); let b = atan2(len - k, h); var t = h * tan(mix(a, b, rnd())); let pdf = h / ((b - a) * (h * h + t * t)); t = clamp(t + k, 0., len);
     let x = p + d * t; let o = lamp(i, x); if (lum(o.e) <= 0.) { continue; } let z = dot(o.l, d); let e = o.e * V.sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * z, 1.5)) * exp(-V.sigma * (t + o.d)); let u = lum(e); let v = u / (pdf * w.y); whole += v; if (rnd() * whole < v) { best = u; f = e; L = o.l; far = o.d; P = x; } }
     if (best <= 0. || ray(P, L, .02, far * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
 }
-fn few(c: vec3f, m: f32) -> vec3f { let l = lum(c); if (l > m) { return c * (m / l); } return c; }      // one lucky ray must not leave a bright dot for minutes
-fn path(q: vec2u) -> vec3f {
+`;
+export const FEW = `fn few(c: vec3f, m: f32) -> vec3f { let l = lum(c); if (l > m) { return c * (m / l); } return c; }      // one lucky ray must not leave a bright dot for minutes
+`;
+const PATH = `fn path(q: vec2u) -> vec3f {
     s = (q.x * 1973u + q.y * 9277u + job.n * 26699u) | 1u; rnd(); s ^= q.y * 2654435769u + q.x * 3812015801u + job.n * 1597334677u; rnd(); var sum = vec3f(0.); var k = vec3f(1.); let sigma = V.sigma;
     let t = start(q); let m = at; let ms = vec2f(textureDimensions(col)); var d = toward(t); var len = length(d); d /= len; let z = textureLoad(dist, t, 0).r; let whole = select(V.far, z * len, z > 0.); let gone = z <= 0. || whole > V.far; len = min(whole, V.far);
     // shop windows: a pane in front of what is behind it
@@ -118,18 +121,19 @@ const COUNT = `
 struct Now { size: vec2f } @group(0) @binding(0) var<uniform> now: Now; @group(0) @binding(1) var<storage, read> sum: array<vec4f>; @group(0) @binding(2) var<storage, read_write> o: array<f32>;
 @compute @workgroup_size(8, 8) fn count(@builtin(global_invocation_id) g: vec3u) { var s = 0.; for (var y = 0u; y < 8u; y++) { for (var x = 0u; x < 8u; x++) { let p = vec2u((vec2f(g.xy * 8u + vec2u(x, y)) + .5) / 256. * now.size); s += sum[p.y * u32(now.size.x) + p.x].a; } } o[g.y * ${GRID}u + g.x] = s / 64.; }`;
 // Pictures that are only passed on keep the older tracer's order of rows, the lowest first; the canvas alone is the right way up.
-const QUAD = 'struct Q { @builtin(position) p: vec4f, @location(0) v: vec2f } @vertex fn quad(@builtin(vertex_index) i: u32) -> Q { let v = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return Q(vec4f(v.x * 2. - 1., 1. - v.y * 2., 0., 1.), v); }\n';
-const NOW = 'struct Now { cut: f32, na: f32, nb: f32, row: f32, w: f32, tall: f32 } @group(0) @binding(0) var<uniform> now: Now;\n';
-const MIX = `${QUAD}${NOW}@group(0) @binding(1) var<storage, read> a: array<vec4f>; @group(0) @binding(2) var<storage, read> b: array<vec4f>;
+export const QUAD = 'struct Q { @builtin(position) p: vec4f, @location(0) v: vec2f } @vertex fn quad(@builtin(vertex_index) i: u32) -> Q { let v = vec2f(f32((i << 1u) & 2u), f32(i & 2u)); return Q(vec4f(v.x * 2. - 1., 1. - v.y * 2., 0., 1.), v); }\n';
+const NOW = photo => `struct Now { cut: f32, na: f32, nb: f32, row: f32, w: f32, tall: f32${photo ? ', gain: f32' : ''} } @group(0) @binding(0) var<uniform> now: Now;\n`;
+export const MIX = photo => `${QUAD}${NOW(photo)}@group(0) @binding(1) var<storage, read> a: array<vec4f>; @group(0) @binding(2) var<storage, read> b: array<vec4f>;
 @fragment fn mixed(q: Q) -> @location(0) vec4f { let i = u32(q.p.y) * u32(now.w) + u32(q.p.x); if (q.v.x < now.cut) { return vec4f(a[i].rgb / max(now.na, 1.), 1.); } let n = now.nb + select(0., 1., floor(q.p.y) < now.row); if (n > 0.) { return vec4f(b[i].rgb / n, 1.); } return vec4f(0., 0., 0., 1.); }`;
 const TEX = `${QUAD}@group(0) @binding(0) var tex: texture_2d<f32>; @group(0) @binding(1) var soft: sampler; fn at(v: vec2f) -> vec3f { return textureSampleLevel(tex, soft, v, 0.).rgb; }\n`;
 const GLOW = `${TEX}override first = false; fn s(v: vec2f, x: f32, y: f32) -> vec3f { let c = at(v + vec2f(x, y) / vec2f(textureDimensions(tex))); if (first) { return c / (1. + .25 * max(c.r, max(c.g, c.b))); } return c; }
 @fragment fn down(q: Q) -> @location(0) vec4f { let v = q.v; return vec4f(s(v, 0., 0.) * .25 + (s(v, -1., -1.) + s(v, 1., -1.) + s(v, -1., 1.) + s(v, 1., 1.)) * .125 + (s(v, -2., 0.) + s(v, 2., 0.) + s(v, 0., -2.) + s(v, 0., 2.)) * .0625, 1.); }
 @fragment fn up(q: Q) -> @location(0) vec4f { let px = 1. / vec2f(textureDimensions(tex)); var c = at(q.v) * 4.; for (var i = 0; i < 4; i++) { let d = vec2f(f32(i & 1), f32(i >> 1u)) * 2. - 1.; c += at(q.v + px * d) * 1.5 + at(q.v + px * 1.7 * select(vec2f(0., d.x), vec2f(d.x, 0.), i < 2)) * 1.5; } return vec4f(c / 16. * .9, 1.); }
 @fragment fn half(q: Q) -> @location(0) vec4f { return textureSampleLevel(tex, soft, q.v, 0.); }`;
-const SHOW = `${QUAD}${NOW}@group(0) @binding(1) var pic: texture_2d<f32>; @group(0) @binding(2) var near: texture_2d<f32>; @group(0) @binding(3) var wide: texture_2d<f32>; @group(0) @binding(4) var tone: texture_3d<f32>; @group(0) @binding(5) var soft: sampler;
-@fragment fn show(i: Q) -> @location(0) vec4f { let q = vec2f(i.v.x, 1. - i.v.y); var c = textureSampleLevel(pic, soft, q, 0.).rgb + textureSampleLevel(near, soft, q, 0.).rgb * .045 + textureSampleLevel(wide, soft, q, 0.).rgb * .010; let e = i.v - .5; c *= 1. - dot(e, e) * .8; var x = clamp(log(1. + max(c, vec3f(0.)) * 80.) / 6.867974, vec3f(0.), vec3f(1.)); x = textureSampleLevel(tone, soft, x * (16. / 17.) + .5 / 17., 0.).rgb; let g = fract(sin(dot(vec2f(i.p.x, now.tall - i.p.y), vec2f(12.9898, 78.233))) * 43758.5453) - .5; return vec4f(x + g / 255., 1.); }`;
+export const SHOW = photo => `${QUAD}${NOW(photo)}@group(0) @binding(1) var pic: texture_2d<f32>; @group(0) @binding(2) var near: texture_2d<f32>; @group(0) @binding(3) var wide: texture_2d<f32>; @group(0) @binding(4) var tone: texture_3d<f32>; @group(0) @binding(5) var soft: sampler;
+@fragment fn show(i: Q) -> @location(0) vec4f { let q = vec2f(i.v.x, 1. - i.v.y); var c = textureSampleLevel(pic, soft, q, 0.).rgb + textureSampleLevel(near, soft, q, 0.).rgb * .045 + textureSampleLevel(wide, soft, q, 0.).rgb * .010; let e = i.v - .5; c *= ${photo ? 'now.gain * (1. - dot(e, e) * .8)' : '1. - dot(e, e) * .8'}; var x = clamp(log(1. + max(c, vec3f(0.)) * 80.) / 6.867974, vec3f(0.), vec3f(1.)); x = textureSampleLevel(tone, soft, x * (16. / 17.) + .5 / 17., 0.).rgb; let g = fract(sin(dot(vec2f(i.p.x, now.tall - i.p.y), vec2f(12.9898, 78.233))) * 43758.5453) - .5; return vec4f(x + g / 255., 1.); }`;
 
+export const bound = list => list.map((r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r }));
 const within = (p, ms, what) => { let t; return Promise.race([p, new Promise((_, no) => { t = setTimeout(() => no(new Error(what)), ms); })]).finally(() => clearTimeout(t)); };
 export const chip = {};      // what the browser says about it, used or not
 /** A tracer, or an error that says why not. any: a chip that is only imitated will do too. */
@@ -153,13 +157,13 @@ export class Tracer extends Eye {
         this.eyes = buf(SLOT * 4, B.UNIFORM | B.COPY_DST); this.jobs = buf(SLOT * JOBS, B.UNIFORM | B.COPY_DST); this.now = buf(32, B.UNIFORM | B.COPY_DST); this.size2 = buf(16, B.UNIFORM | B.COPY_DST); this.counts = buf(GRID * GRID * 4, B.STORAGE | B.COPY_SRC);
         if (d.features.has('timestamp-query')) { this.clock = d.createQuerySet({ type: 'timestamp', count: 2 }); this.ticks = buf(16, B.QUERY_RESOLVE | B.COPY_SRC); this.told = buf(16, B.COPY_DST | B.MAP_READ); }
         const layout = entries => d.createBindGroupLayout({ entries: entries.map((e, binding) => ({ binding, visibility: S.COMPUTE, ...e })) }), read = { buffer: { type: 'read-only-storage' } }, tex = { texture: {} }, scene = layout([{ buffer: { hasDynamicOffset: true } }, read, read, read, read, ...Array(8).fill(tex), { texture: { sampleType: 'unfilterable-float' } }, { sampler: {} }]); this.sums = layout([{ buffer: { hasDynamicOffset: true } }, { buffer: { type: 'storage' } }]);
-        this.scene = d.createBindGroup({ layout: scene, entries: [{ buffer: this.eyes, size: SLOT * 2 }, put(data.nodes), put(data.tris), put(data.lamps), put(data.grid, data.haze), ...['col', 'gls', 'nrm', 'mat', 'thr', 'emit', 'env', 'probe', 'dist'].map(k => t[k].createView()), this.round].map((r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r })) });
+        this.parts = [{ buffer: this.eyes, size: SLOT * 2 }, put(data.nodes), put(data.tris), put(data.lamps), put(data.grid, data.haze), ...['col', 'gls', 'nrm', 'mat', 'thr', 'emit', 'env', 'probe', 'dist'].map(k => t[k].createView()), this.round]; this.scene = d.createBindGroup({ layout: scene, entries: bound(this.parts) });
         this.light = d.features.has('rg11b10ufloat-renderable') ? 'rg11b10ufloat' : 'rgba16float'; this.face = navigator.gpu.getPreferredCanvasFormat(); this.code = []; const make = code => { const m = d.createShaderModule({ code }); this.code.push(m); return m; }, head = SCENE({ deep: data.deep, grid: data.cells.reduce((a, b) => a * b, 1) }), both = d.createPipelineLayout({ bindGroupLayouts: [scene, this.sums] }), sum = (code, entryPoint, layout) => d.createComputePipelineAsync({ layout, compute: { module: make(code), entryPoint } });
         const glow = make(GLOW), draw = (module, entryPoint, format, blend, constants) => d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, constants, targets: [{ format, blend }] } }), one = { srcFactor: 'one', dstFactor: 'one' };
-        const all = { trace: sum(head + TRACE, 'trace', both), game: sum(head + GAME, 'game', both), count: sum(COUNT, 'count', 'auto'), mix: draw(make(MIX), 'mixed', this.light), first: draw(glow, 'down', this.light, undefined, { first: 1 }), down: draw(glow, 'down', this.light), up: draw(glow, 'up', this.light, { color: one, alpha: one }), half: draw(glow, 'half', 'rgba8unorm'), show: draw(make(SHOW), 'show', this.face) };
+        const all = { trace: sum(head + LIGHT + FOG + FEW + PATH, 'trace', both), game: sum(head + GAME, 'game', both), count: sum(COUNT, 'count', 'auto'), mix: draw(make(MIX()), 'mixed', this.light), first: draw(glow, 'down', this.light, undefined, { first: 1 }), down: draw(glow, 'down', this.light), up: draw(glow, 'up', this.light, { color: one, alpha: one }), half: draw(glow, 'half', 'rgba8unorm'), show: draw(make(SHOW()), 'show', this.face) };
         return Promise.all(Object.entries(all).map(async ([k, p]) => [k, await p])).then(p => { this.p = Object.fromEntries(p); const e = d.createCommandEncoder(), view = l => t.probe.createView({ baseMipLevel: l, mipLevelCount: 1 }); for (let l = 1; l < t.probe.mipLevelCount; l++) this.paint(e, this.p.half, view(l), this.group(this.p.half, view(l - 1), this.soft)); q.submit([e.finish()]); });
     }
-    group(pipe, ...what) { return this.d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: what.map((r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r })) }); }
+    group(pipe, ...what) { return this.d.createBindGroup({ layout: pipe.getBindGroupLayout(0), entries: bound(what) }); }
     paint(e, pipe, view, group, more) { const p = e.beginRenderPass({ colorAttachments: [{ view, loadOp: more ? 'load' : 'clear', storeOp: 'store' }] }); p.setPipeline(pipe); p.setBindGroup(0, group); p.draw(3); p.end(); }
     /** A small picture nobody sees, held against what it must look like, and only then the canvas. */
     async prove() {
