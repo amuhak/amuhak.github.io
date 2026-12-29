@@ -110,7 +110,7 @@ const hint = (on, say) => { const h = $('#hint'); if (on) h.textContent = say ||
 const canWalk = () => way?.ready && way.v === shape() && !room && !walk && !stroll && !document.body.classList.contains('inside');
 /** The visitor walks on by m metres; the first step leaves the opening view. */
 function stride(m) { if (!stroll) { if (m <= 0 || !canWalk()) return; setOut('street'); feet(); } caption.classList.remove('on'); stroll.way.push(m); }
-function goIn(k) { if (k === 'soon') { way.go(k, way.route.ways[k].len, 4); return; } onFoot = true; if (location.hash === `#${k}`) go(); else location.hash = k; }
+function goIn(k) { onFoot = true; if (location.hash === `#${k}`) go(); else location.hash = k; }
 function leave(quiet) {
     $('#further').hidden = true;
     if (stroll && !quiet) { going++; if (way.leg?.to === 'street') { way.skip = true; return; } const { done } = stroll; stroll.done = null; if (stroll.opening) { stroll.opening = false; stroll.room = null; document.title = 'Amulya Jain'; } way.go('main', 0, 12); done?.(); return; }      // home; asked twice, at once
@@ -155,7 +155,7 @@ addEventListener('click', e => { if (e.timeStamp - swiped < 300 && e.target.clos
 addEventListener('wheel', e => { if (!room && !e.ctrlKey) stride(e.deltaY * [1, 32, innerHeight][e.deltaMode] / 100 * 2.8); }, { passive: true });
 const STEP = { ArrowUp: 1, w: 1, W: 1, ArrowDown: -1, s: -1, S: -1 }; addEventListener('keydown', e => { const k = STEP[e.key]; if (!k || room || e.ctrlKey || e.metaKey || e.altKey) return; if (!stroll) stride(k * .1); if (stroll) { way.step = k; e.preventDefault(); } }); addEventListener('keyup', e => { if (STEP[e.key] && way) way.step = 0; }); addEventListener('blur', () => { if (way) way.step = 0; });
 // the shops' own fronts, wherever they are on the screen; what stands nearer comes first
-const doorAt = e => { if (!stroll || stroll.opening || way.leg) return null; const [x, y] = spot(e), p = way.pos; let n = null; for (const k of [...OPEN, 'soon']) { const r = way.route.ways[k] && way.spot(facade(k)), m = Math.hypot(FRONTS[k][0] - p[0], (FRONTS[k][1] + FRONTS[k][2]) / 2 - p[1]); if (r && m < 34 && x > r[0] && x < r[2] && y > r[1] && y < r[3] && (!n || m < n[1])) n = [k, m]; } return n?.[0]; };
+const doorAt = e => { if (!stroll || stroll.opening || way.leg) return null; const [x, y] = spot(e), p = way.pos; let n = null; for (const k of OPEN) { const r = way.route.ways[k] && way.spot(facade(k)), m = Math.hypot(FRONTS[k][0] - p[0], (FRONTS[k][1] + FRONTS[k][2]) / 2 - p[1]); if (r && m < 34 && x > r[0] && x < r[2] && y > r[1] && y < r[3] && (!n || m < n[1])) n = [k, m]; } return n?.[0]; };
 canvas.addEventListener('click', e => { const k = doorAt(e); if (k) goIn(k); }); canvas.addEventListener('pointermove', e => { if (stroll && e.pointerType === 'mouse') canvas.style.cursor = doorAt(e) ? 'pointer' : ''; }); $('#goin').onclick = e => goIn(e.currentTarget.dataset.k);
 canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if (!q) return; grip = [q[0], e.pointerId]; room.hold(Infinity); canvas.setPointerCapture(e.pointerId); room.shop.pointer?.(q[0], 'down', q[1], q[2]); });
 // the browser takes the focus back at the end of a tap on a picture, and the phone's keyboard would go with it
