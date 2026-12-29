@@ -17,7 +17,7 @@ const BODY_V = `#version 300 es
 precision highp float; layout(location = 0) in vec3 pos; layout(location = 1) in vec3 nor; layout(location = 2) in vec3 fdir; layout(location = 3) in vec2 fin; layout(location = 4) in vec3 puv; layout(location = 5) in vec3 mark; layout(location = 6) in float kind;
 uniform mat4 vp; uniform mat3 turnM; uniform vec3 at; uniform float scale; out vec3 R, W, N, U; out vec4 H; flat out int K; ${LIB}${SWIM}
 void main() {
-    R = pos / 400.; U = puv / 1000.; H = vec4(mark / 32000., fin.x / 32000.); K = int(kind + .5); vec4 r; vec3 P = swim(R, H.w, fdir / 8000., fin.y / 1000., t, r), n = nor / 32000.;
+    R = pos / 400.; U = puv / 1000.; H = vec4(mark / 32000., fin.x / 32000.); K = int(kind + .5); vec4 r; vec3 P = swim(R, K == 1 ? 0. : H.w, fdir / 8000., fin.y / 1000., t, r), n = nor / 32000.;
     n.xy = n.x * vec2(r.x, r.y) + n.y * vec2(-r.y, r.x); n.xy = n.x * vec2(r.z, -r.w) + n.y * vec2(r.w, r.z); N = turnM * n; W = at + turnM * P * scale; gl_Position = vp * vec4(W, 1.);
 }`;
 // how far away things are: 2 / g metres in the walk, a finer scale in the still street
@@ -33,7 +33,7 @@ const vec3 CYAN = vec3(.16, .66, 1.), VERM = vec3(1., .085, .012);
 void main() {
     float dist = 1. / gl_FragCoord.w; if (behind(dist)) discard; bool fin = K == 2; vec3 n = fin ? normalize(cross(dFdx(W), dFdy(W))) : normalize(N), v = normalize(eye - W);
     float nv = dot(n, v), back = !fin && (K == 1 ? nv > 0. : nv < 0.) ? 1. : 0. /* the scales' faces point inwards */; if (nv < 0.) n = -n; float face = 1. - pow(abs(nv), .7), z = W.z / scale, key = pow(L(dot(n, normalize(vec3(.25, .3, .92) * .75 + v)) /* the film looks at it from its own height, we from below */, -.55, 1., 0., 1.), 1.6), s = 32. - R.y, hi = H.x, seed = H.y;
-    float px = fwidth(z), scan = (.88 + .12 * sin(z * TAU / .42 + 5. * t) * smoothstep(.2, .1, px) + .35 * pow(.5 + .5 * sin(z * TAU / 19. - 1.9 * t), 10.)) * L(h1(vec3(floor(t * 24.), 5.5, 1.)), 0., 1., .94, 1.03), fade = S(s, 48.6, 51.5, 1., 0.); if (K < 2 && fade < h1(vec3(floor(gl_FragCoord.xy), 3.))) discard; fade = 1.;      // the body dissolves into the tail
+    float px = fwidth(z), scan = (.88 + .12 * sin(z * TAU / .42 + 5. * t) * smoothstep(.2, .1, px) + .35 * pow(.5 + .5 * sin(z * TAU / 19. - 1.9 * t), 10.)) * L(h1(vec3(floor(t * 24.), 5.5, 1.)), 0., 1., .94, 1.03), fade = K > 1 ? 1. : S(s - 2.2 * (1. - R.z * R.z / 8.) + (K == 1 ? (seed - .5) * 2.4 : 0.), 47., 52.2, 1., 0.); if (K == 1) fade *= H.w * mix(S(U.y, .15, .75, 0., 1.), 1., S(H.w, .75, 1., 0., 1.)); if (fade < .004 || back > .5 && s > 47.4) discard;      // the body thins out over the rays of the tail, scale by scale, and the first scales come out of the head's skin
     float shim = L(fb(R * vec3(.16, .07, .16) + vec3(t * .2, 0., t * .13)), .36, .66, .45, 1.45) + 1.1 * pow(.5 + .5 * sin(s * TAU / 41. - 2.3 * t), 12.), st; vec3 col, tr;
     if (K == 0) {      // skin: plates of light on the head, an ember under the scales
         float head = U.x, crease = U.y, ridge = U.z, d = 9., cid = 0.; vec3 q = R * 4.6, i = floor(q - .5); for (int a = 0; a < 8; a++) { vec3 c = i + vec3(a & 1, a >> 1 & 1, a >> 2), h = h3(c); float l = length(c + h - q); if (l < d) { d = l; cid = h.x; } }
@@ -52,10 +52,10 @@ void main() {
         float hem = .86 + fb(vec3(p * 1.7, r * 2., l)) * .17 - d2 * .45, mem = L(r, hem - .012, hem, 1., 0.), lip = S(r, hem - .05, hem, 0., 1.) * mem, vein = L(fb(vec3(p * 2., r * l * .35, t * .15)), .35, .7, .35, 1.5), glow = (.35 + pow(face, 3.) * .8) * vein, pulse = pow(.5 + .5 * sin(r * 7. - t * 2.4), 6.);
         st = (ray * S(r, .86, 1., 1., 0.) * (L(r, 0., 1., .85, .55) + pulse * .7) + mem * glow * L(r, 0., 1., .30, .17) + lip * .55) * 2.6; float c = r + (vein - .8) * .12;
         col = c < .22 ? mix(vec3(1., .5, .16), vec3(1., .3, .08), max(c, 0.) / .22) : c < .5 ? mix(vec3(1., .3, .08), vec3(.74, .34, .42), (c - .22) / .28) : c < .74 ? mix(vec3(.74, .34, .42), vec3(.2, .5, .95), (c - .5) / .24) : mix(vec3(.2, .5, .95), vec3(.22, .85, 1.), min((c - .74) / .26, 1.));
-        col = mix(col, VERM, hi * L(r, .15, .62, 1., 0.)); tr = mix(vec3(1.), mix(vec3(.74, .77, .84), vec3(.45, .48, .55), ray), mem); fade = 1.;
+        col = mix(col, VERM, hi * L(r, .15, .62, 1., 0.)); tr = mix(vec3(1.), mix(vec3(.74, .77, .84), vec3(.45, .48, .55), ray), mem);
     } else {      // dark pupil, gilded iris, wet highlight
         float a = U.x, iris = S(a, .47, .53, 0., 1.) * S(a, .70, .90, 1., .05), ring = S(abs(a - .53), 0., .035, 1.1, 0.), hl = S(dot(n, normalize(vec3(0., .35, .9))), .93, .97, 0., 2.2);
-        st = (iris * L(vn(vec3(U.y * 9., a * 1.4, 0.) * 3.), .3, .7, .45, 1.25) * .42 + ring + hl) * 1.6; col = mix(vec3(1., .55, .16), vec3(.8, .95, 1.), min(hl, 1.)); tr = vec3(.03, .03, .05); fade = 1.;
+        st = (iris * L(vn(vec3(U.y * 9., a * 1.4, 0.) * 3.), .3, .7, .45, 1.25) * .42 + ring + hl) * 1.6; col = mix(vec3(1., .55, .16), vec3(.8, .95, 1.), min(hl, 1.)); tr = vec3(.03, .03, .05);
     }
     float haze = exp(-dist / 170.); o = vec4(col * st * fade * scan * intensity * gain * haze, mix(1., dot(tr, vec3(.3, .5, .2)), intensity * fade * haze));
 }`;
@@ -92,12 +92,20 @@ export class Koi {
     /** data: koi.bin, unpacked. pose: { at, yaw, pitch, bank, scale, bend, round }. round: its way, a figure of eight along the street: { a: metres to each end, k: how wide, low, high: metres down at the near end and up at the far one, secs }. */
     constructor(gl, data, pose) {
         const [nv, nt, ns] = new Uint32Array(data, 0, 3), V = new Int16Array(data, 16, nv * 18), S = new Int16Array(data, 16 + nv * 36, ns * 12), T = new Uint32Array(data, 16 + (nv * 36 + ns * 24 + 3 & ~3), nt * 3), weave = (a, n, k) => { const o = new Int16Array(n * k); for (let c = 0; c < k; c++) for (let i = 0; i < n; i++) o[i * k + c] = a[c * n + i]; return o; };
-        Object.assign(this, { gl, nt, ns, pose, born: null, level: 0 }); this.fins = this.split(weave(V, nv, 18), T); this.p = [[BODY_V, BODY_F], [DUST_V, DUST_F], [QUAD, LIGHT], [QUAD, LAY], [SAT_V, DUST_F]].map(q => program(gl, ...q).check()); this.plain = gl.createVertexArray();
+        Object.assign(this, { gl, nt, ns, pose, born: null, level: 0 }); this.fins = this.split(weave(V, nv, 18), T); this.p = [[BODY_V, BODY_F], [DUST_V, DUST_F], [QUAD, LIGHT], [QUAD, LAY], [SAT_V, DUST_F]].map(q => program(gl, ...q)); this.wait = [...this.p]; this.plain = gl.createVertexArray();
         const vao = (d, k, at) => { const v = gl.createVertexArray(), b = gl.createBuffer(); gl.bindVertexArray(v); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); at.forEach(([n, o], i) => { gl.enableVertexAttribArray(i); gl.vertexAttribPointer(i, n, gl.SHORT, false, k * 2, o * 2); }); return v; };
         this.body = vao(this.fins.V, 18, [[3, 0], [3, 3], [3, 6], [2, 9], [3, 11], [3, 14], [1, 17]]); const e = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.fins.T, gl.STATIC_DRAW); this.dust = vao(weave(S, ns, 12), 12, [[3, 0], [3, 3], [2, 6], [3, 8], [1, 11]]); gl.bindVertexArray(null); this.set = []; delete this.fins.V; delete this.fins.T;
     }
-    /** What hides things comes first, the see-through fins after it. */
-    split(V, T) { const a = [], b = []; for (let i = 0; i < T.length; i += 3) (V[T[i] * 18 + 17] === 2 ? b : a).push(T[i], T[i + 1], T[i + 2]); const o = new Uint32Array(T.length); o.set(a); o.set(b, a.length); return { V, T: o, body: a.length, fin: b.length }; }
+    /** What hides things comes first, then the scales still half in the skin, the see-through fins, and the end of the body that thins out over the tail. */
+    split(V, T) {
+        const n = T.length / 3, to = new Uint8Array(n), size = [0, 0, 0, 0], o = new Uint32Array(T.length); for (let i = 0; i < n; i++) { let y = 1e9, f = 1e9; for (let j = 0; j < 3; j++) { const v = T[i * 3 + j] * 18; if (V[v + 1] < y) y = V[v + 1]; if (V[v + 9] < f) f = V[v + 9]; } const k = V[T[i * 3] * 18 + 17]; size[to[i] = k === 2 ? 2 : y < -15.5 * 400 ? 3 : k === 1 && f < 31900 ? 1 : 0] += 3; }
+        const from = size.map((_, i) => size.slice(0, i).reduce((x, y) => x + y, 0)), at = [...from]; for (let i = 0; i < n; i++) for (let j = 0; j < 3; j++) o[at[to[i]]++] = T[i * 3 + j]; return { V, T: o, part: size.map((l, i) => [l, from[i] * 4]) };
+    }
+    /** Have the shaders arrived? Asked every frame, so that nobody walking up to it has to stand still for them. */
+    ready() {
+        const { gl, wait } = this; if (!wait.length) return !this.dead; const x = gl.getExtension('KHR_parallel_shader_compile'); if (x && wait.some(p => !gl.getProgramParameter(p.p, x.COMPLETION_STATUS_KHR))) return false;
+        try { do wait.shift().check(); while (x && wait.length); } catch (e) { console.warn('No koi this time.', e); this.dead = true; wait.length = 0; } return !wait.length && !this.dead;
+    }
     /** Start it up at time t (seconds); early: it was already there. */
     boot(t, early) { if (this.born !== null) return; this.born = early ? t - 60 : t; this.calm = !!early; this.next = t + 6; }
     /** The figure of eight as points an equal step apart: [x, y, z, heading, turn per metre, climb], from where it rests and back there. */
@@ -123,7 +131,7 @@ export class Koi {
     drop(q) { const { gl } = this; gl.deleteRenderbuffer(q.c); gl.deleteRenderbuffer(q.z); gl.deleteFramebuffer(q.f); gl.deleteFramebuffer(q.r); gl.deleteTexture(q.t); }
     /** Over a finished picture: to (framebuffer), seen by cam, behind whatever `veil` says is nearer. level: set for the picture in the puddles, the height of the water. fine: 1 for the still street's nearness. */
     draw(to, w, h, cam, veil, time, { level = null, fine = 0 } = {}) {
-        const { gl, p, pose } = this, I = this.glow(time); if (!(I > .002)) return; const lie = this.lie(time); const t = time % 3600, flip = level !== null, q = this.size(flip ? 1 : 0, w, h), vp = flip ? mul(cam.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 2 * level, 1])) : cam.vp, eye = flip ? [cam.loc[0], cam.loc[1], 2 * level - cam.loc[2]] : cam.loc;
+        const { gl, p, pose } = this, I = this.glow(time); if (!this.ready()) { if (this.born !== null && !this.calm) this.born = time; return; } if (!(I > .002)) return; const lie = this.lie(time); const t = time % 3600, flip = level !== null, q = this.size(flip ? 1 : 0, w, h), vp = flip ? mul(cam.vp, new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, 0, 0, 2 * level, 1])) : cam.vp, eye = flip ? [cam.loc[0], cam.loc[1], 2 * level - cam.loc[2]] : cam.loc;
         const cy = Math.cos(lie.yaw), sy = Math.sin(lie.yaw), cp = Math.cos(lie.pitch), sp = Math.sin(lie.pitch), b = lie.bank + .12 * Math.sin(t * .9), cb = Math.cos(b), sb = Math.sin(b), at = lie.at.map((v, i) => v + [Math.sin(t * .31) * .5, Math.sin(t * .23) * .6, Math.sin(t * .9) * .45][i]);
         const Y = [-sy * cp, cy * cp, sp], X0 = [cy, sy, 0], Z0 = [sy * sp, -cy * sp, cp], X = X0.map((v, i) => v * cb - Z0[i] * sb), Z = X0.map((v, i) => v * sb + Z0[i] * cb), M = new Float32Array([...X, ...Y, ...Z]), k = pose.scale;
         const use = (g, u) => { gl.useProgram(g.p); let n = 0; for (const [a, v] of Object.entries({ t, amp: lie.amp, bend: lie.bend + .22 * Math.sin(t * .8), bendv: pose.bendv ?? 0, glitch: .6, intensity: I, gain: pose.gain ?? 1.7, vp, turnM: M, at, scale: k, eye, veil, fine, size: [w, h], ...u })) { const l = g.u[a]; if (l == null) continue; if (v instanceof WebGLTexture) { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, v); gl.uniform1i(l, n++); } else if (typeof v === 'number') gl.uniform1f(l, v); else if (v.length === 16) gl.uniformMatrix4fv(l, false, v); else if (v.length === 9) gl.uniformMatrix3fv(l, false, v); else if (v.length === 20) gl.uniform4fv(l, v); else gl[`uniform${v.length}f`](l, ...v); } };
@@ -132,7 +140,7 @@ export class Koi {
         if (flip) { see.F = [cam.F[0], cam.F[1], -cam.F[2]]; see.R = [cam.R[0], cam.R[1], -cam.R[2]]; see.U = [cam.U[0], cam.U[1], -cam.U[2]]; }
         gl.disable(gl.DEPTH_TEST); gl.enable(gl.BLEND); gl.bindVertexArray(this.plain); gl.viewport(0, 0, w, h); if (!flip) { gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.blendFunc(gl.DST_COLOR, gl.ONE); use(p[2], { ...see, power: see.power * (pose.light ?? 60) }); gl.drawArrays(gl.TRIANGLES, 0, 3); }
         gl.bindFramebuffer(gl.FRAMEBUFFER, q.f); gl.clearColor(0, 0, 0, 1); gl.depthMask(true); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL); gl.bindVertexArray(this.body); use(p[0], {});
-        gl.disable(gl.BLEND); gl.drawElements(gl.TRIANGLES, this.fins.body, gl.UNSIGNED_INT, 0); gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA); gl.depthMask(false); gl.drawElements(gl.TRIANGLES, this.fins.fin, gl.UNSIGNED_INT, this.fins.body * 4);
+        gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.SRC_ALPHA); this.fins.part.forEach(([n, from], i) => { i ? gl.enable(gl.BLEND) : gl.disable(gl.BLEND); gl.depthMask(i !== 2); gl.drawElements(gl.TRIANGLES, n, gl.UNSIGNED_INT, from); }); gl.depthMask(false);
         gl.bindVertexArray(this.dust); use(p[1], { focal: h / 2 / (cam.tan[1] * cam.map[1]), speed: 7 }); gl.blendFuncSeparate(gl.ONE, gl.ONE, gl.ZERO, gl.ONE); gl.drawArrays(gl.POINTS, 0, this.ns); if (!flip) { gl.bindVertexArray(this.plain); use(p[4], { power: I, fat: h / 1080 }); gl.drawArrays(gl.POINTS, 0, 1); } gl.depthMask(true); gl.disable(gl.DEPTH_TEST); gl.depthFunc(gl.LESS);
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, q.f); gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, q.r); gl.blitFramebuffer(0, 0, w, h, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.NEAREST); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.bindVertexArray(this.plain); gl.viewport(0, 0, w, h); use(p[3], { ...see, fish: q.t, haze: pose.haze ?? .012 }); gl.blendFuncSeparate(gl.ONE, gl.SRC_ALPHA, gl.ZERO, gl.ONE); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND);
     }

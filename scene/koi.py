@@ -5,7 +5,18 @@ import bpy, numpy as np, props
 K = {}
 class Keep(props.NM):
     def build(s, name, col, mats, smooth=True, parent=None): K[name] = (np.concatenate(s.v), np.concatenate(s.f), np.concatenate(s.m), {k: np.concatenate(v) for k, v in s.a.items()}, [len(v) for v in s.v]); return bpy.data.objects.new(name, None)
-props.NM = Keep; props._gn_modifier = lambda *a: None; col = bpy.data.collections.new('Koi'); bpy.context.scene.collection.children.link(col); props.build_koi(col)
+props.NM = Keep; props._gn_modifier = lambda *a: None; col = bpy.data.collections.new('Koi'); bpy.context.scene.collection.children.link(col); 
+# The film sees this fish from far away; close by, its head sat on it like a cap and its tail grew out of a stump. So here the gill cover lies flat and the scales start small, right behind it and out of the forehead.
+ss, relief, G = props.np_ss, props._koi_relief, lambda d, w: np.exp(-(d / w) ** 2)
+def flat(s, P):
+    d, cr, ri = relief(s, P); z = P[..., 2]; r = s - props._gill_s(z); g = ss(3.9, 2.4, z); step = lambda h, a, w: h * ss(a, -.3, r) * np.where(r < 0, 1, np.exp(-np.maximum(r, 0) / w))
+    return d - g * (step(.5, -4.5, .16) - .35 * G(r - .4, .3)) + g * (step(.22, -7, .8) - .05 * G(r - .4, .3)), cr * (1 - .75 * g * G(r - .32, .35)), ri * (1 - .55 * g * G(r + .12, .3))
+def start(z): k = ss(1.4, 4.2, z); return (props._gill_s(z) + .05) * (1 - k) + 12.4 * k
+props._koi_relief, props._scale_start = flat, start; props.build_koi(col); nose = props.KOI_NOSE
+P, F, M, A, L = K['KoiSkin']; n = L[0]; A['puv'][:n, 0] = ss(4.2, .4, nose - P[:n, 1] - start(P[:n, 2]))      # the bare skin runs on under the first scales
+P, F, M, A, L = K['KoiScales']; C = A['rest']; g = ss(-.2, 2.6, nose - C[:, 1] - start(C[:, 2])); P[:] = C + (P - C) * (.55 + .45 * g)[:, None]; A['flex'] = g.astype('f4')[:, None]      # flex: how far this scale has come out of the skin (scales have no use for it otherwise)
+# the rays of the tail start under the last scales, stay as close together as the body is high there, and lie on the film's fan from half their length on
+P, F, M, A, L = K['KoiFins']; T = P[:L[0]].reshape(157, 64, 3); q, r = np.linspace(-1, 1, 157)[:, None], np.linspace(0, 1, 64)[None]; T[..., 1] += (nose - (46 + 1.2 * (1 - q * q)) - T[:, :1, 1]) * (1 - ss(0, .36, r)); s = nose - T[..., 1]; high = np.interp(s, [46, 47, 50, 54, 62], [2.5, 2.45, 2.7, 3.8, 6.4]); k = ss(.03, .5, r); T[..., 2] = T[..., 2] * k + (.08 + .93 * q * high) * (1 - k)
 V, T, n0 = [], [], 0
 def normals(P, F):
     N = np.zeros_like(P); c = np.cross(P[F[:, 2]] - P[F[:, 0]], P[F[:, 3]] - P[F[:, 1]]); [np.add.at(N, F[:, i], c) for i in range(4)]; return N / np.maximum(np.linalg.norm(N, axis=1, keepdims=True), 1e-9)
