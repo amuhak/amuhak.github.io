@@ -224,3 +224,60 @@ test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
     test('the way to the text pages is there and can be clicked', async ({ page }) => { await page.goto('/'); await page.click('#bar >> text=Projects'); await expect(page).toHaveURL(/projects/); await expect(page.locator('article').first()).toBeVisible(); });
 });
+
+// ---- what a visitor could break, found by reading before the launch
+/** Holds the walk in its last blend, so that a test can act in the middle of it; the function it gives back lets go. */
+const holdLast = page => page.evaluate(() => { const w = window.way, f = w.frame; w.frame = function (...a) { return w.arrived > 0 && !window.free ? false : f.apply(w, a); }; }), letGo = page => page.evaluate(() => { window.free = true; });
+const lastBlend = page => expect.poll(() => page.evaluate(() => window.way.arrived > 0), { timeout: 60_000 }).toBe(true);
+test('turning back while the room is already fading in leads home', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); await onFoot(page); await holdLast(page); await page.locator('#signs a[data-k=arcade]').click(); await page.locator('#skip').click(); await lastBlend(page);
+    await page.keyboard.press('Escape'); await expect(page).not.toHaveURL(/#/); await letGo(page); await page.locator('#skip').click(); await expect(page.locator('body')).not.toHaveClass(/inside|strolling|led/, { timeout: 40_000 }); expect(await page.evaluate(() => [window.street.fade, !!window.room])).toEqual([1, false]);
+});
+test('a sign clicked while the opening view is fading in: the shop has its way out', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); await onFoot(page); await page.mouse.move(640, 300); await page.mouse.wheel(0, 100); await expect(page.locator('body')).toHaveClass(/strolling/); await page.waitForTimeout(1500); await holdLast(page); await page.mouse.wheel(0, -400); await lastBlend(page);
+    await page.evaluate(() => document.querySelector('#signs a[data-k=arcade]').click()); await expect(page).toHaveURL(/#arcade$/); await letGo(page); await inside(page); await expect(page.locator('#out')).toBeVisible(); await page.keyboard.press('Escape'); await outside(page);
+});
+test('without a connection the koi is asked for once, and comes when it is back', async ({ page, context, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); test.info().annotations.push({ type: 'noisy' }); await onFoot(page, '/#arcade'); await inside(page); let files = 0, scripts = 0; page.on('request', r => { if (/\/art\/koi\./.test(r.url())) files++; else if (/\.bundle\.js/.test(r.url())) scripts++; });
+    expect(await page.evaluate(() => !!window.street.koi)).toBe(false); await context.setOffline(true); await page.keyboard.press('Escape'); await expect(page.locator('body')).toHaveClass(/strolling/); await page.waitForTimeout(4000); expect(scripts).toBeLessThan(4);
+    await context.setOffline(false); await page.waitForFunction(() => window.street.koi, null, { timeout: 40_000 }); await page.waitForTimeout(500); expect(files).toBeLessThan(3);
+});
+test('home on foot from About, out again, and Home still leads home', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); await page.goto('/about.html'); await onFoot(page); const body = page.locator('body'), home = () => expect(body).not.toHaveClass(/inside|strolling/, { timeout: 40_000 }); await page.locator('#bar a[href="about.html"]').click(); await expect(page).toHaveURL(/#about$/); await page.locator('#skip').click(); await expect(body).toHaveClass(/ending/, { timeout: 40_000 });
+    await page.evaluate(() => { const w = window.way; w.s = w.want = 1; }); await page.mouse.move(640, 300); await page.mouse.wheel(0, -400); await home(); await expect(page).not.toHaveURL(/#/); await expect(page).toHaveTitle('Amulya Jain');
+    await page.mouse.wheel(0, 200); await expect(body).toHaveClass(/strolling/); await page.waitForTimeout(1000); await page.locator('#out').click(); await expect(body).toHaveClass(/led/); await page.locator('#skip').click(); await home(); expect(new URL(page.url()).pathname).toBe('/');
+});
+test('the other frame of the street does not load: the earlier one stays, and nobody asks for it for ever', async ({ page }) => {
+    test.setTimeout(150_000); test.info().annotations.push({ type: 'noisy' }); await live(page); let n = 0; await page.route(/\/art\/signs\./, r => { n++; return r.fulfill({ status: 404, body: '' }); }); await page.setViewportSize({ width: 400, height: 800 }); const on = () => page.evaluate(() => document.querySelector('#live').classList.contains('on'));
+    await expect.poll(on).toBe(false); await expect.poll(on, { timeout: 60_000 }).toBe(true); const was = n; await page.waitForTimeout(3000); expect([n, await on()]).toEqual([was, true]);
+    await page.unroute(/\/art\/signs\./); await page.setViewportSize({ width: 410, height: 800 }); await expect.poll(() => page.evaluate(() => window.street.meta.aspect < 1), { timeout: 40_000 }).toBe(true);
+});
+test('the graphics chip gives up: the shop closes, the finished picture shows, and the street starts over once', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(200_000); test.info().annotations.push({ type: 'noisy' }); await onFoot(page, '/#arcade'); await inside(page); const body = page.locator('body'), lit = () => expect.poll(() => page.locator('#still img').evaluate(i => i.currentSrc)).toMatch(/\/lit\./);
+    const lose = () => page.evaluate(() => { const s = window.street, r = window.room || window.last, f = r.shop.close; window.closed = 0; r.shop.close = () => { window.closed++; f.call(r.shop); }; window.chip = s.gl.getExtension('WEBGL_lose_context'); window.chip.loseContext(); });
+    await lose(); await expect.poll(() => page.evaluate(() => window.closed)).toBe(1); await lit(); await expect(body).not.toHaveClass(/inside|strolling/); expect(await page.evaluate(() => [document.querySelector('#hands').childElementCount, document.querySelector('#live').classList.contains('on'), document.title])).toEqual([0, false, 'Amulya Jain']); await expect(page.locator('#further')).toBeHidden();
+    await page.evaluate(() => { window.before = true; window.chip.restoreContext(); }); await page.waitForFunction(() => !window.before && window.marks?.all && window.way?.ready && window.room, null, { timeout: 90_000 });      // it started over, in the same shop
+    await page.evaluate(() => { window.last = window.room; window.way.frame = () => false; }); await page.keyboard.press('Escape'); await expect(body).toHaveClass(/strolling/); await lose(); await expect.poll(() => page.evaluate(() => window.closed)).toBe(1); await lit(); await expect(body).not.toHaveClass(/inside|strolling/);
+    await page.evaluate(() => { window.before = true; window.chip.restoreContext(); }); await page.waitForTimeout(2500); expect(await page.evaluate(() => window.before)).toBe(true);
+});
+test('back to About while walking into a shop: the credits are there', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); await onFoot(page); const body = page.locator('body'), skip = page.locator('#skip'); await page.locator('#bar a[href="about.html"]').click(); await skip.click(); await expect(body).toHaveClass(/ending/, { timeout: 40_000 });
+    await page.locator('#goin').click(); await expect(body).toHaveClass(/led/); await page.goBack(); await expect(page).toHaveURL(/#about$/); await skip.click(); await expect(body).toHaveClass(/ending/, { timeout: 40_000 }); await expect(page).toHaveTitle(/About/); expect(await page.evaluate(() => !!window.room)).toBe(false);
+});
+test('the koi keeps its pictures through the blend into the walk, and gives back the street\'s after it', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); await onFoot(page); await page.waitForFunction(() => window.street.koi?.ready(), null, { timeout: 60_000 }); await page.evaluate(() => { const s = window.street; s.koi.boot(s.t, true); window.made = 0; const p = WebGL2RenderingContext.prototype, f = p.renderbufferStorageMultisample; p.renderbufferStorageMultisample = function (...a) { window.made++; return f.apply(this, a); }; }); await page.waitForTimeout(1500);
+    await page.evaluate(() => { window.made = 0; }); await page.mouse.move(640, 300); await page.mouse.wheel(0, 200); await expect.poll(() => page.evaluate(() => window.way.time), { timeout: 40_000 }).toBeGreaterThan(1.5); expect(await page.evaluate(() => window.made)).toBeLessThan(5); expect(await page.evaluate(() => window.street.koi.set.filter(Boolean).length)).toBeLessThan(3);
+});
+test('a window made narrower gets the walk', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); await page.setViewportSize({ width: 760, height: 800 }); await live(page); await page.waitForTimeout(1500); expect(await page.evaluate(() => !!window.way)).toBe(false); await page.setViewportSize({ width: 560, height: 800 }); await page.waitForFunction(() => window.way?.ready, null, { timeout: 60_000 });
+});
+test('a second finger does not take the pen from the first', async ({ browser, browserName, baseURL }) => {
+    test.skip(browserName !== 'chromium', 'fingers are sent through Chrome\'s own protocol'); const c = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 1280, height: 720 } }), page = await c.newPage(); await live(page, '/#workshop'); await inside(page); await page.waitForTimeout(1500);
+    const at = await page.evaluate(() => { const r = window.room, L = window.pen = []; let q; for (let y = .1; y < .9 && !q; y += .02) for (let x = .1; x < .9 && !q; x += .02) { const a = r.at(x, y), b = r.at(x + .06, y); if (a && b && a[0] === b[0]) q = [a, x, y]; } const f = r.shop.pointer; r.shop.pointer = (k, type, u, v) => { L.push(type); return f.call(r.shop, k, type, u, v); }; return [q[1] * innerWidth, q[2] * innerHeight]; });
+    const d = await c.newCDPSession(page), send = (type, ...p) => d.send('Input.dispatchTouchEvent', { type, touchPoints: p.map(([id, x, y]) => ({ id, x, y })) }), [x, y] = at, W = 1280; await send('touchStart', [0, x, y]); await send('touchStart', [0, x, y], [1, x + .06 * W, y]); await send('touchMove', [0, x + 20, y], [1, x + .06 * W, y]); await send('touchEnd', [0, x + 20, y]); await send('touchEnd');
+    const pen = await page.evaluate(() => window.pen); expect(pen.filter(q => q === 'down').length).toBe(1); expect(pen).toContain('move'); expect(pen.at(-1)).toBe('up'); await c.close();
+});
+test('the sound is let in by the click itself, not after its download', async ({ page }) => {
+    await live(page); await page.waitForTimeout(3000); await page.evaluate(() => { const A = window.AudioContext; window.made = 0; window.AudioContext = class extends A { constructor(...a) { super(...a); window.made++; } }; }); let go; const wait = new Promise(q => { go = q; }); await page.route(/\.bundle\.js/, async r => { await wait; await r.continue(); });
+    await page.locator('#sound').click(); await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true'); expect(await page.evaluate(() => [window.made, !!window.voice])).toEqual([1, false]); go(); await expect.poll(() => page.evaluate(() => window.voice?.c.state), { timeout: 15_000 }).toBe('running'); expect(await page.evaluate(() => window.made)).toBe(1);
+});
