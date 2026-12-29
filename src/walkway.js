@@ -4,6 +4,6 @@ import land from './art/walk/land/keys.json';
 import landWays from './art/walk/land/ways.json';
 import port from './art/walk/port/keys.json';
 import portWays from './art/walk/port/ways.json';
-const files = require.context('./art/walk', true, /\.(avif|bin)$/), WAYS = { land: [land, landWays], port: [port, portWays] };
+const files = require.context('./art/walk', true, /\.bin$/), WAYS = { land: [land, landWays], port: [port, portWays] };
 /** fetched(url) -> Response, with the site's own retries. */
-export function walkway(street, v, opt, fetched) { const w = new Walk(street, ...WAYS[v], async (name, kind) => { const r = await fetched(files(`./${v}/${name}-${kind}.${kind === 'tiles' ? 'bin' : 'avif'}`)); return kind === 'tiles' ? r.arrayBuffer() : r.blob(); }, { ...opt, tall: v === 'port' }); w.v = v; if (v === 'port') w.keys.slack = .15; w.load().catch(e => { if (!w.dead) { console.warn('No walk this time.', e); w.free(); } }); return w; }
+export function walkway(street, v, opt, fetched) { const w = new Walk(street, ...WAYS[v], async name => (await fetched(files(`./${v}/${name}.bin`))).arrayBuffer(), { ...opt, tall: v === 'port' }); w.v = v; if (v === 'port') w.keys.slack = .15; w.load().catch(e => { if (!w.dead) { console.warn('No walk this time.', e); w.free(); } }); return w; }

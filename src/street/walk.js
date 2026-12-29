@@ -7,8 +7,8 @@ const norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cro
 const STROLL = 2.3;      // metres a second, for whoever is led by the walk itself
 const WAIT = .32, BLEND = .35;      // seconds: the pause before the first step, and the change out of the live street, which is over by then
 export class Walk {
-    /** street: a Street. meta: keys.json. ways: ways.json. fetched(name, kind) -> the compressed file. */
-    constructor(street, meta, { drips, ...ways }, fetched, opt = {}) { Object.assign(this, { st: street, opt, route: new Route(ways, opt.tall), keys: new Keys(street.gl, QUAD, meta, fetched, opt.phone ? 5 : 7), budget: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], look: [0, 0], aim: null, xray: 0, s: 0, slip: 0 }); this.still = new Float32Array(40); if (drips) this.drops = new Drops(street.gl, drips); this.tour = this.route.tour(opt.kind === 'look' ? 'look' : 'glance'); this.trip = this.tour.trip; }
+    /** street: a Street. meta: keys.json. ways: ways.json. fetched(name) -> the file. */
+    constructor(street, meta, { drips, ...ways }, fetched, opt = {}) { Object.assign(this, { st: street, opt, route: new Route(ways, opt.tall), keys: new Keys(street.gl, QUAD, meta, fetched, opt.phone ? 8 : 10), budget: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], look: [0, 0], aim: null, xray: 0, s: 0, slip: 0 }); this.still = new Float32Array(40); if (drips) this.drops = new Drops(street.gl, drips); this.tour = this.route.tour(opt.kind === 'look' ? 'look' : 'glance'); this.trip = this.tour.trip; }
     /** The first pictures, so that whoever sets out does not wait. */
     async load() { await this.keys.near([this.trip.at(0), this.trip.at(3)]); if (this.dead || this.st.dead) return; this.warm(); this.ready = true; this.ahead(); }
     /** Where the walker is: { way, d }. */
@@ -18,7 +18,8 @@ export class Walk {
     onto(trip, s) { const a = this.pos; Object.assign(this, { trip, s }); const b = trip.at(s); this.gap = a.map((v, i) => v - b[i]); this.slip = 1; }
     /** Ask for what comes next. Whoever is led only needs what lies on the way; whoever strolls may turn round, or be drawn to a door nearby. */
     ahead() {
-        const { trip, s, leg } = this, dir = leg ? Math.sign(leg.b - leg.a) || 1 : this.speed < -.2 ? -1 : 1, p = [trip.at(s)], v = leg ? 0 : Math.abs(this.speed); this.keys.near([p[0], trip.at(s + Math.max(2.4, v * .5) * dir), trip.at(s + Math.max(5, v) * dir), trip.at(s + Math.max(7.5, v * 1.5) * dir)]).catch(() => {});
+        const { trip, s, leg } = this, dir = leg ? Math.sign(leg.b - leg.a) || 1 : this.speed < -.2 ? -1 : 1, p = [trip.at(s)], v = leg ? 0 : Math.abs(this.speed); this.keys.near([p[0], trip.at(s + Math.max(2.4, v * .5) * dir), trip.at(s + Math.max(5, v) * dir), trip.at(s + Math.max(7.5, v * 1.5) * dir)]).then(() => { if (Math.abs(this.speed) < 4) return this.keys.clear(leg ? [trip.at(s + 3 * dir), trip.at(s + 6 * dir)] : [this.pos, trip.at(this.s + 3 * dir)]); }).catch(() => {});      // what rushes past need not be sharp
+       
         for (let d = 2; d < (leg ? 60 : 36); d += 2) { p.push(trip.at(s + d * dir)); if (!leg && d < 9) p.push(trip.at(s - d * dir)); } const k = this.parked, w = this.route.ways[k]; if (w && k !== 'main' && Math.abs(this.speed) < 1) for (let q = w.len; q > 12; q -= 2) p.splice(4, 0, this.route.at(k, q));      // whoever stops at a shop may go in
         this.keys.plan(p);
     }

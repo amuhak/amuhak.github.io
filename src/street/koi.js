@@ -78,7 +78,8 @@ const LAMPS = `uniform vec4 lamp[5]; uniform vec3 cam, F, R, U; uniform vec2 tan
 vec3 way(vec2 v) { vec2 p = (v * map.xy + map.zw) * 2. - 1.; return F + R * p.x * tanv.x - U * p.y * tanv.y; }`;
 const LIGHT = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D veil; ${LAMPS} ${REACH}
-void main() { float g = reach(texture(veil, v).g); vec3 d = way(v), P = cam + d * (d.z < -.01 ? min(g, -cam.z / d.z) : g); vec3 E = vec3(0.); for (int i = 0; i < 5; i++) { vec3 l = lamp[i].xyz - P; float r = dot(l, l) + 9.; E += mix(vec3(.36, .60, 1.), vec3(1., .5, .22), lamp[i].w) / r; } o = vec4(E * power, 0.); }`;
+void main() { float g = reach(texture(veil, v).g); vec3 d = way(v), P = cam + d * (d.z < -.01 ? min(g, -cam.z / d.z) : g); vec3 E = vec3(0.); float near = 1e9; for (int i = 0; i < 5; i++) { vec3 l = lamp[i].xyz - P; float r = dot(l, l) + 9.; near = min(near, r); E += mix(vec3(.36, .60, 1.), vec3(1., .5, .22), lamp[i].w) / r; }
+    E *= power * smoothstep(3., 9., sqrt(near)); o = vec4(E / (1. + dot(E, vec3(.33)) * .9), 0.); }      // wires and lanterns right beside it are too thin for the depth to be exact: little light there, and never more than about twice what was`;
 const LAY = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D fish, veil; uniform float haze; ${LAMPS} ${REACH}
 void main() {

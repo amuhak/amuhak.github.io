@@ -1,21 +1,25 @@
-// Pictures that carry their own geometry. Each was rendered from a known spot on the street; its flat tiles say how far away everything in it is, so it can be looked at from a little further on. The two nearest to the walker are on the screen, whichever way that walker came.
+// Pictures that carry their own geometry, each in two layers: a small one with coarse tiles, there early for the whole street, and a sharp one for where the walker is, laid over it as soon as it is ready. The walk never waits for a sharp one.
+//  Each was rendered from a known spot on the street; its flat tiles say how far away everything in it is, so it can be looked at from a little further on. The two nearest to the walker are on the screen, whichever way that walker came.
 // Puddles are not in the pictures: the street is drawn a second time, upside down below the road, and the water shows that.
 import { SCREEN, program, texture } from './gl.js';
 import { WAVES } from './shaders.js';
 export const SIGNS = ['name', 'post', 'arcade', 'station', 'workshop', 'school', 'jobs', 'raytracing', 'onebrc', 'ghostwriter', 'bridge'];      // the order of the share pictures' channels
-const PICS = ['rest', 'own', 'share0', 'share1', 'share2', 'share3', 'water'], BIG = ['rest', 'own'];
+const PICS = ['rest', 'own', 'share0', 'share1', 'share2', 'share3', 'water'], BIG = ['rest', 'own'], ALL = [...PICS, 'rest2', 'own2'], PLAIN = { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }, frame = () => new Promise(r => requestAnimationFrame(r));
+/** A file of several: how many, how long each is, then one after the other. */
+const cut = a => { const d = new DataView(a), n = d.getUint32(0, true); let o = 4 + 4 * n; return Array.from({ length: n }, (_, i) => { const l = d.getUint32(4 + 4 * i, true); o += l; return a.slice(o - l, o); }); }, blob = b => new Blob([b], { type: 'image/avif' });
 const V = `#version 300 es
 precision highp float; layout(location = 0) in uvec4 at; layout(location = 1) in vec3 q; uniform mat4 vp; uniform vec3 o, F, R, U; uniform vec2 tanv, size; uniform float flip, level; out vec3 uvz, w; flat out vec3 face;
 void main() { float s = float(at.z); vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); vec2 d = (c - .5) * (s + .7), p = vec2(at.xy) + s * .5 + d; float i = max(q.x + q.y * d.x + q.z * d.y, 1e-4), z = 1. / i; vec2 n = vec2(p.x / size.x * 2. - 1., 1. - p.y / size.y * 2.);
     w = o + z * (F + R * n.x * tanv.x + U * n.y * tanv.y); gl_Position = vp * vec4(w.xy, flip < 0. ? 2. * level - w.z : w.z, 1.); vec2 m = size * .5 - vec2(at.xy) - s * .5; face = -R * q.y * size.x * .5 / tanv.x + U * q.z * size.y * .5 / tanv.y - F * (q.x + dot(q.yz, m)); /* the tile's own plane */ uvz = vec3(p / size, 1.) * z; /* the picture is flat for its own camera, not in the world */ }`;
 const P = `#version 300 es
-precision highp float; in vec3 uvz, w; layout(location = 0) out vec4 c; layout(location = 1) out vec4 far; uniform sampler2D rest, own, share0, share1, share2, share3, water; uniform float gain[12], mine, edge, flip, level;
+precision highp float; in vec3 uvz, w; layout(location = 0) out vec4 c; layout(location = 1) out vec4 far; uniform sampler2D rest, own, share0, share1, share2, share3, water, rest2, own2; uniform float sharp, gain[12], mine, edge, flip, level;
+vec3 two(sampler2D a, sampler2D b, vec2 uv) { return sharp <= 0. ? texture(a, uv).rgb : sharp >= 1. ? texture(b, uv).rgb : mix(texture(a, uv).rgb, texture(b, uv).rgb, sharp); }
 vec3 dec(vec3 x) { vec3 l = (exp(x * 6.867974) - 1.) / 80.; /* the renders let neon burn brighter in water, and the great lantern at the end of the street half as bright */ return flip < 0. ? l * (w.y < -150. ? .42 : .95 + .95 * smoothstep(1., 3.5, max(l.r, max(l.g, l.b)))) : l; }
 void main() {
     if (flip < 0. && w.z < level + .02) discard; vec2 uv = uvz.xy / uvz.z, e = smoothstep(vec2(0.), vec2(edge), min(uv, 1. - uv)); float a = max(e.x * e.y, .004);
     // each sign's part of the light goes with its switch, the rest with the city's
     float c0 = gain[0], g = c0 + dot(texture(share0, uv).rgb, vec3(gain[1], gain[2], gain[3]) - c0) + dot(texture(share1, uv).rgb, vec3(gain[4], gain[5], gain[6]) - c0) + dot(texture(share2, uv).rgb, vec3(gain[7], gain[8], gain[9]) - c0) + dot(texture(share3, uv).rg, vec2(gain[10], gain[11]) - c0);
-    c = vec4((g * dec(texture(rest, uv).rgb) + mine * dec(texture(own, uv).rgb)) * a, a);
+    c = vec4((g * dec(two(rest, rest2, uv)) + mine * dec(two(own, own2, uv))) * a, a);
     float z = 1. / gl_FragCoord.w, wet = texture(water, uv).g; far = vec4(smoothstep(8., 60., z) * smoothstep(.1, .3 + z * .01, w.z) /* mist hangs far away and off the road, as in the still */, w.z > .12 ? min(1., 2. / z) : 0., abs(w.x) < 11.04 ? (w.z < .06 ? 1. : 0.) : w.z > .1 && w.z < .2 && abs(w.x) < 18. ? .75 : 0. /* splashes: on the road, and a step higher on the pavement */, wet);
 }`;
 // Seen through: the bare model, coloured by which way it faces. A wave of it runs down the street.
@@ -43,33 +47,63 @@ ${wet ? `
 }`;
 const far = (k, p, slack) => { const a = Math.acos(Math.min(1, k.F[0] * p[3] + k.F[1] * p[4] + k.F[2] * p[5])); return Math.hypot(k.loc[0] - p[0], k.loc[1] - p[1], k.loc[2] - p[2]) + 3.5 * a + 14 * Math.max(0, a - slack); };      // metres, how far one would have to turn, and how much of the view this picture would miss
 export class Keys {
-    /** meta: keys.json. fetched(name, kind) -> a Blob of a picture, or an ArrayBuffer for 'tiles'. room: how many pictures fit in graphics memory. */
-    constructor(gl, quad, meta, fetched, room = 5) {
-        Object.assign(this, { gl, meta, fetched, slack: .23, k: meta.keys.map(q => ({ ...q })), queue: [], busy: 0, pool: Array.from({ length: room }, () => ({ i: -1 })) }); this.p = [program(gl, V, P), program(gl, quad, MIX(false)), program(gl, quad, MIX(true)), program(gl, V, N), program(gl, SCREEN, SHOW)]; this.p.forEach(p => p.check());
+    /** meta: keys.json. fetched(name) -> the file as an ArrayBuffer. room, big: how many small and how many sharp pictures fit in graphics memory. */
+    constructor(gl, quad, meta, fetched, room = 8, big = 3) {
+        Object.assign(this, { gl, meta, fetched, slack: .23, k: meta.keys.map(q => ({ ...q })), queue: [], busy: 0, pool: Array.from({ length: room }, () => ({ i: -1 })), bigs: Array.from({ length: big }, () => ({ i: null })) }); this.p = [program(gl, V, P), program(gl, quad, MIX(false)), program(gl, quad, MIX(true)), program(gl, V, N), program(gl, SCREEN, SHOW)]; this.p.forEach(p => p.check());
         this.none = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); const wait = this.wait = new Map(); this.unzip = new Worker(new URL('./tiles.js', import.meta.url)); this.unzip.onmessage = ({ data: d }) => { const [ok, no] = wait.get(d.id); wait.delete(d.id); d.error ? no(new Error(d.error)) : ok(d); };
     }
     /** The pictures nearest to a place [x, y, z, looking x, y, z], nearest first. */
     nearest(p, n = 3, of = this.k) { return of.map(k => [far(k, p, this.slack), k]).sort((a, b) => a[0] - b[0]).slice(0, n); }
-    /** Places the walker will come to, soonest first: their files are fetched in that order, four at a time, and what lies far behind is let go. */
-    plan(places) { this.queue = [...new Set(places.flatMap((p, i) => this.nearest(p, i ? 1 : 2).map(q => q[1])))].filter(k => !k.loaded && !k.coming); const held = this.k.filter(k => k.loaded && !k.slot); if (held.length > 40) for (const [, k] of this.nearest(places[0], 99, held).slice(40)) this.drop(k); this.pump(); }
-    pump() { while (this.busy < 4 && this.queue.length && !this.dead) { this.busy++; this.fetch(this.queue.shift()).catch(e => { console.warn('A picture of the walk is missing.', e); }).finally(() => { this.busy--; this.pump(); }); } }
-    fetch(k) {
-        return k.loaded ? Promise.resolve() : k.coming ??= (async () => {
-            const [zip, ...f] = await Promise.all(['tiles', ...k.has].map(t => this.fetched(k.name, t))), q = await new Promise((ok, no) => { if (this.dead) return no(new Error('gone')); this.wait.set(k.name, [ok, no]); this.unzip.postMessage({ id: k.name, zip }, [zip]); }); if (this.dead) return; const { gl } = this;
-            k.pics = Object.fromEntries(k.has.map((t, i) => [t, f[i]])); k.vao = gl.createVertexArray(); gl.bindVertexArray(k.vao); const buf = (d, l, int) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.enableVertexAttribArray(l); int ? gl.vertexAttribIPointer(l, 4, gl.UNSIGNED_SHORT, 0, 0) : gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(l, 1); return b; }; k.bufs = [buf(q.at, 0, true), buf(q.q, 1)]; gl.bindVertexArray(this.plain ??= gl.createVertexArray()); k.loaded = true;
-        })().finally(() => { k.coming = null; });
+    /** Places the walker will come to, soonest first. The two nearest pictures come first, then every third on the way, so there is something for everywhere soon; then the rest, and the whole street the same way. What lies far behind is let go. */
+    plan(places) {
+        const spread = L => [...L.filter((_, i) => !(i % 3)), ...L.filter((_, i) => i % 3)], L = [...new Set(places.flatMap((p, i) => this.nearest(p, i ? 1 : 2).map(q => q[1])))]; this.queue = [...new Set([...L.slice(0, 2), ...spread(L.slice(2)), ...spread(this.k.filter(k => k.way === 'main'))])].filter(k => !k.loaded && !k.coming);
+        const held = this.k.filter(k => k.loaded && !k.slot); if (held.length > 60) for (const [, k] of this.nearest(places[0], 99, held).slice(60)) this.drop(k); this.next = L.filter(k => k.sharp).slice(0, 5); this.pump();
     }
-    drop(k) { const { gl } = this; gl.deleteVertexArray(k.vao); k.bufs.forEach(b => gl.deleteBuffer(b)); k.vao = k.bufs = k.pics = null; k.loaded = false; }
+    pump() {
+        const run = job => { this.busy++; job.catch(e => { console.warn('A picture of the walk is missing.', e); }).finally(() => { this.busy--; this.pump(); }); }; while (this.busy < 4 && this.queue.length && !this.dead) run(this.fetch(this.queue.shift()));
+        if (!this.busy && !this.dead) { const k = this.next?.find(k => !k.fine && !k.lost); if (k) run(this.refine(k)); }      // the sharp ones come when nothing small is missing any more
+    }
+    /** A picture's tiles, as the graphics card wants them. */
+    async mesh(id, zip) {
+        const q = await new Promise((ok, no) => { if (this.dead) return no(new Error('gone')); this.wait.set(id, [ok, no]); this.unzip.postMessage({ id, zip }, [zip]); }); if (this.dead) return null; const { gl } = this, vao = gl.createVertexArray(); gl.bindVertexArray(vao);
+        const buf = (d, l, int) => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, d, gl.STATIC_DRAW); gl.enableVertexAttribArray(l); int ? gl.vertexAttribIPointer(l, 4, gl.UNSIGNED_SHORT, 0, 0) : gl.vertexAttribPointer(l, 3, gl.FLOAT, false, 0, 0); gl.vertexAttribDivisor(l, 1); return b; }, bufs = [buf(q.at, 0, true), buf(q.q, 1)]; gl.bindVertexArray(this.plain ??= gl.createVertexArray()); return { vao, bufs, n: q.n };
+    }
+    unmesh(m) { if (m) { this.gl.deleteVertexArray(m.vao); m.bufs.forEach(b => this.gl.deleteBuffer(b)); } }
+    fetch(k) {
+        return k.loaded ? Promise.resolve() : k.coming ??= (async () => { const [zip, ...f] = cut(await this.fetched(k.name)), m = await this.mesh(k.name, zip); if (!m) return; k.pics = Object.fromEntries(k.has.map((t, i) => [t, blob(f[i])])); k.mesh = m; k.loaded = true; })().finally(() => { k.coming = null; });
+    }
+    async refine(k) {
+        try { const [zip, ...f] = cut(await this.fetched(`${k.name}-sharp`)), m = await this.mesh(`${k.name}-sharp`, zip); if (m) k.fine = { ...m, pics: Object.fromEntries(k.sharp.map((t, i) => [t, blob(f[i])])) }; } catch (e) { k.lost = true; throw e; }
+        const held = this.k.filter(q => q.fine && !q.big && !this.next.includes(q)); if (held.length > 3) for (const [, q] of this.nearest([...k.loc, ...k.F], 99, held).slice(3)) this.blunt(q);
+    }
+    blunt(k) { this.unmesh(k.fine); k.fine = null; if (k.big) { k.big.i = null; k.big = null; } }
+    drop(k) { this.blunt(k); this.unmesh(k.mesh); k.mesh = k.pics = null; k.loaded = false; }
+    /** The sharp layer for these places, one picture after the other and a strip a frame, so no frame is late for it. */
+    async clear(places) {
+        if (this.grinding || this.dead) return; const want = []; places.forEach((p, i) => this.nearest(p, i ? 1 : 2).forEach(([, k]) => want.includes(k) || want.push(k))); const k = want.slice(0, this.bigs.length).find(k => k.fine && !k.big && k.slot?.ok), free = k && (this.bigs.find(b => !b.i) || this.bigs.find(b => !want.includes(b.i))); if (!free) return; this.grinding = true;
+        try {
+            if (free.i) free.i.big = null; Object.assign(free, { i: k, ok: false }); const { gl } = this;
+            for (const t of k.sharp) {
+                const [w, h] = this.meta.big[t], m = await createImageBitmap(k.fine.pics[t], PLAIN), n = Math.max(1, Math.round(w * h / 1e6));
+                for (let i = 0; i < n; i++) {
+                    const y = Math.round(h * i / n), c = await createImageBitmap(m, 0, y, w, Math.round(h * (i + 1) / n) - y, PLAIN); await frame(); if (this.dead || free.i !== k) { m.close(); return; } gl.activeTexture(gl.TEXTURE0);
+                    if (!free[t]) { free[t] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, gl.RGBA, gl.UNSIGNED_BYTE, c); c.close();
+                } m.close(); await frame(); if (this.dead) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.generateMipmap(gl.TEXTURE_2D);
+            }
+            if (k.fine && free.i === k) { k.big = free; free.ok = true; free.since = performance.now(); } else free.i = null;
+        } catch (e) { free.i = null; k.lost = true; this.blunt(k); console.warn('A sharp picture of the walk would not open.', e); } finally { this.grinding = false; }
+    }
+    crisp() { const { gl } = this; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameteri(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 4); }
     /** Decode what these places need, the first place first. */
     near(places) {
         const { gl, pool } = this, want = []; for (const p of places) for (const [, k] of this.nearest(p, 2)) if (want.length < pool.length && !want.includes(k)) want.push(k); this.wanted = want;
         return Promise.all(want.map((k, at) => {
             if (k.slot) return k.slot.job; if (!k.loaded) return this.fetch(k).then(() => { if (!this.dead && this.wanted.includes(k)) return this.near(places); }); const free = pool.find(p => p.i < 0) || pool.find(p => !p.busy && !want.includes(p.i) && !this.use?.includes(p.i)) || want.slice(at + 1).reverse().map(q => q.slot).find(p => p && !p.busy && !this.use?.includes(p.i)); if (!free) return null;      // no place left: the picture needed last makes room, or the walk would wait for ever
             if (free.i !== -1) free.i.slot = null; Object.assign(free, { i: k, ok: false, busy: true }); k.slot = free;
-            return free.job = Promise.all(k.has.map(n => createImageBitmap(k.pics[n], { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }))).then(async m => {
+            return free.job = Promise.all(k.has.map(n => createImageBitmap(k.pics[n], PLAIN))).then(async m => {
                 for (const [i, n] of k.has.entries()) {
                     if (this.dead) return; const [w, h] = this.meta.px[n], big = BIG.includes(n); gl.activeTexture(gl.TEXTURE0);
-                    if (!free[n]) { free[n] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, big ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h); if (big) { gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameteri(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 4); } } else gl.bindTexture(gl.TEXTURE_2D, free[n]);
+                    if (!free[n]) { free[n] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, big ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h); if (big) this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[n]);
                     gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, m[i]); if (big) gl.generateMipmap(gl.TEXTURE_2D); m[i].close(); await new Promise(r => setTimeout(r, n === 'rest' ? 12 : 0));
                 } free.ok = true; free.busy = false; free.since = performance.now();
             }).catch(e => { Object.assign(free, { i: -1, busy: false }); k.slot = null; throw e; });
@@ -78,7 +112,7 @@ export class Keys {
     /** Is everything here that this place needs? */
     has(p) { return this.nearest(p, 2).every(([, k]) => k.slot?.ok); }
     /** Is there a picture that will do for this place, if not the best one? */
-    will(p) { const best = this.nearest(p, 1)[0][0], got = this.nearest(p, 1, this.pool.filter(q => q.ok).map(q => q.i))[0]; return !!got && got[0] < Math.max(5.5, best + 3); }
+    will(p) { const best = this.nearest(p, 1)[0][0], got = this.nearest(p, 1, this.pool.filter(q => q.ok).map(q => q.i))[0]; return !!got && got[0] < best + 9; }
     /** Colour with every smaller size, and what is needed to know about each point beside it. */
     pair(w, h, z) {
         const { gl } = this, tex = (fmt, n) => { const t = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, n, fmt, w, h); if (n > 1) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); return t; }, t = tex(gl.RGBA16F, z ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1), m = tex(gl.RGBA8, 1), f = gl.createFramebuffer();
@@ -92,7 +126,8 @@ export class Keys {
     /** Both pictures, drawn from their tiles into the pair T: as they are, or mirrored in the road. */
     lay(T, use, flip, A = this.p[0], level = 0) {
         const { gl } = this; gl.useProgram(A.p); gl.uniform1f(A.u.flip, flip); gl.uniform1f(A.u.level, level); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.viewport(0, 0, T.w, T.h);
-        use.forEach((c, n) => { gl.bindFramebuffer(gl.FRAMEBUFFER, T[n].f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); for (const v of ['F', 'R', 'U']) gl.uniform3fv(A.u[v], c[v]); gl.uniform3fv(A.u.o, c.loc); gl.uniform2fv(A.u.tanv, c.tan); gl.uniform2fv(A.u.size, this.meta.size); if (A.u.mine) gl.uniform1f(A.u.mine, this.gain[SIGNS.indexOf(c.way) + 1] || 0); PICS.forEach((p, i) => { if (!(p in A.u)) return; gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, c.has.includes(p) ? c.slot[p] : this.none); }); gl.bindVertexArray(c.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, c.n); });
+        use.forEach((c, n) => { gl.bindFramebuffer(gl.FRAMEBUFFER, T[n].f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); for (const v of ['F', 'R', 'U']) gl.uniform3fv(A.u[v], c[v]); gl.uniform3fv(A.u.o, c.loc); gl.uniform2fv(A.u.tanv, c.tan); gl.uniform2fv(A.u.size, this.meta.size); if (A.u.mine) gl.uniform1f(A.u.mine, this.gain[SIGNS.indexOf(c.way) + 1] || 0); const b = c.big?.ok ? c.big : null, m = b ? c.fine : c.mesh; if (A.u.sharp) gl.uniform1f(A.u.sharp, b && c.sharp.length ? Math.min(1, (performance.now() - b.since) / 350) : 0);
+            ALL.forEach((p, i) => { if (!(p in A.u)) return; gl.activeTexture(gl.TEXTURE0 + i); const t = p.slice(0, -1); gl.bindTexture(gl.TEXTURE_2D, i < PICS.length ? c.has.includes(p) ? c.slot[p] : this.none : b && c.sharp.includes(t) ? b[t] : this.none); }); gl.bindVertexArray(m.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m.n); });
         gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.plain); T.forEach((q, n) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, q.t); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE2 + n); gl.bindTexture(gl.TEXTURE_2D, q.m); });
     }
     /** Draw into framebuffer `to` (linear light) as seen by `cam`. gain: the city's light, then each of SIGNS. water: { t, rain, rip, guest }; guest(framebuffer, w, h, nearness, level) adds to what the puddles show. */
@@ -101,7 +136,7 @@ export class Keys {
         if (!a) return; this.level = Math.abs(cam.loc[0]) > 11.04 ? .15 : 0;
         // the second picture fades out before a third takes its place
         const e = 1e-4, D = c ? c[0] : (b || a)[0] * 1.6 + e, x = (1 - a[0] / (D + e)) / (a[0] + e), y = b ? Math.max(0, 1 - b[0] / (D + e)) / (b[0] + e) : 0, W = y / (x + y + 1e-9), use = [a[1], (b || a)[1]], level = this.level; this.use = use;
-        gl.useProgram(A.p); gl.uniformMatrix4fv(A.u.vp, false, cam.vp); gl.uniform1fv(A.u.gain, gain); gl.uniform1f(A.u.edge, .04); gl.uniform1f(A.u.level, level); PICS.forEach((n, i) => { if (n in A.u) gl.uniform1i(A.u[n], i); }); const mix = q => { gl.useProgram(q.p); ['A', 'B', 'C', 'D', 'mir'].forEach((n, i) => gl.uniform1i(q.u[n], i)); gl.uniform1f(q.u.w, W); };
+        gl.useProgram(A.p); gl.uniformMatrix4fv(A.u.vp, false, cam.vp); gl.uniform1fv(A.u.gain, gain); gl.uniform1f(A.u.edge, .04); gl.uniform1f(A.u.level, level); ALL.forEach((n, i) => { if (n in A.u) gl.uniform1i(A.u[n], i); }); const mix = q => { gl.useProgram(q.p); ['A', 'B', 'C', 'D', 'mir'].forEach((n, i) => gl.uniform1i(q.u[n], i)); gl.uniform1f(q.u.w, W); };
         this.seen = xray; if (xray > 0) { gl.useProgram(X.p); gl.uniformMatrix4fv(X.u.vp, false, cam.vp); gl.uniform1f(X.u.edge, .04); gl.uniform1f(X.u.xray, xray); this.lay(this.T, use, 1, X); gl.viewport(0, 0, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, this.xr.f); mix(M); gl.drawArrays(gl.TRIANGLES, 0, 3); if (xray > .985) return; gl.useProgram(A.p); }      // nothing of the lit street is left to see
         const wet = water && use.some(q => q.wet); if (wet) { this.lay(this.M, use, -1, A, level); gl.bindFramebuffer(gl.FRAMEBUFFER, this.mir.f); mix(M); gl.drawArrays(gl.TRIANGLES, 0, 3); if (water.guest) { water.guest(this.mir.g, this.M.w, this.M.h, this.mir.m, level); gl.bindVertexArray(this.plain); } }
         gl.useProgram(A.p); this.lay(this.T, use, 1); const q = wet ? N : M; mix(q); if (wet) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.mir.t); for (const v of ['F', 'R', 'U']) gl.uniform3fv(q.u[v], cam[v]); gl.uniform3fv(q.u.cam, cam.loc); gl.uniform2fv(q.u.tanv, cam.tan); gl.uniform4fv(q.u.map, cam.map); gl.uniform1f(q.u.t, water.t % 1000); gl.uniform1f(q.u.rain, water.rain); gl.uniform1f(q.u.level, level); gl.uniform4fv(q.u.rip, water.rip); }
@@ -110,6 +145,6 @@ export class Keys {
     /** Lay the bare model over the finished picture. */
     show() { const { gl } = this, q = this.p[4]; if (!this.seen) return; gl.useProgram(q.p); gl.uniform1f(q.u.all, this.seen > .985 ? 1 : 0); [[this.xr.t, 'C'], [this.xr.m, 'W']].forEach(([t, n], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(q.u[n], i); }); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); }
     free() {
-        this.dead = true; this.unzip.terminate(); const { gl } = this; this.k.forEach(k => { if (k.vao) this.drop(k); }); gl.deleteTexture(this.none); this.pool.forEach(p => PICS.forEach(n => p[n] && gl.deleteTexture(p[n]))); (this.all || []).forEach(q => { gl.deleteTexture(q.t); gl.deleteTexture(q.m); gl.deleteFramebuffer(q.f); }); (this.zs || []).forEach(z => gl.deleteRenderbuffer(z)); if (this.veil) gl.deleteTexture(this.veil); this.p.forEach(p => gl.deleteProgram(p.p));
+        this.dead = true; this.unzip.terminate(); const { gl } = this; this.k.forEach(k => { if (k.mesh) this.drop(k); }); gl.deleteTexture(this.none); [...this.pool, ...this.bigs].forEach(p => PICS.forEach(n => p[n] && gl.deleteTexture(p[n]))); (this.all || []).forEach(q => { gl.deleteTexture(q.t); gl.deleteTexture(q.m); gl.deleteFramebuffer(q.f); }); (this.zs || []).forEach(z => gl.deleteRenderbuffer(z)); if (this.veil) gl.deleteTexture(this.veil); this.p.forEach(p => gl.deleteProgram(p.p));
     }
 }

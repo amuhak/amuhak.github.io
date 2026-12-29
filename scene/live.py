@@ -6,6 +6,7 @@ from core import *; import time, json, math, numpy as np, asphalt
 blend, out, mode = argv()[:3]; out = os.path.abspath(out); os.makedirs(out, exist_ok=True); T0 = time.time()
 EYE, AIM, FOV, MAP, SIZE = (-12.7, -27.3, .85), (-9.3, -50.0, 3.3), 74, 104, (2560, 1792); FAR = 165; Y0, Y1 = EYE[1] - FAR, 0; BUDGET = int(os.environ.get('TRIS', 400000))
 json.dump(dict(eye=EYE, aim=AIM, fov=FOV, map=MAP, size=SIZE, far=FAR), open(f'{out}/view.json', 'w')); bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend)); sc = bpy.context.scene; vl = sc.view_layers[0]; FOGGY = lambda o: 'Fog' in o.name or 'halo' in o.name.lower()
+for o in [o for o in bpy.data.objects if o.name.startswith('who_') and (o.matrix_world @ (sum((Vector(c) for c in o.bound_box), Vector()) / 8) - Vector(EYE)).length < 5]: print('[live] steps out of the view:', o.name); bpy.data.objects.remove(o)
 def kinds(m):      # the shaders a material is made of
     o = m.node_tree and next((n for n in m.node_tree.nodes if n.type == 'OUTPUT_MATERIAL' and n.is_active_output and n.inputs[0].is_linked), None); S, st = [], [o.inputs[0].links[0].from_node] if o else []
     while st: n = st.pop(); S.append(n); st += [q.links[0].from_node for q in n.inputs if q.type == 'SHADER' and q.is_linked]

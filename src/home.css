@@ -25,7 +25,7 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 .strolling.led #skip, .strolling.near:not(.led) #goin, .strolling #xray { display: block; }
 #hint { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(88vw, 38em); text-wrap: balance; bottom: calc(66px + env(safe-area-inset-bottom)); margin: 0; padding: 5px 14px 9px; background: #050404b3; text-align: center; font-size: 15px; color: #f6e9d6; text-shadow: 0 0 2px #000, 0 1px 10px #000, 0 0 22px #000; opacity: 0; transition: opacity .8s; pointer-events: none; }
 #hint.on { opacity: .9; }
-.door #hint { left: var(--at, 50%); bottom: calc(122px + env(safe-area-inset-bottom)); white-space: pre-line; line-height: 1.5; padding-bottom: 6px; transition-duration: .3s; } .door #hint::after { display: none; }
+.door #hint { left: var(--at, 50%); bottom: calc(122px + env(safe-area-inset-bottom)); white-space: pre-line; line-height: 1.5; padding-bottom: 6px; transition-duration: .3s; } .door #hint::after, #hint.say::after { display: none; }
 .door:not(.led) #bar #goin { position: fixed; left: var(--at, 50%); transform: translateX(-50%); bottom: calc(68px + env(safe-area-inset-bottom)); padding: 9px 26px; border: 1px solid #f6e9d6; background: #050404b3; opacity: 1; font-size: 17px; }
 #hint::after { content: ''; display: block; width: 8px; height: 8px; margin: 2px auto 0; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 @media (pointer: coarse) { #hint::after { margin-top: 7px; margin-bottom: -4px; transform: rotate(-135deg); } }
