@@ -57,7 +57,7 @@ class Kit:
         o.lightgroup = group or s.room; s.new(); return o
     def surface(s, F, name, pts, mat='live'):
         """pts: top left, top right, bottom right, bottom left, seen by the viewer, local to F. Paper surfaces pass a white material and stay in the room's light."""
-        s.b.M = F; s.b.nquad(pts[3], pts[2], pts[1], pts[0], mat); s.done(f'Live_{name}', group='live' if mat == 'live' else None); SURF[f'{s.room}.{name}'] = [list(F @ Vector(p)) for p in pts]
+        s.b.M = F; s.b.nquad(pts[3], pts[2], pts[1], pts[0], mat); s.done(f'Live_{name}', group='live' if mat.startswith('live') else None); SURF[f'{s.room}.{name}'] = [list(F @ Vector(p)) for p in pts]
     def lamp(s, a, aim, power, c, w=.2, h=None, kind='AREA', spot=60, glossy=True, group=None):
         o = bpy.data.objects.new('Lamp', None); d = bpy.data.lights.new('Lamp', kind); d.energy = power; d.color = c; o = bpy.data.objects.new('Lamp', d); s.col.objects.link(o); o.location = a; o.rotation_euler = (Vector(aim) - Vector(a)).to_track_quat('-Z', 'Y').to_euler()
         if kind == 'AREA':

@@ -1,9 +1,9 @@
 """Back Propagation: a repair bench. The scope takes the drawing, ten cards are the hidden layer, ten glow tubes are the answer.
 Wide: the card rack stands beside the scope. Tall: it stands underneath."""
-from kit import *; from rooms.parts import *
+from kit import *; from rooms.parts import *; from rooms import views
 RAIN = ('brownp', 'redp', 'orangep', 'yellowp', 'greenp', 'bluep', 'violetp', 'greyp', 'whitep', 'blackp')      # the resistor color code, 0 to 9
 def own():
-    M = C.MT; plastic('brownp', (.10, .04, .015), .34); plastic('violetp', (.16, .04, .28), .34); plastic('coffee', (.02, .009, .004), .08); plastic('mat', (.018, .085, .062), .55, grain=.2); picture('digits', f'{ROOT}/scene/art/digits.jpg', .7, k=.74); picture('outside', f'{ROOT}/.work/outside.png', emit=.55); paint('panel', (.15, .165, .155), .42, None, grain=.10, dirt=.45)
+    M = C.MT; plastic('brownp', (.10, .04, .015), .34); plastic('violetp', (.16, .04, .28), .34); plastic('coffee', (.02, .009, .004), .08); plastic('mat', (.018, .085, .062), .55, grain=.2); picture('digits', f'{ROOT}/scene/art/digits.jpg', .7, k=.74); picture('outside', views.path('workshop'), emit=1.0); paint('panel', (.15, .165, .155), .42, None, grain=.10, dirt=.45)
     m, g = C.material('pcb'); x, y, z = g.xyz(g.pos()); a = g.m('LESS_THAN', g.m('FRACT', g.m('MULTIPLY', g.m('ADD', x, g.m('MULTIPLY', .004, g.m('FLOOR', g.m('MULTIPLY', y, 90)))), 260)), .30); n = g.m('GREATER_THAN', g.noise(g.pos(), 55, 2, .5), .5); g.out(g.n('BsdfPrincipled', {'Base Color': g.mix(g.m('MULTIPLY', a, n), (.008, .075, .035), (.03, .20, .09)), 'Roughness': .28, 'Coat Weight': .5}).outputs[0]); M['pcb'] = m
     m, g = C.material('peg'); x, y, z = g.xyz(g.pos()); f = lambda v: g.m('SUBTRACT', g.m('FRACT', g.m('DIVIDE', v, .0254)), .5); r = g.m('SQRT', g.m('ADD', g.m('POWER', f(x), 2.0), g.m('POWER', f(z), 2.0))); h = g.rng(r, .105, .125); n = g.noise(g.pos(), 4, 6, .7); fib = g.noise(g.pos(), 300, 3, .6); c = g.mix(g.rng(n, .3, .7), (.20, .125, .065), (.115, .068, .034)); c = g.vm('SCALE', c, scale=g.rng(fib, .3, .7, .85, 1.12)); g.out(g.n('BsdfPrincipled', {'Base Color': g.mix(h, (.004, .003, .002), c), 'Roughness': .55, 'Normal': bump(g, h, 1.0, .002)}).outputs[0]); M['peg'] = m
     m, g = C.material('rainpane'); p = g.pos(); v = g.n('TexVoronoi', {'Vector': g.vm('MULTIPLY', p, (1, 1, .8)), 'Scale': 62, 'Randomness': 1.0}); d = g.m('GREATER_THAN', g.xyz(v.outputs['Color'])[0], .45); q = g.m('MULTIPLY', d, g.rng(v.outputs['Distance'], .34, .05)); w = g.noise(g.vm('MULTIPLY', p, (24, 24, 1.6)), 1.0, 3, .6); q = g.m('ADD', q, g.rng(w, .60, .72, 0, .6)); no = bump(g, q, 1.0, .006)
@@ -67,7 +67,16 @@ def iron(k, M):
 def pen(k, port, tip, rest):
     """The light pen on its coiled cord. port: the socket; rest: where the cord meets the pen; tip: its point."""
     b = k.b; b.M = Matrix(); a, t = Vector(rest), Vector(tip); d = (a - t).normalized(); S = Matrix.Translation(t) @ d.to_track_quat('Z', 'Y').to_matrix().to_4x4(); lathe(b, S, [(0, 0), (.0022, .001), (.0032, .010), (.0062, .020), (.0066, .045), (.0060, .05), (.0066, .055), (.0070, .115), (.0058, .125), (.003, .130), (0, .130)], lambda i, j: 'clearp' if i < 2 else 'chrome2' if i in (4, 5, 9) else 'blackp', 24)
-    a = S @ Vector((0, 0, .128)); p = Vector(port); L = curve([a, a + d * .03 + Vector((0, 0, .002)), a.lerp(p, .45) + Vector((.05, -.05, 0)) - Vector((0, 0, max(0, a.lerp(p, .45).z - .772))), Vector((p.x + .01, p.y - .07, .775)), p + Vector((0, -.03, -.01)), p], 60); o = []; ph = 0
+    a = S @ Vector((0, 0, .128)); p = Vector(port); high = p.z > 1      # tall: from the socket straight down to the bench, a bend, then the coil to the pen
+    L = curve([a, a + d * .03 + Vector((0, 0, .002)), a.lerp(p, .45) + Vector((.05, -.05, 0)) - Vector((0, 0, max(0, a.lerp(p, .45).z - .772))), Vector((p.x + .01, p.y - .07, .775)), p + Vector((0, -.03, -.01)), p] if not high else [a, a + d * .025 + Vector((0, 0, .001)), Vector((.225, .128, .7672)), Vector((.292, .150, .7672)), Vector((.318, .196, .7690)), Vector((.312, .232, .815)), Vector((.306, .246, .98)), Vector((.301, .254, 1.14)), p + Vector((.002, -.030, -.016)), p + Vector((0, -.026, .0)), p], 60); o = []; ph = 0
+    if high:      # even steps along the wire, so that the coil keeps its pitch
+        s = [0]; [s.append(s[-1] + (v - u).length) for u, v in zip(L, L[1:])]; N = 900; j = 0; E = []
+        for i in range(N + 1):
+            t = s[-1] * i / N
+            while j < len(s) - 2 and s[j + 1] < t: j += 1
+            E.append(L[j].lerp(L[j + 1], (t - s[j]) / max(1e-9, s[j + 1] - s[j])))
+        for i, q in enumerate(E): t = s[-1] * i / N; v = (E[min(i + 1, N)] - E[max(i - 1, 0)]).normalized(); u = Vector((0, 0, 1)) - v * v.z; u = u.normalized() if u.length > .1 else v.orthogonal().normalized(); w = v.cross(u); f = ss(.030, .040, t) * (1 - ss(.155, .172, t)); ph = t / .0052 * math.tau; o.append(q + Vector((0, 0, .0046 * f)) + (u * math.cos(ph) + w * math.sin(ph)) * .0046 * f)
+        sweep(b, o, .0014, 'rubber2', 6, 1); k.done('pen'); return
     for i, q in enumerate(L):
         v = (L[min(i + 1, len(L) - 1)] - L[max(i - 1, 0)]).normalized(); u = v.orthogonal().normalized(); w = v.cross(u); f = ss(.10, .16, i / len(L)) * (1 - ss(.80, .88, i / len(L))); ph += .75; o.append(q + Vector((0, 0, .0045 * f)) + (u * math.cos(ph) + w * math.sin(ph)) * .0046 * f)
     sweep(b, o, .0014, 'rubber2', 6, 1); k.done('pen')
@@ -102,7 +111,7 @@ def build(k, view):
     for x in (-1.62, -1.11, -.62): b.bx(x - .022, x + .022, .86, .93, .92, 2.0, 'enamel')
     for z in (.92, 1.46, 2.0): b.bx(-1.62, -.60, .865, .925, z - .02, z + .02, 'enamel')
     b.bx(-1.66, -.58, .78, .93, .885, .905, 'ply'); b.quad((-3, -2.4, 0), (3.6, -2.4, 0), (3.6, .9, 0), (-3, .9, 0), 'ply'); b.quad((-3, .9, 2.7), (3.6, .9, 2.7), (3.6, -2.4, 2.7), (-3, -2.4, 2.7), 'concd'); b.quad((3.0, .9, 0), (3.0, -2.4, 0), (3.0, -2.4, 2.7), (3.0, .9, 2.7), 'concd'); b.quad((3.6, -2.4, 0), (-3, -2.4, 0), (-3, -2.4, 2.7), (3.6, -2.4, 2.7), 'black'); k.done('walls'); b = k.b; b.M = Matrix()
-    b.nquad((-1.62, .895, .92), (-.60, .895, .92), (-.60, .895, 2.0), (-1.62, .895, 2.0), 'rainpane'); b.nquad((-7.6, 6, -.5), (-1.6, 6, -.5), (-1.6, 6, 4.9), (-7.6, 6, 4.9), 'outside'); k.done('window')
+    b.nquad((-1.62, .895, .92), (-.60, .895, .92), (-.60, .895, 2.0), (-1.62, .895, 2.0), 'rainpane'); views.card(b, 'workshop'); k.done('window')
     # shelves with the lamp under the lower one
     for z in (1.50, 1.90): b = k.b; b.M = Matrix(); b.bx(-.50, 2.6, .67, .90, z, z + .022, 'beech'); k.done('shelf', .002); b = k.b; b.M = Matrix(); [sweep(b, [(x, .895, z - .14), (x, .895, z - .004), (x, .70, z - .004)], .005, 'iron', 8, 1) for x in (-.40, .50, 1.42, 2.3)]
     b.bx(.30, 1.50, .735, .775, 1.470, 1.498, 'enamel2'); b.tube((.32, .755, 1.464), (1.48, .755, 1.464), .0065, 12, 'tubew'); k.done('strip'); k.lamp((.90, .75, 1.455), (.90, .60, .8), 6.5, (1, .78, .55), 1.15, .02)
@@ -120,7 +129,7 @@ def build(k, view):
     for i, c in enumerate(('redp', 'blackp', 'yellowp', 'greenp')): hook(1.43 + .10 * i, z - .01); coil(k, T(1.43 + .10 * i, y - .012, z), c, .045, .0024, 6, i)
     k.done('tools'); F = T(.80, .893, 1.300, 0) @ Matrix.Rotation(math.radians(1.5), 4, 'Y'); b = k.b; b.M = F; b.nquad((-.092, 0, -.128), (.092, 0, -.128), (.092, -.004, .128), (-.092, -.004, .128), 'digits'); [lathe(b, F @ Matrix.Translation((x, -.004, .120)) @ Matrix.Rotation(math.pi / 2, 4, 'X'), [(0, 0), (.0045, 0), (.004, .006), (.0055, .008), (0, .010)], 'redp', 14) for x in (-.08, .08)]; k.done('digits')
     # left and right of the instruments
-    if tall: lampstand(k, T(-.60, .55, B), (-.40, .30, 1.86), (-.12, .25, 1.1)); mug(k, T(.31, .15, B, -40)); k.done('mug')
+    if tall: lampstand(k, T(-.60, .55, B), (-.40, .30, 1.86), (-.12, .25, 1.1)); mug(k, T(-.318, .150, B, 205)); k.done('mug')
     else:
         lampstand(k, T(-.66, .62, B), (-.52, .34, 1.40), (-.44, .18, .8)); iron(k, T(-.56, .34, B, 8)); mug(k, T(-.40, .13, B, 200), 'navy'); k.done('mug'); board(k, T(-.80, .20, B, 14), .20, .13, 3); board(k, T(-.62, .12, B, -9), .10, .075, 5); k.done('boards'); drawers(k, T(1.32, .50, B, -8), 4, 5, .07, .05, .2, 'enamel', 'clearp', 3); k.done('drawers2', .0012); [spool(k, T(1.06 + .05 * i, .22 + .03 * i, B + .036, 80 + 14 * i), c, .036, .04) for i, c in enumerate(('redp', 'bluep', 'yellowp'))]; board(k, T(1.36, .20, B, -20), .22, .14, 9); k.done('right')
     # the street comes in through the window; a warm bulb hangs behind the viewer

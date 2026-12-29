@@ -1,8 +1,8 @@
 """jobs.amuhak.com and Apply Agent: a small job office after closing. The cork board hangs on the far wall under a brass lamp; the amber terminal stands on the counter.
 Wide: terminal to the right of the board. Tall: terminal under it. Nothing may stand in front of the board: its paper is multiplied by the page's own picture."""
-from kit import *; from rooms.parts import *
+from kit import *; from rooms.parts import *; from rooms import views
 def own():
-    M = C.MT; A = f'{ROOT}/scene/art'; picture('form', f'{A}/form.png', .75, k=.86); picture('outside', f'{ROOT}/.work/outside.png', emit=.36)
+    M = C.MT; A = f'{ROOT}/scene/art'; picture('form', f'{A}/form.png', .75, k=.86); picture('outside', views.path('jobs'), emit=1.0)
     timber('oak', (.27, .135, .058), (.135, .058, .023), .34, coat=.45); timber('oakz', (.22, .108, .046), (.115, .050, .020), .42, 'z', coat=.25); plastic('beige', (.40, .345, .235), .42, grain=.25, dirt=.42); plastic('beiged', (.21, .175, .115), .45, grain=.25); plastic('keyl', (.52, .47, .36), .40); plastic('keyd', (.20, .175, .13), .42)
     plastic('tea', (.17, .20, .035), .05); plastic('glaze', (.075, .13, .115), .16, coat=.6); plastic('inkpad', (.40, .012, .012), .85, grain=.5); plastic('manila', (.50, .345, .165), .80); plastic('manilb', (.36, .40, .33), .80); plastic('manilr', (.44, .16, .10), .80); plastic('tatami', (.03, .10, .075), .6, grain=.3)
     plastic('pencilr', (.45, .03, .02), .3, coat=.4); plastic('pencilg', (.03, .16, .09), .3, coat=.4); plastic('blind', (.44, .40, .31), .5); glow('bulbw', (1, .68, .36), 14); glow('amber', (1, .42, .06), 5)
@@ -78,7 +78,7 @@ def build(k, view):
         # window onto the street, its blind half up
         b = k.b; b.M = Z
         for a, c, e, f in ((wx0 - .06, wx1 + .06, wz0 - .05, wz0), (wx0 - .06, wx0, wz0, wz1), (wx1, wx1 + .06, wz0, wz1), (wx0, wx1, 1.62, 1.65), (1.015, 1.045, wz0, wz1)): b.bx(a, c, Y - .012, Y + .05, e, f, 'oak' if c - a > .2 else 'oakz')
-        b.bx(wx0 - .09, wx1 + .09, Y - .07, Y + .03, wz0 - .075, wz0 - .048, 'oak'); k.done('window', .005, seg=3); b = k.b; b.M = Z; b.nquad((.2, 7, .2), (8.2, 7, .2), (8.2, 7, 7.0), (.2, 7, 7.0), 'outside'); b.nquad((wx0, Y + .030, wz0), (wx1, Y + .030, wz0), (wx1, Y + .030, wz1), (wx0, Y + .030, wz1), 'pane')
+        b.bx(wx0 - .09, wx1 + .09, Y - .07, Y + .03, wz0 - .075, wz0 - .048, 'oak'); k.done('window', .005, seg=3); b = k.b; b.M = Z; views.card(b, 'jobs'); b.nquad((wx0, Y + .030, wz0), (wx1, Y + .030, wz0), (wx1, Y + .030, wz1), (wx0, Y + .030, wz1), 'pane')
         [b.quad((wx0 + .01, Y - .034, 1.80 + .024 * i), (wx1 - .01, Y - .034, 1.80 + .024 * i), (wx1 - .01, Y - .012, 1.812 + .024 * i), (wx0 + .01, Y - .012, 1.812 + .024 * i), 'blind') for i in range(20)]; b.bx(wx0 + .01, wx1 - .01, Y - .034, Y - .012, 1.785, 1.797, 'blind'); [b.tube((x, Y - .036, 1.79), (x, Y - .036, 2.3), .0009, 5, 'silk') for x in (.60, 1.46)]; k.done('glass')
         k.lamp((1.03, Y - .06, 1.55), (.6, -.5, 1.0), 3.2, (.50, .68, 1), 1.0, 1.0, glossy=False)
     # desk lamp out of view, and its light on the counter

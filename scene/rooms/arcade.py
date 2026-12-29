@@ -1,16 +1,23 @@
 """WordleSolver: a corner of an old game cafe on a wet night. The cabinet KOTODAMA in wood veneer, a booth at the window, two quieter machines at the back."""
-from kit import *; from rooms.parts import *; import life
+from kit import *; from rooms.parts import *; from rooms import views; import life, itertools, numpy as np; from mathutils import noise as mn
 S0, Sn, Su = Vector((0, .378, 1.362)), Vector((0, -math.cos(math.radians(12.2)), math.sin(math.radians(12.2)))), Vector((0, math.sin(math.radians(12.2)), math.cos(math.radians(12.2))))      # the tube: middle, facing, up
 KO, Kd = Vector((0, .100, .958)), Vector((0, math.cos(math.radians(24)), math.sin(math.radians(24)))); Kn = Vector((0, -Kd.z, Kd.y))                                                              # the keys
 def own():
     M = C.MT; timber('veneer', (.17, .070, .030), (.075, .028, .013), .34, 'z', coat=.45); timber('panelw', (.115, .047, .021), (.050, .019, .010), .46, 'z', coat=.15); timber('tablew', (.20, .085, .036), (.09, .034, .015), .30, coat=.6)
-    plastic('bezel', (.012, .011, .012), .34, grain=.15); plastic('deckm', (.030, .026, .025), .40, grain=.35); plastic('velvet', (.17, .018, .020), .85); plastic('wallg', (.030, .062, .052), .80); plastic('curtain', (.24, .10, .055), .9); plastic('soda', (.03, .42, .16), .08, coat=.6); plastic('icecream', (.72, .66, .52), .5); plastic('leafg', (.020, .070, .022), .5); plastic('skirt2', (.045, .020, .012), .5)
-    glow('opal', (1, .60, .28), 1.5); glow('mq', (1, .68, .40), .42); glow('coin', (1, .25, .03), 1.6); picture('outside', f'{ROOT}/.work/outside.png', emit=.42)
+    plastic('bezel', (.012, .011, .012), .34, grain=.15); plastic('deckm', (.030, .026, .025), .40, grain=.35); plastic('velvet', (.17, .018, .020), .85); plastic('vinyl', (.115, .014, .016), .40, coat=.35, grain=.12); plastic('wallg', (.030, .062, .052), .80); plastic('curtain', (.24, .10, .055), .9); plastic('icecream', (.74, .66, .50), .42, coat=.25); plastic('piping', (.36, .27, .17), .4, coat=.3); clear('glassc', (.96, .99, .97), 1.47); clear('sodag', (.34, .93, .50), 1.34, (.02, .30, .09), .30); clear('icecube', (.86, .97, .88), 1.12); plastic('leafg', (.020, .070, .022), .5); plastic('skirt2', (.045, .020, .012), .5)
+    m, g = C.material('capclear'); g.out(g.n('MixShader', {0: g.m('ADD', .10, g.m('MULTIPLY', g.n('LayerWeight', {'Blend': .35}).outputs['Fresnel'], .55)), 1: g.n('BsdfTransparent', {'Color': (.90, .92, .93, 1)}).outputs[0], 2: g.n('BsdfPrincipled', {'Base Color': (.55, .57, .58, 1), 'Roughness': .06, 'Coat Weight': 1.0}).outputs[0]}).outputs[0]); M['capclear'] = m
+    glow('opal', (1, .60, .28), 1.5); glow('mq', (1, .68, .40), .42); glow('coin', (1, .25, .03), 1.6); picture('outside', views.path('arcade'), emit=1.0)
     for i in range(8): picture(f'game{i}', f'{ROOT}/scene/art/game{i}.png', emit=.42)
     m, g = C.material('carpet'); p = g.pos(); x, y, _ = g.xyz(p); s = .34; a = lambda v: g.m('ABSOLUTE', g.m('SUBTRACT', g.m('FRACT', g.m('DIVIDE', v, s)), .5)); d = g.m('ADD', a(x), a(y)); k = g.m('MAXIMUM', g.m('LESS_THAN', d, .13), g.m('MULTIPLY', g.m('GREATER_THAN', d, .46), g.m('LESS_THAN', d, .54))); n = g.noise(p, 260, 3, .7); g.out(g.n('BsdfPrincipled', {'Base Color': g.vm('SCALE', g.mix(k, (.105, .014, .018), (.20, .095, .035)), scale=g.rng(n, .3, .7, .6, 1.2)), 'Roughness': .95, 'Sheen Weight': .3, 'Normal': bump(g, n, .8, .003)}).outputs[0]); M['carpet'] = m
     from rooms import workshop; keep = dict(M); workshop.own(); M['rain'] = M['rainpane']; M.update({k: v for k, v in keep.items() if k != 'rainpane'})
 
 
+def clear(name, c, ior, glow=None, s=0):
+    """Glass or a drink: it bends the view, and lets lamplight through instead of leaving a black shadow."""
+    m, g = C.material(name); q = g.n('BsdfGlass', {'Color': (*c, 1), 'IOR': ior, 'Roughness': 0.0}).outputs[0]
+    if glow: q = g.n('AddShader', {0: q, 1: g.n('Emission', {'Color': (*glow, 1), 'Strength': s}).outputs[0]}).outputs[0]
+    g.out(g.n('MixShader', {0: g.n('LightPath').outputs['Is Shadow Ray'], 1: q, 2: g.n('BsdfTransparent', {'Color': (*c, 1)}).outputs[0]}).outputs[0]); C.MT[name] = m
+def turned(P, n=7): return [(max(0, v.x), v.y) for v in curve([(r, z, 0) for r, z in P], n)]
 PROF = [(.10, 0), (.10, .10), (.0, .12), (0, .80), (-.055, .865), (-.055, .925), (.215, 1.045), (.275, 1.10), (.415, 1.735), (.235, 1.785), (.205, 1.81), (.205, 2.02), (.25, 2.06), (.82, 2.06), (.82, 0)]
 def sides(k, F, body='veneer', trim='skirt2', W=.37, t=.022):
     b = k.b; b.M = F
@@ -46,9 +53,41 @@ def machine(k, F, body, game, title):
 def stool(k, M):
     b = k.b; lathe(b, M, [(0, .56), (.165, .56), (.175, .58), (.17, .625), (.13, .640), (0, .642)], 'velvet', 36); lathe(b, M, [(.172, .567), (.179, .570), (.179, .580), (.172, .583)], 'brass2', 36); lathe(b, M, [(0, 0), (.17, 0), (.165, .015), (.03, .035), (.022, .06), (.022, .56), (0, .56)], 'steel', 30)
 def soda(k, M):
-    """Melon cream soda."""
-    b = k.b; lathe(b, M, [(0, 0), (.030, 0), (.031, .004), (.010, .010), (.008, .030), (.020, .042), (.031, .075), (.036, .150), (.0345, .150), (.029, .075), (.018, .046), (0, .040)], 'smoke', 40); lathe(b, M, [(0, .044), (.018, .049), (.0285, .077), (.0335, .132), (0, .132)], 'soda', 40); lathe(b, M @ Matrix.Translation((.003, 0, .146)), [(0, -.02), (.018, -.016), (.027, .0), (.022, .018), (.010, .026), (0, .027)], 'icecream', 28); lathe(b, M @ Matrix.Translation((-.012, -.012, .172)), [(0, -.010), (.008, -.006), (.0105, 0), (.007, .008), (0, .009)], 'redp', 20)
-    b.M = M; sweep(b, [(-.012, -.012, .18), (-.016, -.010, .195), (-.010, -.006, .212)], .0008, 'leafg', 6, 5); b.tube((.018, .010, .06), (.044, .016, .235), .003, 10, 'whitep'); lathe(b, M, [(0, -.004), (.046, -.004), (.047, -.002), (.046, 0), (0, 0)], 'paperw', 30)
+    """Melon cream soda: a footed tulip glass, ice under a scoop that has begun to melt, a cherry, a straw."""
+    b = k.b; O = turned([(.0285, .0), (.0305, .0022), (.022, .0052), (.0085, .0095), (.0068, .020), (.0076, .032), (.0165, .0415), (.0262, .060), (.0312, .088), (.0342, .120), (.0358, .1500)]); I = turned([(.0345, .1500), (.0327, .120), (.0296, .088), (.0246, .061), (.0150, .0440), (.004, .0405)]); lathe(b, M, [(0, .0008), (.024, .0008), *O, (.0352, .1512), *I, (0, .0403)], 'glassc', 72)
+    W = [(r - .0004, z) for r, z in reversed(I) if z < .1290]; lathe(b, M, [(0, .0407), *W, (W[-1][0] + .0004, .1300), (W[-1][0] - .0012, .1290), (0, .1288)], 'sodag', 72); k.done('soda_glass', smooth=80); b = k.b; r = random.Random(5)
+    for x, y, z, a in ((-.012, .008, .112, 20), (.012, .010, .107, 50), (.002, -.014, .114, 75), (-.004, .004, .088, 10)): b.M = M @ T(x, y, z, a, a * .7) @ Matrix.Rotation(a * .02, 4, 'Y'); b.bx(-.0088, .0088, -.0088, .0088, -.0088, .0088, 'icecube')
+    k.done('soda_ice', .0022, seg=3); b = k.b
+    for i in range(70): q, a = .030 * math.sqrt(r.random()), r.uniform(0, 7); z = r.uniform(.06, .128); q *= .55 + .45 * min(1, (z - .05) / .06); lathe(b, M @ T(q * math.cos(a), q * math.sin(a), z), [(0, -.0007), (.0007, 0), (0, .0007)], 'glassc', 6)
+    # the scoop: a ragged skirt where the spoon left it, ridges across the top
+    n, m = 96, 60; R = []
+    for j in range(m + 1):
+        t = math.pi * j / m; o = []
+        for i in range(n):
+            a = math.tau * i / n; v = Vector((math.sin(t) * math.cos(a), math.sin(t) * math.sin(a), -math.cos(t))); f = 1 + .045 * mn.noise(v * 2.2 + Vector((3, 1, 7))) + .030 * mn.noise(v * 7.5) * (1 - abs(v.z)) + .012 * mn.noise(Vector((v.x * 9, v.y * 26, v.z * 9))); s = math.exp(-((v.z + .52) / .16) ** 2); f += s * (.13 + .10 * mn.noise(Vector((math.cos(a) * 3.1, math.sin(a) * 3.1, 2)))); o.append(M @ (Vector((.002, .001, .1455)) + v * .0262 * f))
+        R.append(o)
+    b.M = Matrix(); b.loft(R, 'icecream', True, False); k.done('scoop', smooth=80); b = k.b
+    C_ = M @ T(-.010, -.011, .1765); lathe(b, C_, [(.0092 * math.sin(math.pi * i / 22) * (1 + .05 * math.cos(math.pi * i / 22)), -.0088 * math.cos(math.pi * i / 22) - (.0022 * math.exp(-((22 - i) / 2.2) ** 2))) for i in range(23)], 'redp', 40); b.M = Matrix(); sweep(b, [C_ @ Vector(p) for p in ((0, 0, .006), (-.003, .001, .018), (-.001, .003, .030), (.007, .005, .041))], lambda t: .0007 + .0005 * t ** 4, 'leafg', 8, 8)
+    b.M = M; b.tube((.012, .008, .070), (.036, .014, .232), .0030, 18, 'whitep'); [b.tube((.012 + .024 * t, .008 + .006 * t, .070 + .162 * t), (.012 + .024 * (t + .03), .008 + .006 * (t + .03), .070 + .162 * (t + .03)), .00306, 18, 'redp') for t in (.62, .72, .82, .92)]; k.done('soda_top', smooth=60); b = k.b
+    lathe(b, M, [(0, -.004), (.045, -.004), (.0465, -.0035), (.0470, -.002), (.0465, -.0005), (.045, 0), (0, 0)], 'paperw', 72)
+def rolled(b, x0, x1, y0, y1, z0, z1, r, mat, n=8):
+    """An upholstered block: every edge a full round, the faces a little proud."""
+    c = Vector(((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2)); h = Vector(((x1 - x0) / 2, (y1 - y0) / 2, (z1 - z0) / 2)); R = []; e = .012
+    for j in range(2 * n + 2):
+        t = -math.pi / 2 + math.pi * (j if j <= n else j - 1) / (2 * n); cz = (h.z - r) * (-1 if j <= n else 1); q = []; ring = []
+        for k_, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))):
+            for i in range(n + 1): a = math.pi / 2 * (k_ + i / n); ring.append(c + Vector((sx * (h.x - r) + r * math.cos(t) * math.cos(a), sy * (h.y - r) + r * math.cos(t) * math.sin(a), cz + r * math.sin(t))))
+        R.append(ring)
+    K = b.M; top = [[c + (v - c) * Vector((s, s, 1)) + Vector((0, 0, u * e * (1 - s * s))) if False else Vector((c.x + (v.x - c.x) * s, c.y + (v.y - c.y) * s, v.z + u * e * (1 - s * s))) for v in R[i]] for i, u in ((-1, 1), (0, 0)) for s in (1, .8, .55, .3, .02)]; R = [[K @ v for v in q] for q in R]; b.M = Matrix(); b.loft(R, mat, True, False); b.loft([[K @ v for v in q] for q in top[:5]], mat, True, True); b.loft([[K @ v for v in q] for q in top[5:]][::-1], mat, True, True); b.M = K
+def around(b, x0, x1, y0, y1, z, r, mat, rad=.0065):
+    """Piping: a cord round the edge of a cushion."""
+    P = [Vector((sx * 0 + (x1 - r if sx > 0 else x0 + r) + r * math.cos(a), (y1 - r if sy > 0 else y0 + r) + r * math.sin(a), z)) for q, (sx, sy) in enumerate(((1, 1), (-1, 1), (-1, -1), (1, -1))) for a in (math.pi / 2 * (q + i / 6) for i in range(7))]; sweep(b, P + [P[0]], rad, mat, 10, 1, False)
+def booth(k, F):
+    """One bench of the booth; its back is at +x, the table at -x. Vinyl over foam: channels down the back, piping along the seams, a kick board."""
+    W = .42; b = k.b; b.M = F; b.bx(-.215, .25, -W + .02, W - .02, .0, .13, 'skirt2'); b.bx(-.235, .265, -W + .005, W - .005, .13, .30, 'panelw'); b.bx(.215, .275, -W + .004, W - .004, .30, 1.04, 'panelw'); k.done('booth_frame', .006, seg=3)
+    b = k.b; b.M = F; rolled(b, -.262, .235, -W, W, .300, .455, .042, 'vinyl'); n = 6; w = 2 * W / n
+    for i in range(n): y = -W + w * i; rolled(b, .120, .222, y + .001, y + w - .001, .440, 1.010, .036, 'vinyl')
+    rolled(b, .118, .285, -W - .004, W + .004, .985, 1.062, .034, 'vinyl'); k.done('booth', smooth=70); b = k.b; b.M = F; [around(b, -.2655, .238, -W - .0035, W + .0035, z, .046, 'piping') for z in (.342, .415)]; sweep(b, [(.112, -W - .006, .999), (.112, 0, .999), (.112, W + .006, .999)], .0062, 'piping', 10, 6); k.done('booth_piping', smooth=60)
 def tablelamp(k, M):
     b = k.b; lathe(b, M, [(0, 0), (.060, 0), (.058, .010), (.018, .018), (.012, .05), (.012, .20), (0, .20)], 'brass2', 32); lathe(b, M, [(0, .288)] + [(.108 * math.sin(t), .190 + .098 * math.cos(t)) for t in (i * math.pi / 24 for i in range(1, 13))] + [(.100, .186), (0, .20)], 'opal', 44); p = M @ Vector((0, 0, .15)); k.lamp(p + Vector((0, 0, .02)), p - Vector((0, 0, 1)), 11, (1, .60, .30), .06, kind='POINT', glossy=False)
 def pendant(k, x, y, z, power=9):
@@ -64,13 +103,14 @@ def build(k, view):
     b.cur_seed = .3; b.bx(-5, 5, y1 - .05, y1, .80, .845, 'panelw'); b.bx(-5, 5, y1 - .035, y1, 0, .12, 'skirt2'); k.done('shell', .003); b = k.b; b.M = Z
     # the window on the street, with short curtains
     n = 4; [b.bx(x - .022, x + .022, y1 - .03, y1 + .05, wz0, wz1, 'skirt2') for x in np.linspace(wx0, wx1, n + 1)]; [b.bx(wx0, wx1, y1 - .03, y1 + .05, z - .022, z + .022, 'skirt2') for z in (wz0, 1.86, wz1)]; b.bx(wx0 - .06, wx1 + .06, y1 - .13, y1, wz0 - .03, wz0, 'panelw'); k.done('frames', .003); b = k.b; b.M = Z
-    b.nquad((wx0, y1 + .01, wz0), (wx1, y1 + .01, wz0), (wx1, y1 + .01, wz1), (wx0, y1 + .01, wz1), 'rain'); b.nquad((-8.6, 8, -.8), (.8, 8, -.8), (.8, 8, 6.9), (-8.6, 8, 6.9), 'outside'); b.tube((wx0 - .05, y1 - .07, wz1 + .02), (wx1 + .05, y1 - .07, wz1 + .02), .010, 12, 'brass2')
+    b.nquad((wx0, y1 + .01, wz0), (wx1, y1 + .01, wz0), (wx1, y1 + .01, wz1), (wx0, y1 + .01, wz1), 'rain'); views.card(b, 'arcade'); b.tube((wx0 - .05, y1 - .07, wz1 + .02), (wx1 + .05, y1 - .07, wz1 + .02), .010, 12, 'brass2')
     for a, c in ((wx1 - .34, wx1 + .02), (wx0 - .02, wx0 + .34)): P = [(a + (c - a) * i / 60, y1 - .075 - .020 * math.sin(i * .95) - .008 * math.sin(i * .37)) for i in range(61)]; [b.quad((*p, wz0 - .02), (*q, wz0 - .02), (*q, wz1 + .01), (*p, wz1 + .01), 'curtain') for p, q in zip(P, P[1:])]
     k.done('window', smooth=60)
     # the booth
     tx, ty = -1.60, 2.35; b = k.b; b.M = Z; b.bx(tx - .42, tx + .42, ty - .30, ty + .30, .700, .728, 'tablew'); k.done('table', .006, seg=3); b = k.b; lathe(b, T(tx, ty, 0), [(0, 0), (.20, 0), (.19, .018), (.035, .04), (.028, .70), (0, .70)], 'iron', 30); b.M = Z
-    for s in (-1, 1): x = tx + s * .80; b.bx(x - .26, x + .26, ty - .42, ty + .42, .10, .45, 'velvet'); b.bx(x + s * .20 - .06, x + s * .20 + .06, ty - .42, ty + .42, .45, 1.02, 'velvet'); b.bx(x + s * .20 - .075, x + s * .20 + .075, ty - .44, ty + .44, 1.02, 1.05, 'panelw')
-    k.done('booth', .03, seg=4); tablelamp(k, T(tx + .10, ty + .12, .728)); mug(k, T(tx - .16, ty - .10, .728, 200), 'cream', .040, .062); mug(k, T(tx + .24, ty - .14, .728, 20), 'cream', .040, .062); b = k.b; b.M = T(tx - .02, ty - .16, .7285, 12); b.bx(-.10, .10, -.07, .07, 0, .012, 'kraft'); b.bx(-.095, .095, -.066, .066, .002, .0135, 'paperw'); k.done('on_table', smooth=40)
+    k.done('foot_rail', smooth=40)
+    for s in (-1, 1): booth(k, T(tx + s * .80, ty, 0, 0 if s > 0 else 180))
+    tablelamp(k, T(tx + .10, ty + .12, .728)); mug(k, T(tx - .16, ty - .10, .728, 200), 'cream', .040, .062); mug(k, T(tx + .24, ty - .14, .728, 20), 'cream', .040, .062); b = k.b; b.M = T(tx - .02, ty - .16, .7285, 12); b.bx(-.10, .10, -.07, .07, 0, .012, 'kraft'); b.bx(-.095, .095, -.066, .066, .002, .0135, 'paperw'); k.done('on_table', smooth=40)
     # the back of the room, right: two machines, one of them taken
     machine(k, T(1.42, 2.22, 0, -7), 'veneer', 3, '鯉伝'); machine(k, T(2.26, 2.16, 0, -12), 'teal', 7, '夜霧'); stool(k, T(1.36, 1.66, 0)); k.done('stool', smooth=40); life.place(k.col, 'in_a', 2.13, 1.72, 176, 0).lightgroup = k.room
     # beside the player
@@ -80,12 +120,20 @@ def build(k, view):
     pendant(k, -1.60, 2.20, 1.95, 48); pendant(k, 1.75, 1.75, 2.08, 46); k.done('pendants', smooth=40); plant(k, T(-.72, 2.80, 0))
     # soft light: the room, the window, the marquee on the deck
     k.lamp((-2.2, 3.3, 1.7), (-.9, .4, .6), 60, (.42, .72, 1), 2.4, 1.3); k.lamp((.2, -1.6, 2.6), (0, .6, .9), 95, (1, .70, .44), 1.6, .8, glossy=False); k.lamp((0, .20, 1.79), (0, .02, .9), 2.2, (1, .72, .45), .5, .04, glossy=False); k.lamp((0, 1.4, 2.7), (0, 1.9, 0), 95, (1, .62, .36), 3.6, 1.4, glossy=False)
+def heap(n, R, hx, y0, y1, z0):
+    """Balls poured into a box, computed: they fall, push each other apart and come to rest. -> their centres"""
+    r = np.random.default_rng(8); lo = np.array([-hx + R, y0 + R, z0 + R]); hi = np.array([hx - R, y1 - R, 9.0]); P = np.stack([r.uniform(lo[0], hi[0], n), r.uniform(lo[1], hi[1], n), z0 + R + np.arange(n) * .013 + r.uniform(0, .02, n)], 1); V = np.zeros_like(P); dt = .004
+    for step in range(2600):
+        V[:, 2] -= 9.8 * dt; V *= .995 if step < 2000 else .97; Q = P + V * dt
+        for _ in range(6):
+            d = Q[:, None] - Q[None]; L = np.sqrt((d ** 2).sum(-1)) + np.eye(n); o = np.where(L < 2 * R, (2 * R - L) / L * .5, 0) * (1 - np.eye(n)); Q += (d * o[..., None]).sum(1) * .62; Q = np.clip(Q, lo, hi)
+        V = (Q - P) / dt; V *= np.minimum(1, 1.5 / (np.linalg.norm(V, axis=1, keepdims=True) + 1e-9)); P = Q
+    return [Vector(p) for p in P]
 def capsule(k, M):
     """A capsule-toy machine."""
     b = k.b; b.M = M; b.bx(-.16, .16, 0, .30, .52, .80, 'oxide'); b.bx(-.16, .16, 0, .30, 1.16, 1.20, 'oxide'); b.bx(-.13, .13, .03, .27, 0, .52, 'iron'); k.done('cap_box', .008, seg=3); b = k.b; b.M = M; [b.bx(x - .008, x + .008, y - .008, y + .008, .80, 1.16, 'steel') for x in (-.15, .15) for y in (.01, .29)]; [b.quad(*q, 'smoke') for q in (((-.15, .006, .80), (.15, .006, .80), (.15, .006, 1.16), (-.15, .006, 1.16)), ((-.154, .30, .80), (-.154, 0, .80), (-.154, 0, 1.16), (-.154, .30, 1.16)))]
-    r = random.Random(2)
-    for j in range(5):
-        for i in range(20): c = r.choice(('redp', 'yellowp', 'bluep', 'greenp', 'whitep', 'orangep')); R = .031; q = M @ Matrix.Translation((-.115 + .058 * (i % 5) + .012 * (j % 2), .04 + .066 * (i // 5), .832 + .054 * j)) @ Matrix.Rotation(r.uniform(0, 6), 4, 'X') @ Matrix.Rotation(r.uniform(0, 6), 4, 'Y'); P = [(R * math.sin(t * math.pi / 10), -R * math.cos(t * math.pi / 10)) for t in range(11)]; lathe(b, q, P[:6], c, 18); lathe(b, q, P[5:], 'clearp', 18)
+    for p, c, q in zip(heap(92, .0305, .143, .008, .292, .805), itertools.cycle(('redp', 'yellowp', 'bluep', 'greenp', 'orangep', 'whitep', 'redp', 'bluep', 'yellowp')), range(99)):
+        r = random.Random(q); R = .0305; X = M @ Matrix.Translation(p) @ Matrix.Rotation(r.uniform(0, 6.3), 4, 'Z') @ Matrix.Rotation(math.acos(r.uniform(-1, 1)), 4, 'X'); P = [(R * math.sin(t * math.pi / 28), -R * math.cos(t * math.pi / 28)) for t in range(29)]; lathe(b, X, P[:15] + [(R * .97, .0), (R * .93, -R * .2), (R * .6, -R * .74), (0, -R * .93)], c, 40); lathe(b, X, P[14:], 'capclear', 40); lathe(b, X, [(R * 1.012, -.0022), (R * 1.022, 0), (R * 1.012, .0022)], 'capclear', 40); b.M = X @ T(0, 0, .004, 30 * q, 25); b.bx(-.010, .010, -.008, .008, -.012, .010, ('paperw', 'redp', 'greenp', 'bluep', 'yellowp')[(q * 7) % 5])
     knob(b, M, 0, .67, .034, .022, 90, 0, 'chrome2', 'steel'); b.M = M; b.bx(-.045, .045, -.004, .001, .545, .600, 'black'); b.bx(-.11, .11, -.003, .001, .735, .785, 'cream'); C.text(b, 'ガチャ 200円', (0, -.0036, .760), (1, 0, 0), (0, 0, 1), .026, 'inkr', bold=.01); k.done('capsules', smooth=40)
 def plant(k, M):
     b = k.b; lathe(b, M, [(0, 0), (.12, 0), (.16, .28), (.15, .28), (0, .24)], 'cream', 32); r = random.Random(4); b.M = M

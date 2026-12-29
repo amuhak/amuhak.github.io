@@ -1,9 +1,9 @@
 """LockIn: a classroom after hours. Every tube is on, the windows are black, the chairs are up. The board and the shelf are paper surfaces, so nothing may stand in front of them;
 the left tube over the board is the `live` light: src/shops/school/tube.js makes it flicker. The board hangs on the wall y = 0; the viewer stands at y = -D."""
-from kit import *; from rooms.parts import *
+from kit import *; from rooms.parts import *; from rooms import views
 WHITE = (.90, 1, .95)
 def own():
-    M = C.MT; picture('timetable', f'{ROOT}/scene/art/timetable.png', .7, k=.9); picture('outside', f'{ROOT}/.work/outside.png', emit=.13); M['chalk'] = pbr('chalk', (.96, .95, .93), .72, .25); plastic('chalkw', (.78, .78, .75), .9); plastic('chalky', (.72, .55, .12), .9); plastic('chalkp', (.68, .28, .30), .9)
+    M = C.MT; picture('timetable', f'{ROOT}/scene/art/timetable.png', .7, k=.9); picture('outside', views.path('school'), emit=.32); M['chalk'] = pbr('chalk', (.96, .95, .93), .72, .25); plastic('chalkw', (.78, .78, .75), .9); plastic('chalky', (.72, .55, .12), .9); plastic('chalkp', (.68, .28, .30), .9)
     timber('deskw', (.40, .255, .125), (.27, .155, .068), .30, coat=.5); timber('plyw', (.36, .22, .105), (.25, .14, .06), .38, coat=.35); timber('stage', (.25, .145, .070), (.15, .080, .036), .34, coat=.4); paint('tubeg', (.21, .23, .23), .32, grain=.05, dirt=.2); paint('cabinet', (.29, .315, .30), .40, grain=.08, dirt=.16); metal('sash', (.52, .53, .54), .38, 'z')
     plastic('ceil', (.50, .51, .48), .9); plastic('terra', (.33, .115, .050), .75, dirt=.6); plastic('soil', (.035, .024, .016), .95, grain=.8); plastic('dry', (.24, .155, .050), .75); plastic('leaf', (.085, .15, .035), .55); plastic('felt', (.05, .06, .14), .95, grain=.6); plastic('clockw', (.62, .62, .58), .4); glow('tube', WHITE, 9); m, g = C.material('tubel'); g.out(g.n('BsdfPrincipled', {'Base Color': (.62, .64, .62), 'Roughness': .3, 'Emission Color': (*WHITE, 1), 'Emission Strength': 9}).outputs[0]); M['tubel'] = m      # pale glass when it is out
     # wall: gloss green below, off-white above, a dark line between
@@ -117,15 +117,15 @@ def build(k, view):
         b = k.b; b.M = Z
         for a, c in ((-2.36, -.34), (-4.64, -2.62), (-6.9, -4.90)):
             m = (a + c) / 2; [b.bx(X - .075, X - .035, y_ - .018, y_ + .018, s0, s1, 'sash') for y_ in (a + .018, m - .018, m + .018, c - .018)]; [b.bx(X - .080, X - .030, a, c, z - .02, z + .02, 'sash') for z in (s0 + .02, s1 - .02)]; b.bx(X - .075, X - .035, a, c, 1.985, 2.015, 'sash'); b.bx(X - .034, X - .022, m - .01, m + .014, 1.44, 1.52, 'chrome2')
-        k.done('sashes', .002); b = k.b; b.M = Z; b.nquad((X - .055, -6.9, s0), (X - .055, -.34, s0), (X - .055, -.34, s1), (X - .055, -6.9, s1), 'nightpane'); b.nquad((-6.2, 1, -4), (-6.2, 18, -4), (-6.2, 18, 10.4), (-6.2, 1, 10.4), 'outside'); b.face(b.verts(((-6.2, -16, -4), (-6.2, 1, -4), (-6.2, 1, 10.4), (-6.2, -16, 10.4))), 'outside', [(1, 0), (0, 0), (0, 1), (1, 1)]);  b.tube((X + .06, -9, 2.52), (X + .06, 0, 2.52), .011, 12, 'alu'); k.done('glass', smooth=60)
+        k.done('sashes', .002); b = k.b; b.M = Z; b.nquad((X - .055, -6.9, s0), (X - .055, -.34, s0), (X - .055, -.34, s1), (X - .055, -6.9, s1), 'nightpane'); views.card(b, 'school'); b.tube((X + .06, -9, 2.52), (X + .06, 0, 2.52), .011, 12, 'alu'); k.done('glass', smooth=60)
         for i, y_ in enumerate((-.40, -2.30, -2.72)): curtain(k, X + .02, y_, .80, 2.51, .30, i)
         plant(k, T(X + .085, -1.50, s0, 40)); b = k.b; b.M = Z
         for i in range(15): b.bx(X + .02, X + .10, -2.2 + .10 * i, -2.13 + .10 * i, .14, .74, 'cream')      # radiator
         b.tube((X + .06, -2.3, .18), (X + .06, -.6, .18), .012, 10, 'cream'); b.tube((X + .06, -2.3, .70), (X + .06, -.6, .70), .012, 10, 'cream'); k.done('radiator', .008, seg=3)
-        # desks: d is how far from the viewer; the near ones have their chairs up
-        for i, (x, d, up) in enumerate(((-.86, 1.80, 1), (-.84, 2.62, 0), (-.86, 3.42, 0), (1.14, 1.80, 1), (1.53, 2.55, 1), (2.02, 1.80, 1), (2.40, 2.55, 1), (-1.0, .9, 1))):
+        # desks: d is how far from the viewer. A chair is up only where all of it is in the picture, seat and legs: nearer, its legs are four poles from nowhere
+        for i, (x, d, up) in enumerate(((-.86, 1.80, None), (-.84, 2.62, 1), (-.86, 3.42, 0), (1.14, 1.72, None), (1.375, 2.62, 1), (2.02, 1.80, None), (2.22, 2.62, 1))):
             M = T(x + r.uniform(-.015, .015), d - D, 0, r.uniform(-2.5, 2.5)); desk(k, M, i)
             if up: chair(k, M @ T(r.uniform(-.03, .03), .02, 1.135) @ Matrix.Rotation(math.pi, 4, 'X'), i)
-            else: chair(k, M @ T(.0, -.24 if d < 3 else -.30, 0, 0 if d < 3 else 16), i)
+            elif up == 0: chair(k, M @ T(.0, -.24 if d < 3 else -.30, 0, 0 if d < 3 else 16), i)
     else:
         b = k.b; b.M = Z; b.quad((X, -9, 0), (X, 0, 0), (X, 0, CZ), (X, -9, CZ), 'wallp'); k.done('side')
