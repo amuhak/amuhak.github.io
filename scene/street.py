@@ -114,6 +114,8 @@ def build(out, view='land'):
     C.street = street; shops.install(col['Shops']); R.build_road(col['Road']); C.build_city(col['City'], ('street',)); interiors.finish(col['City']); great_lantern(col['City']); life.strings(col['City']); os.environ.get('COOL') != '0' and life.mercury(col['Shops']); life.street(col['Shops']); shop_signs(col['Shops']); name_sign(col['Shops'], NAME[view]); link_signs(col['Shops'], view)
     asphalt.relief(bpy.data.objects['Road']); asphalt.glow(); bpy.data.objects.remove(bpy.data.objects['Studs'])      # the studs read as litter up close
     for n in ('City_red', 'City_cyan', 'City_portal', 'City_exit', 'City_v1', 'City_v2', 'City_v3', 'City_v4', 'City_v5', 'City_teal'): bpy.data.objects.remove(bpy.data.objects[n])
+    for v in bpy.data.objects['Street_overhead'].data.vertices:      # the railway's two girders far down the street hung into the word OBORO
+        if -198 < v.co.y < -186 and v.co.z < 16.5: v.co.z = 17.02
     if os.environ.get('COOL') != '0': l = bpy.data.objects['City_mag'].data; l.color = (.04, .60, .78); l.energy = 7200; a = bpy.data.objects['City_amb']; a.rotation_euler = (Vector((0, -104, 0)) - a.location).to_track_quat('-Z', 'Y').to_euler()      # the film's pink wash on the second half becomes blue-green, and the amber one starts behind it
     for m in bpy.data.materials: m.cycles.emission_sampling = 'NONE'
     vl = sc.view_layers[0]; keys = ['city', 'name', 'live', *SIGNS, *LINKS]

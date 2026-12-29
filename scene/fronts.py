@@ -112,6 +112,9 @@ def bring(k, name):
     street = {m.name: m for m in bpy.data.materials}; mats(); importlib.import_module(f'rooms.{name}').own(); SH.mats(); fresh = dict(C.MT); before = set(bpy.data.materials)
     with bpy.data.libraries.load(f'{ROOT}/.work/room_{name}_{VIEW}.blend') as (a, b): b.objects = list(a.objects)
     room = [o for o in b.objects if o and o.type in ('MESH', 'LIGHT')]; [k.col.objects.link(o) for o in room]; own = {re.sub(r'\.\d{3}$', '', m.name): m for m in bpy.data.materials if m not in before}; C.MT.clear(); C.MT.update(street | fresh | own)
+    if name == 'station':      # the page draws the train and the rain on two panes: from the street they are not there, and the still rain is
+        for o in [o for o in room if o.name.startswith(('Live_track', 'Live_wall'))]: room.remove(o); bpy.data.objects.remove(o)
+        for o in room: o.hide_render &= not o.name.startswith('rain')
     f = LOT[name][3]; cam = Vector(layout.CAMS[f'{name}_{VIEW}']['loc']); x0, x1 = span(name)
     def closer(test, ax, to):      # the view out of a window: closer, and exactly as large from where the walk ends
         for o in room:
@@ -237,7 +240,6 @@ def station(k, S):
     piers(k, x0, x1, f, 2.86, 'gtile', .34); b = k.b; b.M = Matrix(); b.bx(x0 + .34, x1 - .34, f - .02, f + .32, 2.76, 2.86, 'steel'); k.done('lintel', .003)
     # sign: a plain lit band, and the loop itself in neon
     b = k.b; b.M = Matrix(); b.bx(x0 + .1, x1 - .1, f - .20, f, 3.02, 3.92, 'enamel2'); b.nquad((x0 + .14, f - .205, 3.06), (x1 - .14, f - .205, 3.06), (x1 - .14, f - .205, 3.88), (x0 + .14, f - .205, 3.88), 'signw'); b.bx(x0 + .14, x1 - .14, f - .208, f - .205, 3.10, 3.20, 'tealw'); C.text(b, '朧駅', (-.55, f - .210, 3.56), (1, 0, 0), (0, 0, 1), .46, 'ink', bold=.014); C.text(b, 'Oboro Station', (1.35, f - .210, 3.63), (1, 0, 0), (0, 0, 1), .21, 'ink', bold=.012); C.text(b, '環状線  Loop Line', (1.35, f - .210, 3.38), (1, 0, 0), (0, 0, 1), .135, 'ink', bold=.01); k.done('band', .004); b = k.b; b.M = Matrix(); lathe(b, T(-2.18, f - .208, 3.53, 0, 90), [(0, 0), (.32, 0), (.32, .008), (0, .008)], 'bake', 48); b.M = Matrix(); C.ring(b, (-2.18, f - .235, 3.53), (1, 0, 0), (0, 0, 1), .235, .020, 't_cyan', 48); C.ring(b, (-2.18, f - .235, 3.53), (1, 0, 0), (0, 0, 1), .165, .012, 't_amber', 48); k.done('loop'); k.lamp((0, f - .5, 3.5), (0, f - 4, 0), 26, (.80, .96, 1), 4.6, .6, glossy=False)
-    b = k.b; b.M = Matrix(); b.face(b.verts([(11.6, 9, -1), (11.6, -.9, -1), (11.6, -.9, 17), (11.6, 9, 17)]), 'outside', [(1, 0), (.72, 0), (.72, 1), (1, 1)]); k.done('outside_near')      # the city goes on beside the platform
     # hall
     b = k.b; b.M = Matrix(); q = b.quad; X = x1 - .06
     q((-X, f, 0), (X, f, 0), (X, p0, 0), (-X, p0, 0), 'wetc'); q((-W, p0, 0), (W, p0, 0), (W, p1 + .02, 0), (-W, p1 + .02, 0), 'wetc'); q((-X, p0, 2.86), (X, p0, 2.86), (X, f, 2.86), (-X, f, 2.86), 'duct'); q((-W, p1, 2.70), (W, p1, 2.70), (W, p0, 2.70), (-W, p0, 2.70), 'duct'); q((-X, f + .3, 0), (-X, p0, 0), (-X, p0, 2.86), (-X, f + .3, 2.86), 'gtile'); q((X, p0, 0), (X, f + .3, 0), (X, f + .3, 2.86), (X, p0, 2.86), 'gtile')

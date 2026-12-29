@@ -32,10 +32,11 @@ AT = {
     (1, -39.2, 4.42): None, (1, -48.7, 4.42): None, (1, -61.1, 4.42): None, (-1, -51.0, 4.42): None, (-1, -74.1, 4.42): None, (1, -82.5, 4.42): None,      # another shop's name over a door that has its own
     (-1, -45.3, 4.42): None,      # the bookshop's board says it already
     (-1, -80.5, 4.42): ('囲碁・将棋', 'box', 'teal', None), (-1, -18.4, 4.42): ('ASAGIRI', 'box', 'amber', None), (-1, -96.7, 4.42): ('AMANOGAWA', 'box', 'cyan', None), (1, -102.6, 4.42): ('TSUBAME', 'box', 'mag', None),      # said twice in one view
+    (-1, -30.8, 8.3): ('銀河', 'box', 'amber', None), (1, -78.8, 8.3): ('月光', 'box', 'amber', None), (-1, -100.8, 9.5): ('千鳥', 'box', 'mag', None), (-1, -54.8, 10.6): ('回転寿司', 'neon', 'red', None), (1, -106.2, 9.5): ('青葉堂', 'box', 'gold', None),
 }
 COOL = {      # between the night school and the job office the street turns blue-green, against the warm end
     (1, -56.8, 5.9): ('歯科', 'box', 'cyan', None), (1, -56.8, 11.1): ('霧ノ湯', 'box', 'teal', None), (1, -56.8, 13.5): ('湯', 'box', 'cool', None), (1, -64.8, 5.9): ('質', 'box', 'cyan', None), (1, -64.8, 12.2): ('雨屋', 'box', 'teal', None), (1, -68.6, 4.42): ('KOI-9', 'box', 'teal', None), (1, -75.6, 4.42): ('24H', 'neon', 'cyan', None),
-    (1, -78.8, 5.9): ('酒', 'neon', 'teal', None), (1, -78.8, 8.3): ('雷電', 'box', 'cool', None), (1, -79.4, 5.9): ('麺', 'box', 'cool', None), (1, -79.4, 7.0): ('夜光薬局', 'box', 'teal', None), (1, -79.4, 14.6): ('麺', 'box', 'cyan', None),
+    (1, -78.8, 5.9): ('酒', 'neon', 'teal', None), (1, -78.8, 8.3): ('月光', 'box', 'cool', None), (1, -79.4, 5.9): ('麺', 'box', 'cool', None), (1, -79.4, 7.0): ('夜光薬局', 'box', 'teal', None), (1, -79.4, 14.6): ('麺', 'box', 'cyan', None),
     (-1, -64.8, 5.9): ('雨屋', 'box', 'cool', None), (-1, -64.8, 12.2): ('麻雀', 'box', 'teal', None), (-1, -68.1, 4.42): ('カラオケ', 'neon', 'cyan', None), (-1, -76.8, 5.9): ('月日堂', 'box', 'cool', None), (-1, -77.5, 7.0): ('BAR', 'box', 'teal', None), (-1, -77.5, 10.5): ('湯', 'neon', 'teal', None), (-1, -77.5, 11.6): ('古書', 'neon', 'cyan', None),
 }
 KEEP = ('珈琲水鏡', '義肢工房', '夢ノ宿', '電氣鯉', '記憶買取', '天外', '雷電', '水鏡')      # the film's own signs further down the street
