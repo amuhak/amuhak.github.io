@@ -21,6 +21,7 @@ async function start() {
 }
 /** The way to the graphics chip: WebGPU where it works, else WebGL. not: why WebGPU is out of the question; tries: for a browser that has to start its graphics afresh after a crash, and has no WebGL to give until then. */
 async function open(not, tries = 0) {
+    if (!want && !navigator.gpu) not ||= 'no WebGPU';
     if (!not && want !== 'webgl') { const gpu = await import('./live/gpu.js'); try { return L.T = await gpu.open(canvas, want === 'webgpu'); } catch (e) { if (want) throw e; not = e.message; } finally { L.chip = gpu.chip; } }
     L.why = not; const { Tracer } = await import('./live/tracer.js'); for (;; await rest(500)) try { return L.T = new Tracer(canvas); } catch (e) { if (!tries--) throw e; }
 }
@@ -73,7 +74,7 @@ function frame() {
 async function test() {
     L.test = L.tested = true; const { T } = L, ch = new MessageChannel(), turn = () => new Promise(q => { ch.port1.onmessage = q; ch.port2.postMessage(0); }), done = async q => { while (q?.length) if (T.done(q[0][0])) q.shift(); else await turn(); }, rays = async () => { T.ask = null; T.count(); for (;;) { const r = T.count(); if (r) return r.rays; await turn(); } };
     try {
-        await done(L.sent); const a = await rays(), t0 = performance.now(); let shown = t0, q = [], rows = Math.max(4, Math.min(T.h * 16, 16 / L.cost)), sum = 0; while (performance.now() - t0 < 3000 && !L.stop && !T.lost()) { if (!q.length && sum) rows = Math.min(T.h * 16, rows * 1.3); if (q.length < 6) { const n = Math.round(rows);      // enough on the way that the chip never waits for the news to get here and back
+        await done(L.sent); const a = await rays(), t0 = performance.now(); let shown = t0, q = [], rows = Math.max(4, Math.min(T.h * 16, 16 / L.cost)), sum = 0; while (performance.now() - t0 < 3000 && !L.stop && !T.lost()) { if (!q.length && sum) rows = Math.min(T.h * 16, rows * 1.3); if (q.length < 6) { const n = Math.max(1, Math.round(rows / T.step)) * T.step;      // enough on the way that the chip never waits for the news to get here and back
             T.add(n); sum += n; q.push([T.mark(), performance.now()]); } else await turn(); while (q.length && T.done(q[0][0])) { const [, at] = q.shift(); if (performance.now() - at > 300) rows = Math.max(4, rows * .8); } if (performance.now() - shown > 120) { shown = performance.now(); T.show(L.cut); $('#count').textContent = 'Counting rays, flat out'; await new Promise(requestAnimationFrame); } }
         await done(q); const took = performance.now() - t0; const b = L.stop ? null : await rays(), s = (performance.now() - t0) / 1000; if (b === null || T.lost()) { L.tested = false; return; } L.rate = (b - a) / s; L.cost = took / sum; score();
     } finally { L.test = L.stop = false; L.told = 0; L.dirty = true; ch.port1.close(); }
