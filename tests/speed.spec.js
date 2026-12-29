@@ -1,0 +1,14 @@
+import { test, expect } from '@playwright/test';
+// The speed test's page. Its letter box is played by the test: nothing here reaches the network.
+async function box(page, answer = 204) { const got = []; await page.route(/^https:/, r => { const q = r.request(); if (q.method() === 'POST') got.push(JSON.parse(q.postData())); return r.fulfill({ status: q.method() === 'OPTIONS' ? 204 : answer, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'content-type' } }); }); return got; }
+test('says beforehand what it sends, and stays out of search engines', async ({ page }) => {
+    const got = await box(page); await page.goto('/speed.html'); await expect(page.locator('meta[name=robots]')).toHaveAttribute('content', /noindex/); await expect(page.locator('#start .small')).toContainText(/device model, browser, screen size, graphics chip/); await expect(page.locator('#go')).toBeVisible(); await page.waitForTimeout(500); expect(got).toHaveLength(0);
+    await page.goto('/'); expect(await page.locator('a[href*="speed"]').count()).toBe(0);
+});
+test('measures the real page, shows the result and sends it once', async ({ page, context }) => {
+    const got = await box(page); await page.goto('/speed.html?only=load,street,unpack'); await page.click('#go'); await expect(page.locator('#site')).toBeVisible(); await expect(page.locator('#sent')).toContainText('Sent', { timeout: 80_000 }); await expect(page.locator('#end dl div')).toHaveCount(3); expect(got).toHaveLength(1);
+    const [run] = got; expect(run.id).toMatch(/^[a-z0-9]{8}$/); expect(run.v).toBe(1); expect(run.parts.map(p => p.k)).toEqual(['load', 'street', 'unpack']); expect(run.parts[1].ms).toBeGreaterThan(0); expect(run.parts[2].sizes.map(z => z.w)).toEqual([1280, 2560, 3840]); expect(run.device.screen).toHaveLength(2); expect(JSON.stringify(run).length).toBeLessThan(24_000); expect(await context.cookies()).toHaveLength(0);
+});
+test('offers to send again when the letter box is shut', async ({ page }) => {
+    await box(page, 503); await page.goto('/speed.html?only=unpack'); await page.click('#go'); await expect(page.locator('#resend')).toBeVisible({ timeout: 60_000 }); const got = await box(page); await page.click('#resend'); await expect(page.locator('#sent')).toContainText('Sent'); expect(got).toHaveLength(1);
+});

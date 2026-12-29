@@ -1,4 +1,5 @@
 const path = require('path');
+const webpack = require('webpack');
 const CssMin = require('css-minimizer-webpack-plugin');
 const TerserPlugin = require("terser-webpack-plugin");
 const MiniCssExtractPlugin = require('mini-css-extract-plugin');
@@ -6,6 +7,9 @@ const HtmlWebpackPlugin = require('html-webpack-plugin');
 const HtmlMinimizerPlugin = require('html-minimizer-webpack-plugin');
 const CopyWebpackPlugin = require('copy-webpack-plugin');
 const InlineCss = require('html-inline-css-webpack-plugin').default;
+
+let build = process.env.CF_PAGES_COMMIT_SHA || '';      // the speed test says which version it measured
+try { build ||= require('child_process').execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString(); } catch { /* not a git folder */ }
 
 module.exports = {
     mode: 'production', // or 'development' or 'none'
@@ -15,6 +19,7 @@ module.exports = {
         projects: './src/projects.js',
         about: './src/about.js',
         traced: './src/traced.js',
+        speed: './src/speed.js',
     },
     output: {
         path: path.resolve(__dirname, 'dist'),
@@ -61,6 +66,13 @@ module.exports = {
             chunks: ['traced'],
             minify: true,
         }),
+        new HtmlWebpackPlugin({
+            filename: 'speed.html',
+            template: './src/speed.html',
+            chunks: ['speed'],
+            minify: true,
+        }),
+        new webpack.DefinePlugin({ __BUILD__: JSON.stringify(build.trim().slice(0, 7)) }),
         new InlineCss(),
         new CopyWebpackPlugin({
             patterns: [
