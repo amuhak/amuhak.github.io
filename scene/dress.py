@@ -144,6 +144,7 @@ def arcade_things():
             else: b.nquad((-w / 2 + e, 0, -h / 2 + e), (w / 2 - e, 0, -h / 2 + e), (w / 2 - e, 0, h / 2 - e), (-w / 2 + e, 0, h / 2 - e), f'bill{n % 4}')
             b.nquad((-w / 2 + e, -.008, -h / 2 + e), (w / 2 - e, -.008, -h / 2 + e), (w / 2 - e, -.008, h / 2 - e), (-w / 2 + e, -.008, h / 2 - e), 'smoke'); k.done('framed'); n += 1
     [k.lamp((s * (W - .42), -2.0, 2.63), (s * W, -2.0, 2.36), 5, (1, .66, .38), 5.2, .03, glossy=False) for s in (-1, 1)]      # just enough to find the frames in the dark
+    from rooms import arcade as A; picture('game_words', f'{ROOT}/scene/art/words.png', emit=1.0); C.MT['gamewords'] = C.MT['game_words']; F = T(-1.60, -3.05, 0, 17); A.machine(k, F, 'teal' if 'teal' in C.MT else 'veneer', 'words', '言霊'); A.stool(k, F @ T(.05, -.46, 0)); k.done('stool_words', smooth=40); k.lamp(F @ Vector((0, .10, 1.42)), F @ Vector((0, -1.6, .9)), 2.2, (.62, 1, .55), .42, .5, glossy=False)      # the word game, turned towards the street: what this arcade is about
     bpy.context.view_layer.update()
     for o in list(k.col.objects):
         o.matrix_world = W_ @ o.matrix_world; o.lightgroup = 'arcade'; k.col.objects.unlink(o); col.objects.link(o)

@@ -3,6 +3,8 @@ Everything is in metres on the ground: X across (left of the picture is +), Y al
 from core import *
 OIL = 1.0                                   # strength of the oil film on the puddles
 PUDDLES = [(-1.8, -6.5, 3.7, 3.7), (.9, -5.6, 2.3, 2.3), (4.6, -12.5, 1.5, 2.6), (-6.6, -15.0, 1.7, 3.6), (2.0, -21.0, 2.4, 3.0), (-3.4, -31.0, 2.2, 5.0), (6.5, -27.0, 1.6, 4.5), (6.9, -3.6, 1.6, 2.0), (-7.4, -4.4, 1.5, 1.7), (-.35, -5.3, 1.9, 1.9), (-1.1, -1.7, 1.7, .75)]      # x, y, half width, half length
+ALONG = [(8.1, -28.6, 1.2, 2.9), (7.7, -37.2, 1.1, 2.4), (8.3, -42.2, 1.3, 2.3), (7.8, -47.6, 1.2, 2.2), (-8.0, -37.4, 1.4, 3.0), (-7.7, -51.0, 1.3, 2.6), (7.9, -57.4, 1.3, 3.0), (-8.1, -72.9, 1.4, 3.0), (7.9, -83.0, 1.3, 2.7),      # between the walk and each door: what a front looks like twice
+         (1.4, -49.5, 1.0, 3.2), (-1.2, -61.0, 1.1, 4.0), (-4.6, -67.0, 1.4, 3.2), (.9, -69.0, 1.2, 3.0), (-1.0, -79.0, 1.1, 3.2)]      # and ahead of the walker
 SPILLS = [(-4.6, -6.0, 1.3), (1.3, -6.2, .9), (3.6, -11.0, 1.2), (-1.0, -4.2, .8)]      # oil: x, y, radius
 COVERS = [(5.6, -9.6, 9), (-4.6, -10.6, -24), (5.4, -26.0, 40), (4.2, -40.0, 0), (-4.75, -5.35, -7), (-1.78, -.72, 8)]      # x, y, turned by degrees; the last two are close enough to read
 SOAK = (.27, .14)                           # how dark the soaked stones are, barely wet / very wet
@@ -62,8 +64,9 @@ def mat():
     col = g.mix(iron, col, g.mix(X(pat, g.rng(g.noise(p, 9, 4), .3, .6, .55, 1.0)), g.mix(g.noise(p, 30, 4), (.012, .010, .009), (.040, .026, .018)), (1.5, 1.42, 1.32))); col = g.mix(gap, col, (.002, .002, .002)); h = sub(add(X(h, inv(iron)), X(pat, .0045)), X(gap, .02))
     # ---- water finds the low spots: ruts, gutter, sunken repairs and the big puddles. Stones stand out of it along the edge.
     low = add(add(X(sub(g.noise(g.vm('MULTIPLY', p, (1, .30, 1)), .55, 4, .5), .5), .030), sub(X(X(rut, g.rng(g.noise(g.vm('MULTIPLY', p, (1, .22, 1)), .9, 3), .30, .55)), .0125), .0022)), add(X(g.rng(ab(x), 9.7, 10.9, smooth=True), .012), X(patch, .0022))); hero = None
-    for cx, cy, w, l in PUDDLES:
-        r = g.vm('LENGTH', g.comb(M('DIVIDE', sub(x, cx), w), M('DIVIDE', sub(y, cy), l), 0.0)); r = add(add(r, X(sub(g.noise(p, .8, 4, .55), .5), .95)), X(sub(g.noise(p, 5.0, 3), .5), .10)); r = g.rng(r, 1.15, .45, 0, .020); hero = r if hero is None else mx(hero, r)
+    ragged = add(X(sub(g.noise(p, .8, 4, .55), .5), .95), X(sub(g.noise(p, 5.0, 3), .5), .10))
+    for cx, cy, w, l in PUDDLES + (ALONG if os.environ.get('WET') != '0' else []):
+        r = add(g.vm('LENGTH', g.comb(M('DIVIDE', sub(x, cx), w), M('DIVIDE', sub(y, cy), l), 0.0)), ragged); r = g.rng(r, 1.15, .45, 0, .020); hero = r if hero is None else mx(hero, r)
     level = sub(add(low, hero), .0128); deep = sub(level, h); pud = g.rng(deep, -.0006, .0010, smooth=True); damp = g.rng(deep, -.021, -.003, smooth=True)
     ground = g.n('Displacement', {'Height': mx(X(deep, -1.0), 0.0), 'Midlevel': 0.0, 'Scale': 1.0, 'Normal': (0, 0, 1)}).outputs[0]      # real relief: water is flat at z = 0, stones and ground rise out of it
     col = g.vm('SCALE', col, scale=lerp(mx(pa, X(gut, .5)), g.rng(damp, 0, 1, *SOAK), 1.0)); col = g.mix(pud, col, g.mix(g.rng(deep, .0, .014), g.vm('SCALE', col, scale=.72), g.vm('SCALE', col, scale=.30)))

@@ -26,7 +26,7 @@ def mats():
     m, g = material('shoji'); p = g.pos(); x, y, z = g.xyz(p); g.out(g.n('Emission', {'Color': (1, .60, .27), 'Strength': g.m('MULTIPLY', g.rng(g.noise(g.comb(g.m('FLOOR', g.m('DIVIDE', x, 1.45)), 0, 0), .83, 1), .32, .68, 1.6, 6.5), g.rng(g.noise(p, .8, 3), .2, .8, .55, 1.2))}).outputs[0]); add('shoji', m)
     P('lacq', (.012, .011, .011), .35, coat=.5); P('gilt', (.62, .38, .11), .34, .9); P('wood', (.055, .030, .017), .6, coat=.2); P('bark', (.040, .027, .019), .9); P('straw', (.34, .25, .12), .9); P('paper', (.72, .70, .66), .8); P('purple', (.10, .028, .16), .7); E('inner', (1, .50, .18), 2.6); m, g = material('leaf'); n = g.noise(g.pos(), .7, 4); g.out(g.n('BsdfPrincipled', {'Base Color': g.mix(n, (.006, .013, .007), (.030, .050, .018)), 'Roughness': .6, 'Coat Weight': .25, 'Coat Roughness': .3}).outputs[0]); add('leaf', m)
     m, g = material('tiles'); n = g.noise(g.pos(), 2.2, 4); g.out(g.n('BsdfPrincipled', {'Base Color': g.mix(n, (.020, .024, .027), (.060, .066, .066)), 'Roughness': g.rng(n, .3, .7, .25, .5), 'Coat Weight': .6, 'Coat Roughness': .15}).outputs[0]); add('tiles', m)
-    P('stone', (.20, .19, .18), .6, coat=.5); P('rooft', (.018, .022, .026), .4, coat=.5); P('pipew', (.55, .56, .55), .38, .2, coat=.5); P('bikef', (.03, .10, .13), .3, .3, coat=.8); P('bikes', (.45, .46, .48), .28, 1.0); P('tyre', (.014, .014, .015), .7); P('binb', (.05, .12, .30), .45, coat=.4); P('bing', (.10, .11, .11), .45, .5, coat=.4); P('binhole', (.004, .004, .004), .6)
+    P('stone', (.20, .19, .18), .6, coat=.5); P('rooft', (.018, .022, .026), .4, coat=.5); P('pipew', (.55, .56, .55), .38, .2, coat=.5); P('plateg', (.008, .055, .028), .5); P('bikef', (.03, .10, .13), .3, .3, coat=.8); P('bikes', (.45, .46, .48), .28, 1.0); P('tyre', (.014, .014, .015), .7); P('binb', (.05, .12, .30), .45, coat=.4); P('bing', (.10, .11, .11), .45, .5, coat=.4); P('binhole', (.004, .004, .004), .6)
 
 
 # ------------------------------------------------------------------ people
@@ -208,11 +208,35 @@ def signal(b, x, y, yaw):
         b.quad((-.13, -.262, z - .13), (.13, -.262, z - .13), (.13, -.262, z + .13), (-.13, -.262, z + .13), 'binhole'); q(-.018, .022, .062, .102); q(-.028, .032, -.02, .055)
         if on: b.quad((-.012, -.264, z - .02), (.032, -.264, z - .02), (.075, -.264, z - .11), (.045, -.264, z - .11), k); b.quad((-.028, -.264, z - .02), (.012, -.264, z - .02), (-.040, -.264, z - .11), (-.070, -.264, z - .11), k); b.quad((.032, -.264, z + .03), (.032, -.264, z + .05), (.072, -.264, z + .005), (.060, -.264, z - .008), k); b.quad((-.028, -.264, z + .05), (-.028, -.264, z + .03), (-.060, -.264, z - .008), (-.072, -.264, z + .005), k)
         else: q(-.028, -.002, -.11, -.02); q(.006, .032, -.11, -.02)
+STRINGS = [      # the festival's lanterns: from the front on the left to the one on the right, sag, how many
+    ((16.2, -58.6, 20.2), (-16.0, -57.0, 22.6), 2.2, 11), ((16.2, -63.9, 23.4), (-16.0, -64.4, 20.9), 3.3, 9), ((15.5, -116.0, 21.2), (-15.5, -119.0, 22.4), 2.9, 13)]
+def strings(col):
+    """Every lantern hangs by its own cord from a wire that is there; no two cords, sizes or tilts the same."""
+    r = random.Random(23); b = C.CB(); b.M = Matrix()
+    for a, c, sag, n in STRINGS:
+        a, c = V(a), V(c); at = lambda t: a.lerp(c, t) - V((0, 0, sag * 4 * t * (1 - t))); X = [(i + .5 + r.uniform(-.24, .24)) / n for i in range(n)]; b.wire([at(t) for t in sorted({0.0, 1.0, *X, *(i / 26 for i in range(27))})], .021, 6, 'rubber'); [b.box(p, (.12, .16, .16), 'metal') for p in (a, c)]
+        for t in X: p = at(t); d = r.uniform(.06, .55); s = r.choice((1.05, 1.25, 1.45, 1.45, 1.70)) * r.uniform(.95, 1.05); b.tube(p, p - V((0, 0, d)), .010, 5, 'rubber'); C.prop('lantern', col, Matrix.Translation(p - V((0, 0, d))) @ Matrix.Rotation(r.uniform(0, TAU), 4, 'Z') @ Matrix.Rotation(math.radians(r.uniform(0, 8)), 4, 'X') @ Matrix.Translation((0, 0, -.335 * s)) @ Matrix.Scale(s, 4))
+    b.build('Lantern_strings', col)
+def mercury(col):
+    """Old mercury lamps along the second half of the street: they are what makes it blue-green there."""
+    b = C.CB(); b.fine = True; c = (.36, 1, .84); E = C.MT; E['mercury'] = emit('mercury', (.50, 1, .88), 13)
+    for sg, y in MERCURY:
+        F = Matrix.Translation((sg * 12.62, y, .15)) @ Matrix.Rotation(0 if sg > 0 else math.pi, 4, 'Z'); b.M = F      # the arm reaches over the road
+        b.revolve([(0, 0), (.15, 0), (.15, .05), (.105, .09), (.10, .75), (.085, .80), (.062, .84), (.052, 4.6), (0, 4.6)], 20, 'metalg', 'Z'); b.bx(-.045, .045, -.108, -.09, .30, .62, 'metald')
+        b.wire([(0, 0, 4.5)] + [(-1.05 * math.sin(t) ** 1.0, 0, 4.55 + .75 * (1 - math.cos(t)) * .9) for t in [math.pi / 2 * i / 10 for i in range(1, 11)]] + [(-1.50, 0, 5.24)], .030, 12, 'metalg')
+        b.M = F @ Matrix.Translation((-1.62, 0, 5.16)); b.revolve([(0, .16), (.055, .16), (.07, .10), (.20, .05), (.235, -.03), (.225, -.03), (.19, .035), (0, .05)], 28, 'metalg', 'Z'); b.revolve([(.150, .02), (.155, -.05), (.110, -.13), (0, -.165)], 24, 'mercury', 'Z')
+        p = F @ Vector((-1.62, 0, 4.94)); l = light('Mercury', col, 'AREA', p, p - Vector((-sg * .9, 0, 4.0)), 95, c, .34); l.data.spread = math.radians(165); l.visible_camera = l.visible_glossy = False
+    b.build('Mercury_lamps', col, 40)
+MERCURY = [(1, -62.6), (1, -71.4), (1, -79.6), (-1, -56.9), (-1, -65.4), (-1, -78.2)]      # side, down the street: beside the doors, not before them
 def cars(col):
     """A taxi waits at the stop line of the far lanes, a van stands where it hides no shop from the walk; a few more further down, too far to look frozen."""
     T = props.build_traffic(col)['protos']; put = lambda k, x, y, a, n: props.place_proto(T[k], n, col, Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(a), 4, 'Z'))
     put('sedan', -6.15, -22.5, 0, 'Taxi'); put('van', -6.30, -82.0, 0, 'Van_wait'); put('sedan', 6.4, -88, 180, 'Car_a'); put('sedan', 1.9, -118, 180, 'Car_b'); put('van', 6.2, -160, 180, 'Car_c'); put('sedan', -1.9, -150, 0, 'Car_d'); put('sedan', -6.2, -205, 0, 'Car_e'); b = C.CB(); b.M = Matrix.Translation((-6.15, -22.5, 0))
     b.cham(-.20, .20, -.42, -.28, 1.42, 1.56, 'taxi_top', .03); C.text(b, 'TAXI', (0, -.275, 1.492), (-1, 0, 0), (0, 0, 1), .105, 'black', bold=.01); b.box((.28, .86, 1.08), (.20, .03, .07), 'black'); C.text(b, '空車', (.28, .878, 1.08), (-1, 0, 0), (0, 0, 1), .060, 'taxi_led'); b.build('Taxi_roof', col)
+    b = C.CB(); b.fine = True      # number plates: rear ones of the cars that drive away from the walk, front ones of those that come
+    for x, y, a, d, t, u in ((6.4, -88, 180, -2.392, '朧 501', 'さ 20-46'), (1.9, -118, 180, -2.392, '朧 330', 'み 11-87'), (-6.15, -22.5, 180, -2.39, '朧 500', 'か 35-12')):
+        b.M = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(math.radians(a), 4, 'Z'); b.bx(-.170, .170, d - .012, d + .01, .435, .605, 'metald'); b.bx(-.165, .165, d - .014, d - .010, .4375, .6025, 'pipew'); C.text(b, t, (0, d - .0152, .574), (1, 0, 0), (0, 0, 1), .040, 'plateg', bold=.012); C.text(b, u, (0, d - .0152, .500), (1, 0, 0), (0, 0, 1), .078, 'plateg', bold=.016)
+    b.build('Plates', col)
     for x, y in ((-6.15, -20.1), (-6.30, -79.1)):
         for q in (-.62, .62): l = light('Beam', col, 'SPOT', (x + q, y, .62), (x + q * 1.15, y + 9, -.35), 110, (.86, .93, 1), .06, spot=46, blend=.9); l.visible_glossy = l.visible_camera = False
 

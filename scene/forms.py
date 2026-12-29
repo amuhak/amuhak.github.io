@@ -25,8 +25,19 @@ C.CB.wire = wire
 
 # ---------------------------------------------------------------- letters
 GLYPHS0 = C.glyphs
+def one(b):
+    """The builder's font writes 1 as a bare bar, so that 1BRC reads as IBRC: a stem with a flag and a foot."""
+    L, R, x, l, r, T = .245 - b, .343 + b, .105 - b, .115 - b, .473 + b, .682 + b; V = np.array([(l, -b), (L, -b), (R, -b), (r, -b), (r, .088 + b), (R, .088 + b), (L, .088 + b), (l, .088 + b), (R, T), (L, T), (x, .568 + b), (x, .462 - b), (L, .552 - b)], 'f'); return V, [(0, 1, 6, 7), (1, 2, 5, 6), (2, 3, 4, 5), (6, 5, 8, 9, 12), (11, 12, 9, 10)], V.min(0), V.max(0)
 def glyphs(chars, bold=0.0):
-    if not isinstance(bold, tuple): return GLYPHS0(chars, bold)
+    if not isinstance(bold, tuple):
+        for ch in set(chars) - {' '}:
+            if (ch, bold) in C._GL: continue
+            if ch == '1': C._GL[ch, bold] = one(bold); continue
+            GLYPHS0(ch, 0.0)
+            if bold and not ch.isascii():      # thickened, a character of twenty strokes closes up into a square: the fuller it is, the less it gets
+                g = C._GL[ch, 0.0]; full = sum(abs(sum(g[0][a][0] * g[0][b][1] - g[0][b][0] * g[0][a][1] for a, b in zip(f, f[1:] + f[:1]))) / 2 for f in g[1]) / max(1e-6, float(np.prod(g[3] - g[2]))); b = round(bold * min(1, max(0, (.46 - full) / .08)), 4); GLYPHS0(ch, b); C._GL[ch, bold] = C._GL[ch, b]
+            else: GLYPHS0(ch, bold)
+        return
     for ch in set(chars) - {' '}:
         if (ch, bold) in C._GL: continue
         cu = bpy.data.curves.new('g', 'FONT'); cu.font = bpy.data.fonts.load(os.path.join(D, FILE[bold[0]]), check_existing=True); cu.body = ch; cu.size = 1; cu.resolution_u = 4; cu.offset = bold[1]

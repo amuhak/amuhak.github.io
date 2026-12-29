@@ -61,7 +61,9 @@ def alleys():
     b.build('Street_alleys', bpy.data.collections['City']).lightgroup = 'city'
 def soon():
     """The closed shop at the far end: a sheet of paper on its shutter, and a lamp over it."""
-    k = Kit('soon'); M = Matrix.Translation((15.43, -84.2, .15)) @ Matrix.Rotation(-math.pi / 2, 4, 'Z'); notice(k, T(0, -.012, 1.62), 1.18, 1.56, 'paperw' if 'paperw' in C.MT else 'conc', '2027', ('開店', 'OPENING')); k.done('soon_paper'); goose(k, 0, -.20, 3.30, .60, 26)
+    k = Kit('soon'); M = Matrix.Translation((15.43, -84.2, .15)) @ Matrix.Rotation(-math.pi / 2, 4, 'Z'); b = k.b; b.M = T(0, -.012, 1.62); i0 = len(b.v); w, h = 1.18, 1.56; plastic('tape', (.62, .58, .42), .4); plastic('soonr', (.36, .020, .012), .7); sheet(b, w, h, 'paperw' if 'paperw' in C.MT else 'conc')
+    for t, z, s, m, q in (('2027', .40, .50, 'silkk', .016), ('開店', -.10, .40, 'soonr', .020), ('OPENING', -.52, .215, 'silkk', .016)): C.text(b, t, (0, -.0016, z), (1, 0, 0), (0, 0, 1), min(s, w * .86 / C.text_w(t, q)), m, bold=q)
+    curl(b, i0, h, .05, random.Random(3)); [b.bx(x * w / 2 - .018, x * w / 2 + .018, -.0016, -.0008, h / 2 - .012, h / 2 + .014, 'tape') for x in (-1, 1)]; k.done('soon_paper'); goose(k, 0, -.20, 3.30, .60, 26)
     bpy.context.view_layer.update()
     for o in k.col.objects: o.matrix_world = M @ o.matrix_world; o.lightgroup = 'city'
 def lift(col, up=.0035):
@@ -313,9 +315,13 @@ def workshop(k, W):
 
 # ---------------------------------------------------------------- night school: glass doors, shoe lockers, then the classroom door
 def school(k, S):
-    f = LOT['school'][3]; x0, x1 = span('school'); R = -6.35; D = .92; CZ = 2.85; plastic('tape', (.62, .58, .42), .4); r = random.Random(17); plastic('shoew', (.60, .60, .57), .5); plastic('shoeb', (.03, .05, .13), .5); plastic('shoek', (.02, .02, .022), .35, coat=.4); plastic('shoer', (.32, .03, .02), .5); plastic('mator', (.05, .10, .075), .95, grain=.9)
+    f = LOT['school'][3]; x0, x1 = span('school'); R = -6.35; D = .92; CZ = 2.85; plastic('tape', (.62, .58, .42), .4); r = random.Random(17); plastic('shoew', (.60, .60, .57), .5); plastic('shoeb', (.03, .05, .13), .5); plastic('shoek', (.02, .02, .022), .35, coat=.4); plastic('shoer', (.32, .03, .02), .5); plastic('mator', (.05, .10, .075), .95, grain=.9); plastic('cards', (.66, .60, .46), .8)
     piers(k, x0, x1, f, 2.72, 'tile', .24); bx(k, 'tile', (-D - .42, -D - .08, f, f + .30, 0, 2.72), (D + .08, D + .72, f, f + .30, 0, 2.72)); wx0, wx1 = D + .72, x1 - .24; wall(k, wx0, wx1, f, f + .22, 0, 2.72, 'tile', [(wx0 + .10, wx1 - .10, .92, 2.42)]); k.done('front_wall')
     b = k.b; b.M = Matrix(); [b.bx(a, c, f + .06, f + .14, .92, 2.42, 'sash') for a, c in ((x - .022, x + .022) for x in np.linspace(wx0 + .12, wx1 - .12, 5))]; [b.bx(wx0 + .10, wx1 - .10, f + .06, f + .14, z, z + .04, 'sash') for z in (.92, 1.94, 2.38)]; b.bx(wx0 + .05, wx1 - .05, f - .05, f + .223, .88, .924, 'concw'); b.nquad((wx0 + .1, f + .10, .92), (wx1 - .1, f + .10, .92), (wx1 - .1, f + .10, 2.42), (wx0 + .1, f + .10, 2.42), 'sh_pane'); k.done('front_sash', .003)
+    # a class is on: the blind is down in three of the four panes, and the lamp behind it throws their shadows onto the cloth. Beside the door it is up
+    X_ = np.linspace(wx0 + .12, wx1 - .12, 5); picture('blind', f'{ROOT}/scene/art/blind.png', emit=.40); b = k.b; b.M = Matrix(); y = f + .185; b.loft([[(x, y + .006 * math.sin(x * 9) * (2.38 - z), z) for x in np.linspace(X_[1] + .03, X_[4] - .03, 60)] for z in (1.0, 1.5, 2.0, 2.38)], 'blind', False); me = k.done('blind', smooth=60).data; uv = me.uv_layers.active; w0, w1 = X_[1] + .03, X_[4] - .03
+    for l in me.loops: v = me.vertices[l.vertex_index].co; uv.data[l.index].uv = ((v.x - w0) / (w1 - w0), (v.z - 1.0) / 1.38)
+    b = k.b; b.M = Matrix(); b.bx(w0 - .01, w1 + .01, y - .010, y + .014, .975, 1.002, 'whitep'); b.tube((X_[0] + .04, y, 2.35), (X_[1] - .04, y, 2.35), .034, 16, 'cards'); b.bx(X_[0] + .05, X_[1] - .05, y - .036, y - .010, 2.27, 2.295, 'whitep'); [b.tube((x, y - .02, z), (x, y - .02, 2.3), .002, 6, 'whitep') for x, z in ((X_[1] - .10, 1.72), (X_[4] - .12, 1.40))]; k.done('blind_bar', .002); k.lamp(((w0 + w1) / 2, f + .02, 1.7), ((w0 + w1) / 2, f - 2.4, .1), 5, (1, .70, .40), 3.0, 1.1, glossy=False)
     # doors: aluminium and glass, the right one standing open
     b = k.b; b.M = Matrix(); [b.bx(*q, 'sash') for q in ((-D - .08, -D, f + .08, f + .18, 0, 2.72), (D, D + .08, f + .08, f + .18, 0, 2.72), (-D, D, f + .08, f + .18, 2.18, 2.26), (-D, D, f + .08, f + .18, 2.64, 2.72))]; b.nquad((-D, f + .13, 2.26), (D, f + .13, 2.26), (D, f + .13, 2.64), (-D, f + .13, 2.64), 'whitep'); C.text(b, '夜間学校', (0, f + .118, 2.45), (1, 0, 0), (0, 0, 1), .20, 'silkk', bold=.012); k.done('door_frame', .003)
     for s, an in ((-1, 90), (1, -88)):
@@ -379,7 +385,7 @@ def jobs(k, J):
 
 # ---------------------------------------------------------------- the optician: dark green frames, a window of spectacles, a giant pair over the door
 def raytracing(k, R):
-    f = LOT['raytracing'][3]; x0, x1 = span('raytracing'); D = .56; H = 2.66; E = x1 - .16; r = random.Random(31); paint('sashg', (.016, .042, .036), .34, coat=.35); plastic('boardg', (.012, .030, .026), .34, coat=.4); plastic('letb', (.66, .48, .22), .32); plastic('linen', (.40, .36, .28), .9, grain=.3); piers(k, x0, x1, f, 3.0, 'concd', .16); b = k.b; b.M = Matrix()
+    f = LOT['raytracing'][3]; x0, x1 = span('raytracing'); D = .56; H = 2.66; E = x1 - .16; r = random.Random(31); paint('sashg', (.016, .042, .036), .34, coat=.35); plastic('boardg', (.012, .030, .026), .34, coat=.4); plastic('letb', (.66, .48, .22), .32); plastic('linen', (.40, .36, .28), .9, grain=.3); plastic('cards', (.66, .60, .46), .8); glow('winlamp', (1, .70, .38), 7); piers(k, x0, x1, f, 3.0, 'concd', .16); b = k.b; b.M = Matrix()
     for s in (-1, 1):      # window: panelled foot, thin bars, a rounded head light
         a, c = sorted((s * (D + .09), s * E)); b.bx(a, c, f + .02, f + .17, 0, .58, 'sashg'); [b.bx(a + (c - a) * (i + .07) / 2, a + (c - a) * (i + .93) / 2, f + .006, f + .02, .09, .49, 'sashg') for i in range(2)]; b.bx(a, c, f - .035, f + .20, .58, .63, 'sashg'); [b.bx(x - .024, x + .024, f + .04, f + .13, .63, H, 'sashg') for x in (a + .024, c - .024)]; b.bx(a, c, f + .045, f + .125, 2.12, 2.16, 'sashg'); [b.bx(a + (c - a) * i / 4 - .010, a + (c - a) * i / 4 + .010, f + .06, f + .11, 2.16, H - .06, 'sashg') for i in (1, 2, 3)]; b.nquad((a, f + .09, .63), (c, f + .09, .63), (c, f + .09, H), (a, f + .09, H), 'sh_pane')
     [b.bx(*q, f, f + .20, 0, H, 'sashg') for q in ((-D - .09, -D), (D, D + .09))]; b.bx(-E, E, f, f + .20, H - .07, 3.0, 'sashg'); b.bx(-D, D, f + .02, f + .18, 2.14, 2.19, 'sashg'); b.nquad((-D, f + .09, 2.19), (D, f + .09, 2.19), (D, f + .09, H - .07), (-D, f + .09, H - .07), 'sh_pane'); b.bx(-D - .08, D + .08, f - .28, f + .24, -.02, .02, 'concw'); k.done('front_frame', .004)
@@ -397,8 +403,13 @@ def raytracing(k, R):
         for i in range(3):
             for x in np.arange(a + .10, c - .06, .185): specs(k.b, T(x + r.uniform(-.012, .012), f + .27 + .17 * i, .731 + .13 * i, r.uniform(-12, 12)) @ Matrix.Scale(1.12, 4), r.choice(('framek', 'frameb', 'brass2', 'steel', 'redp', 'framek')))
         k.done('window_specs', smooth=60)
-        for x, z, q in ((s * 1.02, 1.42, .115), (s * 1.60, 1.36, .085)): b = k.b; b.M = Matrix(); lathe(b, T(x, f + .60, .99), [(0, 0), (.06, 0), (.058, .008), (.012, .016), (.008, .03), (.008, z - .99 - q), (0, z - .99 - q)], 'brass2', 30); ring(b, T(x, f + .60, z, 8 * s) @ X, q, .009, .016); k.done('stand', smooth=45); disc(k.b, T(x, f + .60, z, 8 * s) @ X, q, .010, bulge=1.4, n=48); k.done('window_lens', smooth=70)
+        for x, z, q in ((s * 1.02, 1.36, .150), (s * 1.62, 1.24, .100)): b = k.b; b.M = Matrix(); lathe(b, T(x, f + .60, .99), [(0, 0), (.06, 0), (.058, .008), (.012, .016), (.008, .03), (.008, z - .99 - q), (0, z - .99 - q)], 'brass2', 30); ring(b, T(x, f + .60, z, 8 * s) @ X, q, .009, .016); k.done('stand', smooth=45); disc(k.b, T(x, f + .60, z, 8 * s) @ X, q, .010, bulge=1.4, n=48); k.done('window_lens', smooth=70)
         k.lamp(((a + c) / 2, f + .30, 2.10), ((a + c) / 2, f + .45, .8), 7, (1, .76, .50), .9, .06, glossy=False)
+        # behind them a dark board with the season's frames on cream cards, under one small brass lamp
+        b = k.b; b.M = Matrix(); xm, p, q = (a + c) / 2, a + .05, c - .05; b.bx(p, q, f + .80, f + .83, .60, 1.86, 'boardg'); [b.bx(*z, f + .785, f + .835, *u, 'brass2') for z, u in (((p, q), (1.846, 1.86)), ((p, p + .012), (1.0, 1.86)), ((q - .012, q), (1.0, 1.86)))]; k.done('card_board', .003); n = 0
+        for z in (1.20, 1.45, 1.70):
+            for x in np.linspace(p + .17, q - .17, 4): b = k.b; b.M = Matrix(); b.bx(x - .128, x + .128, f + .786, f + .796, z - .068, z + .068, 'cards'); n += 1; specs(k.b, T(x, f + .768, z - .036) @ Matrix.Scale(1.62, 4), ('framek', 'redp', 'framek', 'brass2', 'frameb')[(n * 3 + (s > 0)) % 5])
+        k.done('card_specs', smooth=60); b = k.b; b.M = Matrix(); b.tube((xm - .30, f + .60, 1.965), (xm + .30, f + .60, 1.965), .026, 18, 'brass2'); b.bx(xm - .27, xm + .27, f + .590, f + .612, 1.934, 1.942, 'winlamp'); sweep(b, [(xm, f + .60, 1.99), (xm, f + .66, 2.06), (xm, f + .81, 2.00), (xm, f + .82, 1.86)], .008, 'brass2', 10, 6); k.done('card_lamp', smooth=45); k.lamp((xm, f + .60, 1.93), (xm, f + .79, 1.35), 6.5, (1, .76, .48), .54, .03, glossy=False)
     notice(k, T(-1.55, f + .075, 1.78), .30, .42, 'paperw', '検眼 無料', ('EYE TESTS FREE',)); notice(k, T(1.72, f + .075, 1.80), .24, .34, 'paperw', '修理', ('REPAIRS', 'WHILE YOU WAIT')); k.done('notices'); k.lamp((0, f + .5, 2.5), (0, f - 2.6, 0), 12, (1, .74, .46), 3.0, .3, glossy=False)
 
 
@@ -413,7 +424,8 @@ def onebrc(k, R):
     # folding bronze doors, standing open
     for s in (-1, 1):
         b = k.b; b.M = T(s * D, f + .30, 0, 90 - s * 4) if s > 0 else T(s * D, f + .30, 0, 94); w = .56; [b.bx(*q, -.022, .022, .02, H - .03, 'bronze') for q in ((0, .07), (w - .07, w))]; [b.bx(.07, w - .07, -.022, .022, *z, 'bronze') for z in ((.02, .44), (1.02, 1.10), (H - .13, H - .03))]; b.nquad((.07, 0, .44), (w - .07, 0, .44), (w - .07, 0, H - .13), (.07, 0, H - .13), 'sh_pane'); [b.tube((w - .036, y, .95), (w - .036, y, 1.35), .012, 12, 'brass2') for y in (-.055, .055)]; k.done('door', .003)
-    raised(k.b, '十億行', (-.98, f, 3.50), (1, 0, 0), (0, 0, 1), .50, 'letg', .020, bold=.014); raised(k.b, 'BILLION ROWS BANK', (.92, f, 3.56), (1, 0, 0), (0, 0, 1), .175, 'letg', .013, bold=.012); raised(k.b, '創業 昭和三年', (.92, f, 3.32), (1, 0, 0), (0, 0, 1), .105, 'letg', .008, bold=.010); k.done('name_letters', smooth=30); [goose(k, x, f - .06, 4.00, .52, 13) for x in (-1.5, 0, 1.5)]
+    b = k.b; b.M = Matrix(); b.bx(x0, x1, f - .045, f + .01, 3.06, 3.94, 'stoned'); k.done('name_band', .004)      # a band of dark stone, or the gold sinks into the wall
+    raised(k.b, '十億行', (-1.08, f - .045, 3.50), (1, 0, 0), (0, 0, 1), .50, 'letg', .020, bold=.014); raised(k.b, 'BILLION ROWS BANK', (1.00, f - .045, 3.58), (1, 0, 0), (0, 0, 1), .190, 'letg', .013, bold=.014); raised(k.b, '創業 昭和三年', (1.00, f - .045, 3.30), (1, 0, 0), (0, 0, 1), .125, 'letg', .008, bold=.012); k.done('name_letters', smooth=30); [goose(k, x, f - .06, 4.00, .52, 13) for x in (-1.5, 0, 1.5)]
     # beside the door: opening hours in bronze, and the night safe's flap
     F = T(-.875, f, 1.62); b = k.b; b.M = F; b.bx(-.105, .105, -.012, 0, -.16, .16, 'bronze'); [label(b, F, t, 0, z, h, -.0124, 'letg', bold=.012) for t, z, h in (('営業時間', .105, .038), ('平日', .045, .032), ('9:00 - 15:00', .000, .026), ('CLOSED ON', -.065, .018), ('SATURDAY, SUNDAY', -.095, .018))]; [screw(b, F, x, z, .005, -.012, 'brass2') for x in (-.09, .09) for z in (-.145, .145)]; k.done('hours', .002)
     F = T(.875, f, 1.28); b = k.b; b.M = F; b.bx(-.120, .120, -.016, 0, -.17, .20, 'bronze'); b.bx(-.090, .090, -.030, -.016, -.11, .05, 'steel'); b.tube((-.05, -.052, -.02), (.05, -.052, -.02), .008, 12, 'brass2'); [b.tube((x, -.030, -.02), (x, -.052, -.02), .006, 10, 'brass2') for x in (-.05, .05)]; lathe(b, F @ T(0, -.030, -.075) @ Matrix.Rotation(math.pi / 2, 4, 'X'), [(0, 0), (.013, 0), (.012, .004), (0, .005)], 'brass2', 24); label(b, F, '夜間金庫', 0, .150, .042, -.0164, 'letg', bold=.012); label(b, F, 'NIGHT SAFE', 0, .095, .024, -.0164, 'letg', bold=.010); k.done('night_safe', .0025)
@@ -441,6 +453,8 @@ def main(street, out, view='land', *names):
     for n in names or FRONT:
         clear(n); k = Kit(n); s = bring(k, n); extra(n); FRONT[n](k, importlib.import_module(f'rooms.{n}')); settle(k, n, s); lift(k.col)
     if 'soon' not in bpy.data.collections: soon()
+    for o in bpy.data.objects:      # wide lamps stand in for the light of a room's back window: in the wet pavement they showed as bright cyan sheets that nothing in the room explains
+        if o.type == 'LIGHT' and o.data.type == 'AREA' and o.lightgroup not in ('city', '') and min(o.data.size, o.data.size_y) > .45: o.visible_glossy = False
     import dress, skins; dress.dress(VIEW); skins.apply(); import air; air.hollow()
     bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(out), compress=True); print(f'[fronts] saved in {time.time() - t:.0f}s')
 if __name__ == '__main__': main(*argv())

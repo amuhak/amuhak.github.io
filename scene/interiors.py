@@ -226,12 +226,17 @@ def barber(s):
     for i in range(24): a = (i // 2) % 4; s.turn(((1.0, .06, .04), (1.0, .95, .9), (.05, .14, .75), (1.0, .95, .9))[a], .18, -.24, 1.22 + .034 * i, [(.085, 0), (.085, .034)], 'sh_glow', 14)
     for y in (.9, 2.1): s.box((.62, .66, .68), w - .16, w - .13, y - .42, y + .42, 1.05, 2.1, 'sh_metal'); s.box((1.6, 1.5, 1.35), w - .18, w - .13, y - .42, y + .42, 2.14, 2.20, 'sh_glow'); s.box((.5, .5, .48), w - .45, w - .13, y - .5, y + .5, .92, .98, 'sh_gloss'); s.goods(w - .32, w - .22, y - .4, y + .4, .98, .2, sz=(.05, .07), along='y', bottle=.9, gap=.3); s.box((.30, .03, .025), w - 1.25, w - .75, y - .28, y + .28, .62, .74, 'sh_gloss'); s.box((.30, .03, .025), w - 1.35, w - 1.22, y - .26, y + .26, .74, 1.42, 'sh_gloss'); s.tube(STEEL, (w - 1.0, y, s.z0), (w - 1.0, y, .62), .08); s.turn(STEEL, w - 1.0, y, s.z0, [(0, .03), (.28, .03), (.30, 0)], 'sh_metal')
     s.folk(w - 1.75, 1.0, 1.5, 'staff', (.55, .57, .58)); s.tubes((1.3,), k=2.2); s.lamp(w / 2, 1.4, 2.85, 24, (1, .96, .90), w * .6, 1.6)
+def toy(s, c, x, y, z, r):
+    """A stuffed animal: a body, a head on one side, two ears."""
+    a = r.uniform(0, 6.28); q = lambda dx, dy, dz, k: s.turn(c, x + dx, y + dy, z + dz, [(0, -.9 * k), (.62 * k, -.68 * k), (.98 * k, -.1 * k), (.80 * k, .52 * k), (.42 * k, .82 * k), (0, .92 * k)], 'sh_matte', 14); h = V_(math.cos(a) * .052, math.sin(a) * .052, .058)
+    q(0, 0, 0, .066); q(*h, .052); [q(h[0] - math.sin(a) * e, h[1] + math.cos(a) * e, h[2] + .045, .020) for e in (-.036, .036)]
+def V_(*v): return Vector(v)
 def cranes(s):
     w, D = s.w, s.D; r = s.r; s.shell((.20, .10, .22), (.10, .09, .12), (.05, .04, .06), end=(.30, .08, .22)); s.front('うたごえ会館', '受付 二階', door=1.35, sill=.12, board=(.20, .03, .12), ink=(.75, .66, .40))
     for i in range(4):
-        y = .45 + .98 * i; x = w - .95; s.box((.42, .06, .20) if i % 2 else (.06, .24, .40), x, w - .15, y, y + .86, s.z0, .95, 'sh_gloss'); s.box((.60, .30, .50) if i % 2 else (.30, .52, .60), w - .2, w - .15, y, y + .86, .95, 2.0, 'sh_glow'); s.box((.62, .10, .28) if i % 2 else (.08, .36, .58), x, w - .15, y, y + .86, 2.0, 2.3, 'sh_glow'); s.write((.03, .02, .03), '景品', x - .01, y + .43, 2.15, .2, 'end'); [s.box(STEEL, x, x + .03, q, q + .03, .95, 2.0, 'sh_metal') for q in (y, y + .83)]; s.tube(STEEL, (x + .35, y + .4, 2.0), (x + .35, y + .4, 1.7), .012)
-        for _ in range(16): a, q, z, c = r.uniform(x + .1, w - .3), r.uniform(y + .1, y + .76), .95 + r.uniform(.03, .22), r.choice([(.62, .50, .10), (.60, .20, .30), (.55, .54, .5), (.12, .34, .5), (.3, .16, .08)]); s.turn(c, a, q, z, [(0, -.08), (.06, -.05), (.08, 0), (.06, .05), (0, .08)], 'sh_matte', 8)
-    s.folk(w - 1.6, 1.9, 1.5, 'browse', (.10, .05, .12)); s.lamp(w - 1.5, 1.8, 2.85, 18, (1, .60, .85), 1.4, 2.6)
+        y = .45 + .98 * i; x = w - .95; s.box((.42, .06, .20) if i % 2 else (.06, .24, .40), x, w - .15, y, y + .86, s.z0, .95, 'sh_gloss'); [s.box(tuple(v * q for v in ((.30, .13, .22) if i % 2 else (.13, .22, .27))), w - .2, w - .15, y, y + .86, .95 + 1.05 * j / 7, .95 + 1.05 * (j + 1) / 7, 'sh_glow') for j in range(7) for q in (.25 + .75 * (j / 6) ** 1.6,)]; s.box((.31, .05, .14) if i % 2 else (.04, .18, .29), x, w - .15, y, y + .86, 2.0, 2.3, 'sh_glow'); s.write((.03, .02, .03), '景品', x - .01, y + .43, 2.15, .2, 'end'); [s.box(STEEL, x, x + .03, q, q + .03, .95, 2.0, 'sh_metal') for q in (y, y + .83)]; s.tube(STEEL, (x + .35, y + .4, 2.0), (x + .35, y + .4, 1.7), .012)
+        for _ in range(16): a, q, z, c = r.uniform(x + .1, w - .3), r.uniform(y + .1, y + .76), .95 + r.uniform(.03, .22), r.choice([(.62, .50, .10), (.60, .20, .30), (.55, .54, .5), (.12, .34, .5), (.3, .16, .08)]); toy(s, tuple(v * .8 for v in c), a, q, z, r)
+    s.folk(w - 1.6, 1.9, 1.5, 'browse', (.10, .05, .12)); s.lamp(w - 1.5, 1.8, 2.85, 11, (1, .60, .85), 1.4, 2.6)
 def parts(s):
     w, D = s.w, s.D; r = s.r; s.shell((.42, .42, .38), (.26, .25, .22), (.40, .40, .37)); s.front('電気部品', '真空管・抵抗', door=1.35, sill=.6, board=(.44, .36, .08), ink=(.03, .03, .03))
     for i in range(14):          # a wall of small drawers
@@ -243,7 +248,7 @@ def closed(s):
         a = .15 + k * bw; c = a + bw; b.bx(a, c, -.04, .3, zt - .42, zt, 'metal'); b.bx(a - .05, a + .05, .06, .3, z0, zt, 'metal'); m = int((zt - .42 - z0) / .085)
         for i in range(m): z = z0 + .10 + .085 * i; b.quad((a + .05, .22, z), (c - .05, .22, z), (c - .05, .19, z + .045), (a + .05, .19, z + .045), 'shutter', (0, z)); b.quad((a + .05, .19, z + .045), (c - .05, .19, z + .045), (c - .05, .22, z + .085), (a + .05, .22, z + .085), 'shutter', (0, z + .045))
         b.bx(a + .05, c - .05, .16, .24, z0, z0 + .10, 'metal'); x = (a + c) / 2; b.bx(x - .07, x + .07, .13, .17, z0 + .02, z0 + .08, 'metalw')
-        if k % 2 == 0: x += .3; b.c = (.60, .58, .52); b.quad((x - .2, .165, 1.35), (x + .2, .165, 1.35), (x + .2, .165, 1.90), (x - .2, .165, 1.90), 'sh_matte'); b.c = (.04, .03, .03); C.text(b, ('本日休業', '準備中')[int(w * 7) % 2], (x, .155, 1.62), (1, 0, 0), (0, 0, 1), .115, 'sh_matte', True, .012)
+        if k % 2 == 0: x += .3; b.c = (.60, .58, .52); b.quad((x - .2, .165, 1.35), (x + .2, .165, 1.35), (x + .2, .165, 1.90), (x - .2, .165, 1.90), 'sh_matte'); b.c = (.04, .03, .03); C.text(b, '準備中' if s.side > 0 and abs((s.F @ Vector((w / 2, 0, 0))).y + 82.5) < 1.2 else ('本日休業', '準備中')[int(w * 7) % 2], (x, .155, 1.62), (1, 0, 0), (0, 0, 1), .115, 'sh_matte', True, .012)
     b.box((w / 2, -.12, zt + .1), (.5, .2, .12), 'metald'); b.quad((w / 2 - .2, -.2, zt + .035), (w / 2 + .2, -.2, zt + .035), (w / 2 + .2, -.04, zt + .035), (w / 2 - .2, -.04, zt + .035), 'lampw')
 def shop(mb, col, F, w, h, kind, r):
     r.random(); c = F @ Vector((w / 2, 0, 0)); side = 1 if c.x > 0 else -1      # one draw from the street's dice, as before, so nothing further down moves
