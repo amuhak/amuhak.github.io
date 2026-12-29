@@ -1,6 +1,6 @@
 // What moves beyond the platform's edge: rain past the roof, and now and then a train. Both are drawn flat, side on, onto a clear pane along the edge; the engine lays the pane into the picture,
-// behind the bench and whoever is waiting. The train is opaque: `shade` takes away what is behind it. On a phone the platform is out of view, and only the light of the windows crosses the tiles.
-const Y = [2.4, 11.4], Z = [-.06, 2.8], P = 1536 / 9, W = 1536, H = Math.round((Z[1] - Z[0]) * P), CAR = 19.5, GAP = .55, CARS = 4, SPEED = 15.5, make = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), z = v => (Z[1] - v) * P;
+// behind the bench and whoever is waiting. Its part below the platform holds the reflection on the wet concrete. The train is opaque: `shade` takes away what is behind it. On a phone the platform is out of view, and only the light of the windows crosses the tiles.
+const Y = [2.4, 11.4], Z = [-1.9, 2.8], P = 1536 / 9, W = 1536, H = Math.round((Z[1] - Z[0]) * P), CAR = 19.5, GAP = .55, CARS = 4, SPEED = 15.5, make = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h }), z = v => (Z[1] - v) * P;
 const rnd = s => () => (s = Math.imul(s ^ s >>> 15, s | 1), s ^= s + Math.imul(s ^ s >>> 7, s | 61), ((s ^ s >>> 14) >>> 0) / 4294967296);
 
 /** One car seen from the platform, lit from inside, already smeared along its way by a sixtieth of a second. */
@@ -33,7 +33,7 @@ export async function makeTrack(ctx) {
             g.globalAlpha = e * e; const x = at * SPEED * 14 % 480; for (const q of [x - 480, x]) if (q < 96) g.drawImage(strip, q, 0); g.globalAlpha = 1; return ['wall'];
         }, close() { wall.width = strip.width = 0; } };
     }
-    const track = make(W, H), g = track.getContext('2d', { alpha: false }), shade = make(W, H), s = shade.getContext('2d', { alpha: false }), front = make(W, H), sheets = [[sheet(3, 420, .20, 1.1, .20), 4.6, .8], [sheet(8, 170, .34, 1.8, .30), 7.4, 1.6], [sheet(5, 60, .52, 2.8, .36), 9.5, 2.4]], r = rnd(4), eaves = Array.from({ length: 22 }, () => ({ x: r() * W, p: 1.1 + r() * 2.2, o: r() * 3 })); let cars = null, wait = 0;
+    const track = make(W, H), g = track.getContext('2d', { alpha: false }), shade = make(W, H), s = shade.getContext('2d', { alpha: false }), front = make(W, H), sheets = [[sheet(3, 420, .20, 1.1, .20), 4.6, .8], [sheet(8, 170, .34, 1.8, .30), 7.4, 1.6], [sheet(5, 60, .52, 2.8, .36), 9.5, 2.4]], r = rnd(4), eaves = Array.from({ length: 22 }, () => ({ x: r() * W, p: 1.1 + r() * 2.2, o: r() * 3 })); let cars = null, wait = 0; const G = Math.round(z(0)), soft = make(160, 40), m = soft.getContext('2d', { alpha: false });
     s.fillStyle = '#fff'; s.fillRect(0, 0, W, H);
     // `front` is white where something stands before the pane: there the train takes nothing away
     const im = new Image(); im.src = new URL('./track-mask.avif', import.meta.url); im.decode().then(() => { const f = front.getContext('2d'); f.drawImage(im, 0, 0, W, H); f.globalCompositeOperation = 'difference'; f.fillStyle = '#fff'; f.fillRect(0, 0, W, H); front.ok = true; }).catch(() => { });
@@ -41,14 +41,16 @@ export async function makeTrack(ctx) {
         g.fillStyle = '#000'; g.fillRect(0, 0, W, H); for (const [c, v, wind] of sheets) { const y = t * v * P % H, x = (Math.sin(t * .21 + v) * .5 - .5) * wind * 6; g.drawImage(c, x, y); g.drawImage(c, x, y - H); if (x < 0) { g.drawImage(c, x + W, y); g.drawImage(c, x + W, y - H); } }
         g.strokeStyle = 'rgba(200,222,240,.55)'; g.lineWidth = 3; g.beginPath(); for (const e of eaves) { const u = (t + e.o) % e.p, y = 4.9 * u * u * P; if (y < H) { g.moveTo(e.x, y); g.lineTo(e.x, y + 8 + u * 60); } } g.stroke();
     }
-    draw(0);
+    /** What the platform mirrors: all of it upside down, and soft, since the concrete is rough. */
+    function mirror() { m.drawImage(track, 0, 2 * G - H, W, H - G, 0, 0, 160, 40); g.save(); g.translate(0, 2 * G); g.scale(1, -1); g.drawImage(soft, 0, 2 * G - H, W, H - G); g.restore(); g.globalCompositeOperation = 'lighten'; g.fillStyle = '#2c2e2e'; g.fillRect(0, G, W, H - G); g.globalCompositeOperation = 'source-over'; }
+    draw(0); mirror();
     return { canvas: { track, shade }, tick(dt, t) {
         if (ctx.reduced) return []; wait += dt; if (at === null) { next -= dt; if (next < 3 && !cars) cars = [car(11, true), car(23), car(37)]; if (next <= 0 && front.ok) at = 0; }
-        if (wait < (at === null ? .03 : .012)) return []; const step = wait; wait = 0; draw(t); if (at === null) return ['track'];
+        if (wait < (at === null ? .03 : .012)) return []; const step = wait; wait = 0; draw(t); if (at === null) { mirror(); return ['track']; }
         // the train comes out of the distance (left) and runs past
         at += step; const head = at * SPEED * P, out = ['track', 'shade']; s.globalCompositeOperation = 'source-over'; s.fillStyle = '#fff'; s.fillRect(0, 0, W, H);
         const glow = g.createRadialGradient(head + 30, z(.35), 0, head + 30, z(.35), 340); glow.addColorStop(0, 'rgba(255,240,210,.55)'); glow.addColorStop(.25, 'rgba(255,232,190,.16)'); glow.addColorStop(1, 'rgba(255,232,190,0)'); g.fillStyle = glow; g.fillRect(0, 0, W, H);
         for (let i = 0; i < CARS; i++) { const x = head - (i + 1) * CAR * P - i * GAP * P - 20; if (x > W || x + CAR * P + 40 < 0) continue; const c = cars[i % 3]; g.drawImage(c, x, 0); s.fillStyle = '#000'; s.beginPath(); s.roundRect(x + 24, z(2.62), CAR * P - 16, H, [34, 34, 0, 0]); s.fill(); if (i) { s.fillRect(x + CAR * P + 4, z(2.2), GAP * P + 24, H); } }
-        s.globalCompositeOperation = 'lighten'; s.drawImage(front, 0, 0); if (head > (run + 10) * P) { at = null; next = 50 + Math.random() * 60; s.globalCompositeOperation = 'source-over'; s.fillStyle = '#fff'; s.fillRect(0, 0, W, H); } return out;
-    }, close() { for (const c of [track, shade, front, ...sheets.map(q => q[0]), ...cars || []]) c.width = c.height = 0; } };
+        mirror(); s.globalCompositeOperation = 'lighten'; s.drawImage(front, 0, 0); if (head > (run + 10) * P) { at = null; next = 50 + Math.random() * 60; s.globalCompositeOperation = 'source-over'; s.fillStyle = '#fff'; s.fillRect(0, 0, W, H); } return out;
+    }, close() { for (const c of [track, shade, front, soft, ...sheets.map(q => q[0]), ...cars || []]) c.width = c.height = 0; } };
 }
