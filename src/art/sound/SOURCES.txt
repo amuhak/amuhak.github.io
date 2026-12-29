@@ -1,0 +1,2 @@
+rain.*  mixed from recordings by Joseph Sardin, BigSoundBank (https://bigsoundbank.com), CC0: 1289 rain on concrete, 1019 rain on a terrace, 1290 rain on a puddle, 1078 ring road.
+hum.* and bits.*  made from noise in scripts/sound.py.

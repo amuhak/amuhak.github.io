@@ -14,6 +14,7 @@ module.exports = {
         index: './src/index.js',
         projects: './src/projects.js',
         about: './src/about.js',
+        traced: './src/traced.js',
     },
     output: {
         path: path.resolve(__dirname, 'dist'),
@@ -28,7 +29,7 @@ module.exports = {
             },
             {
                 // art never changes under the same name, so it can be cached for a year (see _headers)
-                test: /\.(avif|webp|jpg|bin|woff2|webm|mp4|opus|m4a)$/,
+                test: /\.(avif|webp|jpg|bin|woff2|webm|mp4|ogg|m4a)$/,
                 type: 'asset/resource',
                 generator: { filename: 'art/[name].[contenthash:10][ext]' },
             },
@@ -54,7 +55,13 @@ module.exports = {
             chunks: ['about'],
             minify: true,
         }),
-        new InlineCss({ filter: f => f.endsWith('index.html') || f.includes('index.css') }),
+        new HtmlWebpackPlugin({
+            filename: 'traced.html',
+            template: './src/traced.html',
+            chunks: ['traced'],
+            minify: true,
+        }),
+        new InlineCss(),
         new CopyWebpackPlugin({
             patterns: [
                 { from: 'robots.txt', to: '.' },

@@ -33,7 +33,7 @@ export class Room {
     /** The part of the picture to show: width, height, left, top. foot: how much of the screen's height to keep free at the bottom. */
     fit(foot) {
         const { s, tier } = this, A = tier[0] / tier[1], a = s.w / s.h, o = 1 / this.meta.over; let sx = Math.min(1, a / A) * o, sy = Math.min(1, A / a) * o;
-        if (s.cssH < 480) { const k = Math.min(1, Math.max((this.box[1][1] - this.box[1][0] + .025) / (1 - foot) / sy, (this.box[0][1] - this.box[0][0] + .02) / sx)); sx *= k; sy *= k; }      // a sideways phone: nothing but the live surfaces, as large as they go
+        if (s.cssH < 480) { const k = Math.min(1 / Math.max(sx, sy), Math.max((this.box[1][1] - this.box[1][0] + .025) / (1 - foot) / sy, (this.box[0][1] - this.box[0][0] + .02) / sx)); sx *= k; sy *= k; }      // a sideways phone: nothing but the live surfaces, as large as they go
         else { const k = Math.min(1 / sx, Math.max(1, (this.box[0][1] - this.box[0][0] + .024) / sx)); sx *= k; sy *= k; }      // a squarish window: show the whole width, and let the picture end above the bar
         // keep every live surface in view, clear of the bar at the bottom
         const slide = (c, size, [lo, hi], pad) => { let p = (1 - size) / 2; if (hi + pad * size > p + size) p = hi + pad * size - size; if (lo < p) p = Math.min(p, lo - .01); return Math.max(0, Math.min(1 - size, p)); };

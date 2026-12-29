@@ -105,7 +105,7 @@ def wall_things():
         if n == 'jobs': pipe(k, [(L, y, 0), (L, y, 3.0)], .020); meter(k, R_, y, 1.75); pipe(k, [(R_, y, 1.61), (R_, y, 0)]); pipe(k, [(R_, y, 1.88), (R_, y, 3.0)]); sticker(k, L + .02, y, 1.20, .10, .30, '求人相談', 'stk_w', 'stk_r', 1.5); obj += [(bin_, T(x0 + .42, f - .42, 0, 10) @ Matrix.Scale(.82, 4))]
         if k.b.v: k.done('things', .0012, 40)
         if n != 'station':      # along the top of the front, over the name, to the lamps
-            z, taps = dict(post=(4.075, (-1.0, 1.0)), workshop=(4.075, (-1.5, 1.7)), school=(4.075, (2.5, 4.6)), jobs=(4.075, (-1.6, 0, 1.6)))[n]; feed(k, f - .102, z, x0 + .10 if n != 'school' else 1.2, x1 - .12, taps, len(n)); k.b.M = Matrix(); e = {'post': R_, 'workshop': L + .02, 'school': x1 - .12, 'jobs': R_}[n]
+            z, taps = dict(post=(4.075, (-1.0, 1.0)), workshop=(4.075, (-1.5, 1.7)), school=(4.075, (2.5, 4.6)), jobs=(4.075, (-1.6, 0, 1.6)), raytracing=(4.075, (-1.25, .45, 1.6)), onebrc=(4.085, (-1.5, 0, 1.5)))[n]; feed(k, f - .102, z, x0 + .10 if n != 'school' else 1.2, x1 - .12, taps, len(n)); k.b.M = Matrix(); e = {'post': R_, 'workshop': L + .02, 'school': x1 - .12, 'jobs': R_, 'raytracing': L - .02, 'onebrc': R_ + .02}[n]
             if n != 'school': sweep(k.b, [(e + .035, f - .112, z), (e + .036, f - .112, z - .045), (e + .037, y - .009, z - .12), (e + .036, y - .009, z - .35), (e + .034, y - .008, 3.2), (e + .036, y - .008, 2.62), (e + .010, y - .012, 2.45)], .0065, 'rubber2', 8, 7); k.b.bx(e - .035, e + .045, y - .040, y, 2.36, 2.46, 'meterc')
             k.done('cables', smooth=50)
         else:

@@ -5,7 +5,9 @@ import sys, os, json, math; sys.path.insert(0, os.path.dirname(os.path.abspath(_
 V, OUT = sys.argv[1:3]; PORT = V == 'port'
 # side, facade |x|, the door along the street, the front's y in the room; then the room's own points between the door and its camera (x, y, z)
 SHOP = {'post': (1, 17.7, -29.85, -2.9, [(0, -2.9, 1.42), (0, -1.7, 1.36)]), 'arcade': (-1, 16.4, -38.1, -5.5, [(0, -5.2, 1.42), (0, -3.2, 1.40)]), 'station': (1, 17.2, -48.1, -11.0, [(0, -10.6, 1.45), (0, -7.6, 1.45), (0, -4.6, 1.38)]),
-        'workshop': (-1, 17.4, -51.95, -3.9, [(.15, -3.9, 1.40), (.20, -2.5, 1.34)]), 'school': (1, 16.2, -58.65, -10.6, [(0, -10.4, 1.46), (0, -8.0, 1.47), (0, -6.3, 1.46)]), 'jobs': (-1, 17.5, -74.1, -3.6, [(.02, -3.5, 1.40), (0, -2.3, 1.32)])}
+        'workshop': (-1, 17.4, -51.95, -3.9, [(.15, -3.9, 1.40), (.20, -2.5, 1.34)]), 'school': (1, 16.2, -58.65, -10.6, [(0, -10.4, 1.46), (0, -8.0, 1.47), (0, -6.3, 1.46)]), 'jobs': (-1, 17.5, -74.1, -3.6, [(.02, -3.5, 1.40), (0, -2.3, 1.32)]),
+        'raytracing': (1, 17.5, -38.35, -2.9, [(0, -2.8, 1.40), (0, -1.8, 1.32)]), 'onebrc': (1, 17.5, -42.85, -2.9, [(0, -2.8, 1.40), (0, -1.8, 1.32)]),
+        'soon': (1, 15.43, -84.2, 0, [])}
 def way(P, D):
     """Smooth through the points: chord-length cubic Hermite. P: [x, y, z], D: [yaw, pitch]. -> at(metres) -> position, direction; length"""
     Q = np.hstack([np.array(P, float), np.array(D, float)]); h = np.linalg.norm(np.diff(Q[:, :3], axis=0), axis=1); t = np.r_[0, np.cumsum(h)]; d = np.diff(Q, axis=0) / h[:, None]; m = np.vstack([d[0], (d[:-1] * h[1:, None] + d[1:] * h[:-1, None]) / (h[1:] + h[:-1])[:, None], d[-1]])
@@ -18,7 +20,7 @@ c = layout.CAMS['port' if PORT else 'land']; y0, p0 = angles(np.array(c['loc'], 
 MP = [c['loc'], (-1.8, -9.5, 1.42), (-1.2, -21, 1.54), (-.6, -34, 1.60), (-.35, -47, 1.60), (-.3, -60, 1.60), (-.3, -73, 1.60), (-.3, -84, 1.60)]; MD = [(y0, p0), (y0 * .7, p0 * .9 + lo * .1), (0, (p0 + lo) / 2), (0, lo)] + [(0, lo)] * 4
 main, ML = way(MP, MD); WAYS = {'main': (main, ML, 0, None)}
 for k, (s, X, yd, f, inside) in SHOP.items():
-    o = np.interp(yd + 15.5, main.S[::-1, 1], main.L[::-1]); g, G = main.S[np.searchsorted(main.L, o - 3)], main.S[np.searchsorted(main.L, o)]; room = lambda x, y, z: np.array([s * (X - f + y), yd - s * x, z + .15]); cam = layout.CAMS[f'{k}_{V}']; a, b = room(*cam['loc']), room(*cam['aim']); ya, pa = angles(a, b); dx = inside[0][0]
+    o = np.interp(yd + 15.5, main.S[::-1, 1], main.L[::-1]); g, G = main.S[np.searchsorted(main.L, o - 3)], main.S[np.searchsorted(main.L, o)]; room = lambda x, y, z: np.array([s * (X - f + y), yd - s * x, z + .15]); cam = layout.CAMS[f'{k}_{V}']; a, b = room(*cam['loc']), room(*cam['aim']); ya, pa = angles(a, b); dx = inside[0][0] if inside else 0
     P = [g[:3], G[:3], (G[0] + s * (1.9 if k != 'arcade' else .3), yd + (7.9 if k != 'arcade' else 6.6), 1.60), (s * 6.9, yd + (1.9 if k != 'arcade' else 1.0), 1.62), (s * (X - 6.2), yd + .25 - s * dx, 1.64), room(dx, f - 3.3, 1.47), *(room(*q) for q in inside), a]; w = 1 if PORT else .6
     D = [g[3:], G[3:], (s * 25, lo), (s * 63, 3.2 * w), (s * 83, 2.4 * w), (s * 90, .9 * w), *((s * 90, 0) for _ in inside), (ya, pa)]; D[-2] = (s * 90 * .6 + ya * .4, pa * .4); at, L = way(P, D)
     if np.linalg.norm(at.S[0, :3] - g[:3]) > 1e-6: raise SystemExit(k)
@@ -32,7 +34,7 @@ for k, (at, L, o, st) in WAYS.items():
         F = [80 if m < 1 else 86 if m < 5 else 92 for m in M]; door = None; a0 = 0
     else:
         s, X, yd, f, inside = SHOP[k]; stop = next(l for l, q in zip(at.L, at.S) if s * q[0] > X - 3.3); door = stop - st; n = max(1, round((stop - st) / 2.65)); M = [st + (stop - st) * (i + 1) / n for i in range(n)]; rest = L - stop; m = round((rest - 1.0) / 1.5); M += [stop + (rest - 1.0) * (i + 1) / m for i in range(m)] + [L]
-        end = layout.CAMS[f'{k}_{V}']; F = [94 if x <= stop + 4 else 92 for x in M]; F[-2] = 88; F[-1] = end['vfov'] + 11 if PORT else max(84, end['hfov']); a0 = st
+        end = layout.CAMS[f'{k}_{V}']; F = [94 if x <= stop + 4 else 92 for x in M]; F[-2] = 88 if inside else F[-2]; F[-1] = end['vfov'] + 11 if PORT else max(84, end['hfov']); a0 = st
         if PORT: F = [min(x, 90) for x in F]
     for i, (m, v) in enumerate(zip(M, F)): p, d = at(m); cams.append(dict(name=f'{k}{i:02d}', way=k, s=float(m - a0), loc=[round(float(x), 4) for x in p], aim=[round(float(x), 4) for x in p + d * 10], hfov=round(HF(v), 3)))
     N = max(2, round((L - a0) / .35)); R['ways'][k] = dict(len=round(float(L - a0), 3), at=round(float(o), 3), **({'door': round(float(door), 3)} if door else {}), path=[[round(float(x), 4) for x in (*p, *d)] for p, d in (at(a0 + (L - a0) * i / N) for i in range(N + 1))]); print(k, 'length', round(L - a0, 1), 'leaves the main line at', round(o, 1), 'pavement', door and round(door, 1), 'pictures', len(M))

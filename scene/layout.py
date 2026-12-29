@@ -45,6 +45,12 @@ CAMS = {
     'post_port': dict(loc=(0, -.62, 1.30), aim=(0, .06, 1.30), vfov=58, fstop=9),
     'school_land': dict(loc=(0, -4.6, 1.45), aim=(0, 0, 1.45), hfov=87.4, fstop=5.6),
     'school_port': dict(loc=(0, -3.2, 1.45), aim=(0, 0, 1.45), vfov=60.4, fstop=5.6),
+    'raytracing_land': dict(loc=(0, -1.0, 1.25), aim=(0, .35, 1.25), hfov=80, fstop=5.6),
+    'raytracing_port': dict(loc=(0, -1.05, 1.35), aim=(0, .35, 1.35), vfov=58, fstop=5.6),
+    'soon_land': dict(loc=(0, -2.3, 1.5), aim=(0, 0, 1.72), hfov=70),
+    'soon_port': dict(loc=(0, -2.3, 1.5), aim=(0, 0, 1.75), vfov=62),      # the closed shutter: the walk's last stop, no room behind it
+    'onebrc_land': dict(loc=(0, -1.0, 1.25), aim=(0, .38, 1.25), hfov=102, fstop=9),
+    'onebrc_port': dict(loc=(0, -1.05, 1.40), aim=(0, .35, 1.40), vfov=58, fstop=9),
     'station_port': dict(loc=(0, -2.6, 1.55), aim=(0, 0, 1.50), vfov=55, fstop=2.8),
     'arcade_door': dict(loc=(-11.5, -36.0, 1.6), aim=(-22, -38.1, 1.7), hfov=62),
     'arcade_in': dict(loc=(-18.2, -37.7, 1.62), aim=(-25, -38.1, 1.55), hfov=62),

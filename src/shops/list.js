@@ -6,10 +6,10 @@ export const SHOPS = {
     jobs: { name: 'Tech Internships', line: 'Real listings, pinned as they open', href: 'https://jobs.amuhak.com/' },
     school: { name: 'LockIn', line: 'A night school with a clock running', href: 'https://lockin.amuhak.com/' },
     post: { name: 'E2EE Chat', line: 'Letters the post office cannot read', href: 'https://github.com/amuhak/chatapp' },
+    raytracing: { name: 'Ray Tracing', line: 'After Ray Tracing in One Weekend, traced live while you move the lens', href: 'https://github.com/amuhak/RayTracing' },
+    onebrc: { name: '1brc', line: 'A billion rows in 5.9 s, and then it is your processor’s turn', href: 'https://github.com/amuhak/1brc' },
 };
 export const LINKS = {
-    raytracing: { name: 'Ray Tracing', line: 'After Ray Tracing in One Weekend, in C++ and CUDA', href: 'https://github.com/amuhak/RayTracing' },
-    onebrc: { name: '1brc', line: '1 billion rows, 13.8 GB, 5.9 s, 38× faster than the baseline', href: 'https://github.com/amuhak/1brc' },
     bridge: { name: 'One-Suit Bridge', line: 'Exact averages and a proof in Lean', href: 'https://github.com/amuhak/one-suit-bridge' },
     ghostwriter: { name: 'Ghostwriter', line: 'Completes your sentences in Obsidian, on any model server', href: 'https://github.com/amuhak/obsidian-copilot' },
 };

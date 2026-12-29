@@ -2,7 +2,7 @@
 base = every light but the live surfaces; live = the light of plain white live surfaces. The scene's .json (from room.py, or street.py for the arcade) holds their corners."""
 import sys, os, json, numpy as np; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import grade, layout, pack; from concurrent.futures import ThreadPoolExecutor
-PAPER = {'jobs.board', 'post.letter', 'school.blackboard', 'school.spines', 'workshop.plate'}; LIGHT = {'school.tube', 'post.shoji'}; LOOK = {'school': dict(gain=1, spill=1)}      # LIGHT: a lamp whose brightness a canvas sets, not something to read
+PAPER = {'raytracing.counter', 'onebrc.receipt', 'jobs.board', 'post.letter', 'school.blackboard', 'school.spines', 'workshop.plate'}; LIGHT = {'school.tube', 'post.shoji'}; LOOK = {'school': dict(gain=1, spill=1)}      # LIGHT: a lamp whose brightness a canvas sets, not something to read
 def main(room, view, src, speed=0):
     R = pack.R; d = np.load(src); g = {k: d[k].astype('f4') for k in d.files if k[0] != '_'}; Z = grade.read(src[:-4] + '_data.exr')['Depth'][..., 0]; H, W = Z.shape; live = g.pop('live'); base = sum(g.values()); cam = layout.CAMS[f'{room}_{view}']
     S = {k.split('.')[1]: dict(at=[[round(x, 4) for x in p] for p in v], **({'paper': 1} if k in PAPER else {}), **({'light': 1} if k in LIGHT else {})) for k, v in json.load(open(next(p for p in (f'{R}/.work/room_{room}_{view}.json', f'{R}/.work/street_land.json') if os.path.exists(p)))).items() if k.split('.')[0] == room}

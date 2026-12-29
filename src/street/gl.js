@@ -36,3 +36,11 @@ export function target(gl, w, h) {       // linear light, 4 bytes a pixel
     const f = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
     return { t, f, w, h, free() { gl.deleteTexture(t); gl.deleteFramebuffer(f); } };
 }
+const dot = (a, b) => a.reduce((s, v, i) => s + v * b[i], 0), norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** A camera: tan of the half angles, and the part of that picture the screen shows [w, h, x, y]. */
+export function lens({ loc, F }, tan, map, w, h) {
+    const R = norm(cross(F, [0, 0, 1])), U = cross(R, F), D = U.map(v => -v), t = [-dot(R, loc), -dot(D, loc), -dot(F, loc)], vp = new Float32Array(16);      // row 0 of every picture is its top, so clip y also points down; z reaches infinity
+    const a = 1 / (tan[0] * map[0]), b = (1 - 2 * map[2]) / map[0] - 1, c = 1 / (tan[1] * map[1]), d = (1 - 2 * map[3]) / map[1] - 1, n = .1;
+    for (let i = 0; i < 4; i++) { const [x, y, z] = i < 3 ? [R[i], D[i], F[i]] : t; vp.set([a * x + b * z, c * y + d * z, z - (i === 3 ? 2 * n : 0), z], i * 4); }
+    return { vp, F, R, U, loc, tan: tan.slice(0, 2), map };
+}

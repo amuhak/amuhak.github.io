@@ -1,1 +1,2 @@
-import "./index.css";
+import './fonts/fonts.css';
+import './text.css';

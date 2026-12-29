@@ -44,8 +44,8 @@ uniform vec4 map; uniform vec2 size; uniform float t, near, wet, rain, grain, fa
 ${WAVES}vec3 ray(vec2 p) { return normalize(F + R * (p.x * 2. - 1.) * tanv.x + U * (1. - p.y * 2.) * tanv.y); }
 vec2 unray(vec3 d) { float z = max(dot(d, F), 1e-3); return vec2(dot(d, R) / z / tanv.x * .5 + .5, .5 - dot(d, U) / z / tanv.y * .5); }
 // where drops hit the asphalt: a short bright fleck, squeezed flat by the low view
-float splash(vec2 p, float water) {
-    vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); if (k > 16.) return 0.; vec2 w = cam.xy + d.xy * k; float s = 0.;
+float splash(vec2 p, float water, float up) {      // up: how high the ground is there
+    vec3 d = ray(p); float k = (cam.z - up) / max(-d.z, 1e-4); if (k > 16.) return 0.; vec2 w = cam.xy + d.xy * k; float s = 0.;
     for (int j = 0; j < 2; j++) { float c = j == 0 ? .23 : .31, S = float(j) * 19. + 3.; vec2 i = floor(w / c); vec3 h = h3(i + S); float T = t * 1.7 + h.z * 7., n = floor(T), a = T - n; h = h3(i + S + n * 13.); vec2 q = w - (i + .2 + h.xy * .6) * c; float r = length(q), R = .006 + a * .05; s += step(h.z, rain * .7) * exp(-a * 16.) * smoothstep(.007 + .004 * k * .3, 0., abs(r - R)); }
     return s * (1. - water) * smoothstep(16., 5., k);
 }
@@ -77,7 +77,7 @@ void main() {
         vec3 n = normalize(vec3(-s, 1.)), r = reflect(d, n); r.z = max(r.z, 2e-3); g = mix(p, unray(vec3(r.xy, -r.z)), road); g = clamp(g, vec2(.002), vec2(.998));
     }
     vec3 c = texture(scene, g).rgb; if (texture(aux, g).b < .5 * dry) c = texture(scene, p).rgb;
-    if (dry > .5 && rain > 0.) c += splash(p, veil > 0. ? A.a : A.r) * (texture(wide, p).rgb * .9 + .004);
+    if (dry > .5 && rain > 0.) c += splash(p, veil > 0. ? A.a : A.r, veil > 0. && dry < .9 ? .15 : 0.) * (texture(wide, p).rgb * .9 + .004);
     vec3 b = texture(glow, p).rgb, W = texture(wide, p).rgb;
     c += b * .045 + W * .010;
     float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * (veil > 0. ? A.r : smoothstep(8., 60., Z) * (1. - dry)) * .11;

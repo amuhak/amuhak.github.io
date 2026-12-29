@@ -1,5 +1,5 @@
 // The street: adds up light layers rendered in Cycles, then draws rain, ripples, haze and the lens on top.
-import { QUAD, SCREEN, program, texture, upload, target } from './gl.js';
+import { QUAD, SCREEN, program, texture, upload, target, lens } from './gl.js';
 import { LAYER_V, LAYER_F, DOWN, UP, FRAME, ROOM } from './shaders.js';
 
 const FULL = [0, 0, 1, 1], NONE = [2, 2, 2, 2];
@@ -61,15 +61,15 @@ export class Street {
         }
     }
     to(t) { const gl = this.gl; gl.bindFramebuffer(gl.FRAMEBUFFER, t ? t.f : null); gl.viewport(0, 0, t ? t.w : this.w, t ? t.h : this.h); }
-    compose() {
+    compose(koi, t) {
         const { gl, meta, layers } = this, L = this.pg.layer; this.to(this.main); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE);
         const at = meta.atlas[this.tier[0]], [W, H] = this.tier;
         for (const k in layers) {
-            if (k === 'signs' || k === 'depth') continue; const g = this.now[k]; if (!(g > .0005)) continue; const c = layers.signs && at.at[k], r = c && [c[2] / W, c[3] / H, (c[2] + c[4]) / W, (c[3] + c[5]) / H];
+            if (k === 'signs' || k === 'depth') continue; const g = this.now[k] * (koi && k !== 'name' ? this.dim : 1); if (!(g > .0005)) continue; const c = layers.signs && at.at[k], r = c && [c[2] / W, c[3] / H, (c[2] + c[4]) / W, (c[3] + c[5]) / H];
             this.use(L, { tex: layers[k], box: FULL, src: FULL, gain: g, hole: r || NONE }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
             if (r) { this.use(L, { tex: layers.signs, box: r, src: [c[0] / at.size[0], c[1] / at.size[1], (c[0] + c[4]) / at.size[0], (c[1] + c[5]) / at.size[1]], gain: g, hole: NONE }); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4); }
         }
-        gl.disable(gl.BLEND); this.bloom();
+        gl.disable(gl.BLEND); if (koi) { const { w, h, f } = this.main, { cam } = meta, c = this.view; koi.draw(f, w, h, lens({ loc: cam.loc, F: c.F }, c.tan, [1, 1, 0, 0], w, h), layers.depth, t, { fine: 1 }); gl.bindVertexArray(null); } this.bloom();
     }
     bloom() {
         const { gl } = this; let s = this.main; this.chain.forEach((c, i) => { this.to(c); this.use(this.pg.down, { tex: s.t, px: [1 / s.w, 1 / s.h], first: i ? 0 : 1 }); gl.drawArrays(gl.TRIANGLES, 0, 3); s = c; });
@@ -87,7 +87,7 @@ export class Street {
     }
     frame(t, dt) {
         const { gl } = this; if (!this.layers.depth || gl.isContextLost()) return;
-        if (this.power(t, dt) || this.dirty) { this.compose(); this.dirty = false; }
+        const { koi } = this, dim = koi?.city(t) ?? 1, fish = koi && koi.glow(t) > 0; if (this.power(t, dt) || this.dirty || dim !== this.dim || fish) { this.dim = dim; this.compose(koi, t); this.dirty = false; }
         const q = 1 - Math.exp(-dt * 3), idle = this.opt.reduced ? 0 : 1; for (const i of [0, 1]) this.sway[i] += ((this.mouse[i] + idle * Math.sin(t * (i ? .31 : .23)) * .25) * (i ? .06 : .17) - this.sway[i]) * q;
         const rip = this.ripBuf, c = this.view; this.to(null); const map = this.zoom ? this.closer(this.zoom) : this.map;
         this.use(this.pg.frame, { scene: this.main.t, glow: this.chain[1].t, wide: this.chain[4].t, aux: this.layers.depth, veil: 0, tone: this.tone, map, near: 6, size: [this.w, this.h], t: t % 1000, wet: 1, rain: this.opt.reduced ? 0 : this.opt.rain ?? .55, grain: .022, fade: this.fade, cam: this.meta.cam.loc, F: c.F, R: c.R, U: c.U, tanv: c.tan, sway: this.sway, rip });
