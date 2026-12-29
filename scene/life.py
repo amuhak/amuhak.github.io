@@ -225,8 +225,15 @@ def mercury(col):
         b.revolve([(0, 0), (.15, 0), (.15, .05), (.105, .09), (.10, .75), (.085, .80), (.062, .84), (.052, 4.6), (0, 4.6)], 20, 'metalg', 'Z'); b.bx(-.045, .045, -.108, -.09, .30, .62, 'metald')
         b.wire([(0, 0, 4.5)] + [(-1.05 * math.sin(t) ** 1.0, 0, 4.55 + .75 * (1 - math.cos(t)) * .9) for t in [math.pi / 2 * i / 10 for i in range(1, 11)]] + [(-1.50, 0, 5.24)], .030, 12, 'metalg')
         b.M = F @ Matrix.Translation((-1.62, 0, 5.16)); b.revolve([(0, .16), (.055, .16), (.07, .10), (.20, .05), (.235, -.03), (.225, -.03), (.19, .035), (0, .05)], 28, 'metalg', 'Z'); b.revolve([(.150, .02), (.155, -.05), (.110, -.13), (0, -.165)], 24, 'mercury', 'Z')
-        p = F @ Vector((-1.62, 0, 4.94)); l = light('Mercury', col, 'AREA', p, p - Vector((-sg * .9, 0, 4.0)), 95, c, .34); l.data.spread = math.radians(165); l.visible_camera = l.visible_glossy = False
+        p = F @ Vector((-1.62, 0, 4.94)); l = light('Mercury', col, 'AREA', p, p - Vector((-sg * .9, 0, 4.0)), 130, c, .34); l.data.spread = math.radians(165); l.visible_camera = l.visible_glossy = False
     b.build('Mercury_lamps', col, 40)
+def cooler():
+    """The light on the walls between the school and the job office turns blue-green, no brighter; both ends of the street stay as they are."""
+    if os.environ.get('COOL') == '0' or getattr(C.bounce, 'cool', 0): return
+    warm = C.bounce
+    def bounce(g):
+        b = warm(g); y = g.xyz(g.pos())[1]; k = g.m('MULTIPLY', g.m('MULTIPLY', g.rng(y, -50.0, -60.0, smooth=True), g.rng(y, -92.0, -80.0, smooth=True)), .95); return g.mix(k, b, g.vm('SCALE', (.24, 1.02, .98), scale=g.vm('DOT_PRODUCT', b, (.30, .55, .15))))
+    bounce.cool = 1; C.bounce = bounce
 MERCURY = [(1, -62.6), (1, -71.4), (1, -79.6), (-1, -56.9), (-1, -65.4), (-1, -78.2)]      # side, down the street: beside the doors, not before them
 def cars(col):
     """A taxi waits at the stop line of the far lanes, a van stands where it hides no shop from the walk; a few more further down, too far to look frozen."""

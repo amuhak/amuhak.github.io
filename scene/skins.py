@@ -202,7 +202,7 @@ SHOP = {      # by the names the shop's own files use
 ARCADE = dict(TIMBER, wallg=lambda m: plaster(m, (.030, .062, .052), depth=.0007, rough=.82, amt=.5), cafe_ceil=lambda m: wood(m, 'walnut_veneer', (1, 1, 1), False, .95, 0, base=(.030, .016, .011), wear=0, amt=.3, out=False), velvet=lambda m: cloth(m, (.17, .018, .020), scale=.6), curtain=lambda m: cloth(m, (.24, .10, .055), scale=.8), concd=lambda m: concrete(m, (.105, .100, .094), 'dirty_concrete', 3, 1.5, .0016, street=True), sh_pane=pane)
 PLASTER = re.compile(r'^(wallp|plaster|ceil|lino|wetc|roof|terra|kraft|manil[abr]|dye|felt|foam|curtain|vinyl|dry)$')      # what may look stained; everything else indoors came out of a factory
 def apply():
-    import fronts; global LIM; seen = set(); ST = street(); n = 0; reach = {k: v[1] + .32 for k, v in fronts.LOT.items()} | {'arcade': 16.72}; skip = re.compile(r'letterw|cork|platem|glow|glass|pane|live|crt|tube|bulb|lamp|led|paper|washi|leaf|green|ink|silk|chalk|text|halo|blind|picture|outside|shelf|fares|fareui|drinks|digit|game|smoke|water|coffee|icecream|warmp')
+    import fronts, life; life.cooler(); global LIM; seen = set(); ST = street(); n = 0; reach = {k: v[1] + .32 for k, v in fronts.LOT.items()} | {'arcade': 16.72}; skip = re.compile(r'letterw|cork|platem|glow|glass|pane|live|crt|tube|bulb|lamp|led|paper|washi|leaf|green|ink|silk|chalk|text|halo|blind|picture|outside|shelf|fares|fareui|drinks|digit|game|smoke|water|coffee|icecream|warmp')
     for o in bpy.data.objects:
         col = o.users_collection[0].name if o.users_collection else ''
         if o.type != 'MESH' or col not in ('City', 'Shops', 'arcade', *SHOP): continue
