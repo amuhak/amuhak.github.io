@@ -37,7 +37,7 @@ export async function open(ctx) {
     function pace(now) {
         const gap = now - last; last = now; if (gap > 1500) { since = 0; return; } gaps.push(gap); if (gaps.length > 20) gaps.shift(); if (gaps.length > 9) beat = Math.max(6, Math.min(beat, [...gaps].sort((a, b) => a - b)[gaps.length >> 1]));
         if (gap < beat * 1.6) share = Math.min(full, share + .005); else if (busy > beat * .3) { share = Math.max(.25, share * .8); top = Math.min(top, passes * .75); }      // late, and the rays may be why
-        if (!since) { since = now; tally = 0; } else if (now - since > (rate ? 500 : 250)) { const v = tally / (now - since) * 1000; rate = rate ? rate + (v - rate) * .5 : v; since = now; tally = 0; }
+        if (!since) { since = now; tally = 0; } else if (now - since > (rate ? 500 : 250) && tally || now - since > 4000) { const v = tally / (now - since) * 1000; rate = rate ? rate + (v - rate) * .5 : v; since = now; tally = 0; }
         // one ray a pixel must not take longer than two frames: rather fewer pixels, until there is room for more again
         if (cost > 34) { slow ||= now; if (now - slow > 700 && k > .28) { k = Math.max(.28, k * Math.min(.8, Math.sqrt(24 / cost))); resize(); } } else { slow = 0; if (k < 1 && cost && cost / .52 < 18) { k = Math.min(1, k / .72); resize(); } }
     }
