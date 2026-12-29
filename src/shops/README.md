@@ -22,7 +22,8 @@ export async function open(ctx) -> shop
 | Member | |
 |---|---|
 | `canvas` | `{ [surface]: HTMLCanvasElement }` |
-| `tick(t, dt)` | seconds; draw what changed, return an array of surface names redrawn (empty when idle: idle costs nothing) |
+| `tick(t, dt, room)` | seconds; draw what changed, return an array of surface names redrawn (empty when idle: idle costs nothing). A device that cannot keep up is asked less often, with a longer `dt`. `room`: `new`, `fine`, or `late` while the room is making itself smaller |
+| `spare()` | optional, for a shop with work of its own on the graphics chip: true while that work is running and can give way. The room keeps its size until then, and asks this shop every frame |
 | `pointer(surface, type, u, v)` | `down/move/up/cancel`, 0..1 from top left |
 | `cursor(surface, u, v)` | CSS cursor or `''` |
 | `key(event)` | true if used. Never take Escape, Tab, or anything with ctrl/meta/alt |

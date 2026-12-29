@@ -15,7 +15,7 @@ export async function open(ctx) {
         now.forEach((v, i) => { const x0 = 16 + i * 316; [...digits(v)].forEach((d, j) => { const x = x0 + j * 48, q = c.createLinearGradient(0, 38, 0, 116); q.addColorStop(0, '#050505'); q.addColorStop(.5, '#26241f'); q.addColorStop(1, '#050505'); c.fillStyle = q; c.fillRect(x, 38, 44, 78); c.fillStyle = '#f2ecdc'; c.font = "500 58px 'Oboro Mono', monospace"; c.textAlign = 'center'; c.fillText(d, x + 22, 97); }); c.fillStyle = '#17130d'; c.textAlign = 'left'; c.font = "500 20px 'Oboro', 'Oboro JP', sans-serif"; c.fillText(['RAYS PER PIXEL', 'MILLION RAYS A SECOND'][i], x0, 26); }); return true;
     }
     // how much of each frame the card spends on rays: nearly all of it, half on a laptop's battery, and less as soon as the page falls behind the screen
-    let k = 1, passes = 1, cost = 0, slow = 0, full = phone ? .7 : .85, share = full, beat = 100, last = 0, gaps = [], jobs = [], busy = 0, drawn = -1, tally = 0, since = 0, began = 0; const clock = gl?.getExtension('EXT_disjoint_timer_query_webgl2'); let probing = false, probed = false, unit = 0, roof = 1;
+    let k = 1, passes = 1, cost = 0, slow = 0, full = phone ? .7 : .85, share = full, beat = 100, last = 0, gaps = [], jobs = [], busy = 0, drawn = -1, tally = 0, since = 0, began = 0; const clock = gl?.getExtension('EXT_disjoint_timer_query_webgl2'); let probing = false, probed = false, unit = 0, roof = 1, room = 'fine', loud = false, again = false, next = 0;      // room: how the room itself is doing, see tick. loud: rays are on their way
     if (!phone) navigator.getBattery?.().then(b => { const f = () => { full = b.charging ? .85 : .45; share = Math.min(share, full); }; f(); b.addEventListener('chargingchange', f, { signal }); }).catch(() => {});
     /** Clean enough? 4096 rays a pixel are; a card that is there in no time goes on for a while, so that the counter has something to count. */
     const enough = () => phone ? T.n >= MOST / 4 : T.n >= MOST && (T.n >= MOST * 16 || full < .5 || performance.now() - began > 20000);
@@ -30,16 +30,16 @@ export async function open(ctx) {
     }
     /** A frame's worth of rays, in pieces of 8 ms at most so that others get a turn on the card in between. A slow card gets through a pass in several frames. */
     function work() {
-        if (closed || !T || gl.isContextLost()) return; const j = { did: 0, size: T.w, q: clock && gl.createQuery() }; if (!T.n) began = performance.now(); if (j.q) gl.beginQuery(clock.TIME_ELAPSED_EXT, j.q);
+        if (closed || !T || gl.isContextLost()) return; const j = { did: 0, size: T.w, q: clock && gl.createQuery() }; if (!T.n) began = performance.now(); else loud = true; if (j.q) gl.beginQuery(clock.TIME_ELAPSED_EXT, j.q);
         if (T.row || passes < 1 && T.n) j.did = T.add(1, Math.ceil(T.h * Math.min(1, passes))); else for (let left = Math.max(1, Math.floor(passes)), one = Math.max(1, Math.floor(8 / (cost || 8))); left > 0; left -= one) { j.did += T.add(Math.min(left, one)); gl.flush(); }
         if (j.q) gl.endQuery(clock.TIME_ELAPSED_EXT); j.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); jobs.push(j);
     }
     /** Where the browser has no such clock (iPhones): first a few frames without rays, which show how fast this room is by itself; then how long a few passes take, less the time the news of it needs. */
     async function probe(turn = 0) {
-        probing = true; const all = turn < 2, alive = () => !closed && T && !gl.isContextLost(), rest = ms => new Promise(q => setTimeout(q, ms)), frame = () => new Promise(requestAnimationFrame), go = async n => { const t = performance.now(); tally += T.w * T.h * T.add(n); const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); while (alive() && gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() - t < 2000) await rest(1); gl.deleteSync(f); return performance.now() - t; };
-        while (alive() && jobs.length) { await frame(); reap(); } let l = await frame(), g = []; for (let i = 0; i < 12 && alive(); i++) { const n = await frame(); g.push(n - l); l = n; } if (!alive()) return; g.sort((a, b) => a - b); beat = Math.max(6, g.slice(0, 9).reduce((a, b) => a + b, 0) / 9);
+        probing = true; const all = turn < 2, alive = () => !closed && T && !gl.isContextLost(), rest = ms => new Promise(q => setTimeout(q, ms)), frame = () => new Promise(requestAnimationFrame), go = async n => { loud = true; const t = performance.now(); tally += T.w * T.h * T.add(n); const f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); while (alive() && gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED && performance.now() - t < 2000) await rest(1); gl.deleteSync(f); return performance.now() - t; };
+        while (alive() && jobs.length) { await frame(); reap(); } loud = false; let l = await frame(), g = []; for (let i = 0; i < 12 && alive(); i++) { const n = await frame(); g.push(n - l); l = n; } while (alive() && room === 'new') await frame(); if (!alive()) return; if (room === 'late') { probing = false; again = true; return; } g.sort((a, b) => a - b); beat = Math.max(6, g.slice(0, 9).reduce((a, b) => a + b, 0) / 9);
         if (all) { const one = async () => alive() ? go(1) : 0; if (T.row) await one(); const news = Math.min(await one(), await one()); let n = 1, ms = 0; while (alive() && ms < 24 && n < 32) { n *= 2; ms = await go(n) - news; } if (!alive()) return; unit = Math.max(ms, .3) / (n - 1) / (k * k); cost = unit * k * k; }
-        gaps = []; roof = 1; probing = false; const later = () => { if (alive()) enough() ? setTimeout(later, 3000) : probe(turn + 1); }; setTimeout(later, turn ? 12000 : 3000);
+        gaps = []; roof = 1; probing = false; const later = () => { if (alive() && !probing) enough() ? next = setTimeout(later, 3000) : probe(turn + 1); }; clearTimeout(next); next = setTimeout(later, turn ? 12000 : 3000);
     }
     /** The screen's pace, and whether the page still keeps it. */
     function pace(now) {
@@ -66,10 +66,12 @@ export async function open(ctx) {
     let dark = false; canvas.addEventListener('webglcontextlost', () => { if (!closed && T) { T = null; rate = 0; dark = true; controls.remove(); say('The graphics chip stopped, and the glass is dark.'); } });
     return {
         canvas: { glass: plain || canvas, counter }, tall: !!tall, keep: () => ({ made, lens: own }), controls, further: T ? ['traced.html', 'Trace the street'] : null, state: () => T && { rate, n: T.n, k, w: T.w, h: T.h, cost, passes, share, beat },
-        tick(t) {
+        spare: () => !!T && loud && (probing || share > (clock ? .3 : .13)),
+        tick(t, dt, state = 'fine') {
             if (dark) { dark = false; drums(); return ['glass', 'counter']; }
-            if (closed || !T || gl.isContextLost()) return []; const out = [];
-            if (!enough()) { pace(performance.now()); reap(); if (!clock && T.n && !probed) { probed = true; probe(); } else if (!probing && !still || !T.n) if (jobs.length < 2) { if (!T.n || !clock) work(); else setTimeout(work); } else if (clock) share = Math.max(.2, share * .97); } else since = 0;      // the page's own picture goes to the card first, the rays after it; only a new view is not kept waiting
+            if (closed || !T || gl.isContextLost()) return []; const out = []; room = state;
+            if (enough()) { since = 0; loud = false; } else if (state === 'late' && T.n && !probing) { reap(); loud = jobs.length > 0; again = !clock; last = performance.now(); since = 0; gaps = []; }      // the room is making itself smaller: no rays until it has found its size, then their pace is measured afresh
+            else if (again) { again = false; probed = true; probe(unit ? 2 : 0); } else { pace(performance.now()); reap(); if (!clock && T.n && !probed) { probed = true; probe(); } else if (!probing && !still || !T.n) if (jobs.length < 2) { if (!T.n || !clock) work(); else setTimeout(work); } else if (clock) share = Math.max(.2, share * .97); }      // the page's own picture goes to the card first, the rays after it; only a new view is not kept waiting
             if (T.n && T.n !== drawn) { drawn = T.n; T.draw(W, H); out.push('glass'); if (first) { first = false; say('A picture is being traced on the ground glass, ray by ray. Arrow keys move the lens; 1, 2 and 3 change the balls.'); } } if (drums()) out.push('counter'); return out;
         },
         pointer(s, type, u, v) {
