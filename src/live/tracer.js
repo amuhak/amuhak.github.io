@@ -1,6 +1,7 @@
 // The street, traced ray by ray. Standpoint and surfaces come from pictures of what everything is made of (no light in them); all light is worked out here, on the visitor's graphics chip.
 import { QUAD, SCREEN, program, texture } from '../street/gl.js';
 import { DOWN, UP } from '../street/shaders.js';
+import { Eye, distances } from './eye.js';
 const COMMON = ({ deep }) => `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; out vec4 o;
 uniform sampler2D nodes, tris, lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own;
@@ -112,22 +113,20 @@ precision highp float; precision highp sampler3D; in vec2 v; out vec4 o; uniform
 const COUNT = `#version 300 es
 precision highp float; precision highp sampler2D; out vec4 o; uniform sampler2D b, next; uniform vec2 size; uniform float row; void main() { float s = 0.; vec2 c = floor(gl_FragCoord.xy); for (int y = 0; y < 8; y++) for (int x = 0; x < 8; x++) { ivec2 p = ivec2((c * 8. + vec2(x, y) + .5) / 256. * size); s += float(p.y) < row ? texelFetch(next, p, 0).a : texelFetch(b, p, 0).a; } o = vec4(s / 64., 0., 0., 1.); }`;
 
-const norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-export class Tracer {
+export class Tracer extends Eye {
     constructor(canvas) {
-        const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' }); this.canvas = canvas; if (!gl) throw new Error('no WebGL2'); this.twin = !gl.getExtension('EXT_float_blend'); /* iPhones */ if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This graphics chip cannot add up light.'); if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) throw new Error('This graphics chip is too small.');
-        gl.bindVertexArray(gl.createVertexArray()); this.turn = [0, 0]; this.k = 1;
+        super(); const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, powerPreference: 'high-performance' }); this.canvas = canvas; if (!gl) throw new Error('no WebGL2'); this.twin = !gl.getExtension('EXT_float_blend'); /* iPhones */ if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This graphics chip cannot add up light.'); if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) throw new Error('This graphics chip is too small.');
+        gl.bindVertexArray(gl.createVertexArray()); this.kind = 'webgl'; this.step = 1;
     }
     /** data: from worker.js; pics: decoded pictures by name; depth: the packed distances; tone: the film curve */
     fill(view, data, pics, depth, tone) {
-        const { gl } = this; Object.assign(this, { view, data }); this.t = {}; const big = (a, wide = 2048) => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, wide, a.length / 4 / wide, 0, gl.RGBA, gl.FLOAT, a); return t; };
+        const { gl } = this; this.see(view, data); this.t = {}; const big = (a, wide = 2048) => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, wide, a.length / 4 / wide, 0, gl.RGBA, gl.FLOAT, a); return t; };
         for (const k of ['nodes', 'tris', 'lamps', 'grid', 'haze']) this.t[k] = big(data[k]); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         for (const k in pics) { const soft = k === 'env' || k === 'probe', t = this.t[k] = texture(gl, soft ? gl.LINEAR : gl.NEAREST); if (soft) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, pics[k]); if (k === 'probe') { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); } }
-        const [w, h] = view.size, n = w * h, b = new Uint8Array(depth), z = new Float32Array(n), q = new Int32Array(w); for (let y = 0; y < h; y++) { let left = 0, corner = 0; for (let x = 0; x < w; x++) { const i = y * w + x, c = b[i] | b[n + i] << 8, r = c & 1 ? -(c >> 1) - 1 : c >> 1, top = q[x], v = left + top - corner + r & 65535; corner = top; q[x] = left = v; z[i] = v ? 32767.5 / v : 0; } }
-        const t = this.t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, w, h, 0, gl.RED, gl.FLOAT, z);
+        const t = this.t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ...view.size, 0, gl.RED, gl.FLOAT, distances(depth, view.size));
         this.tone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.tone); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, 17, 17, 17, 0, gl.RGB, gl.UNSIGNED_BYTE, tone);
         this.p = { trace: program(gl, QUAD, TRACE(data, this.twin)), game: program(gl, QUAD, GAME(data)), mix: program(gl, QUAD, MIX), down: program(gl, QUAD, DOWN), up: program(gl, QUAD, UP), show: program(gl, SCREEN, SHOW), count: program(gl, QUAD, COUNT) };
-        const own = view.lamps.map((l, i) => [i, l.e.reduce((s, c) => s + c, 0) / Math.max(20, Math.hypot(...l.p.map((c, k) => c - view.eye[k] - view.F[k] * 8)) ** 2)]).sort((a, b) => b[1] - a[1]); this.best = new Int32Array(own.slice(0, 8).map(q => q[0]));
+        this.best = this.strongest();
     }
     /** Compiling goes on in the driver; true when it is done, so that the page never stands still for it. */
     ready() { const { gl } = this, x = gl.getExtension('KHR_parallel_shader_compile'); if (x && Object.values(this.p).some(p => !gl.getProgramParameter(p.p, x.COMPLETION_STATUS_KHR))) return false; if (!this.checked) { Object.values(this.p).forEach(p => p.check()); this.checked = true; } return true; }
@@ -136,13 +135,8 @@ export class Tracer {
         this.next = this.twin ? make(gl.RGBA32F, w, h) : null; this.T = [make(this.twin ? gl.RGBA16F : gl.RGBA32F, w, h), make(gl.RGBA32F, w, h), make(gl.R11F_G11F_B10F, w, h, true), ...Array.from({ length: 6 }, (_, i) => make(gl.R11F_G11F_B10F, Math.max(4, w >> i + 1), Math.max(4, h >> i + 1), true)), make(gl.RGBA32F, 32, 32)]; this.reset();
     }
     reset() { const { gl } = this; this.n = this.g = 0; this.row = 0; if (!this.T) return; gl.disable(gl.SCISSOR_TEST); gl.clearColor(0, 0, 0, 0); for (const q of this.T.slice(0, 2)) { gl.bindFramebuffer(gl.FRAMEBUFFER, q.f); gl.clear(gl.COLOR_BUFFER_BIT); } this.fresh = true; }
-    look(x, y) { const lim = (v, m) => Math.max(-m, Math.min(m, v)), a = this.w / this.h, tx = this.wide(a); this.turn = [lim(x, Math.max(0, Math.atan(this.view.tan[0]) - Math.atan(tx) - .07)), lim(y, Math.max(0, Math.atan(this.view.tan[1]) - Math.atan(tx / a) - .07))]; }
-    wide(a) { return Math.min(Math.tan(this.view.fov * Math.PI / 360), .86 * a); }
     use(p, u) { const { gl } = this; let unit = 0; gl.useProgram(p.p); for (const [k, v] of Object.entries(u)) { const l = p.u[k]; if (l === undefined) continue; if (v instanceof WebGLTexture) { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(v === this.tone ? gl.TEXTURE_3D : gl.TEXTURE_2D, v); gl.uniform1i(l, unit++); } else if (v instanceof Int32Array) v.length === 3 ? gl.uniform3iv(l, v) : v.length === 1 ? gl.uniform1i(l, v[0]) : gl.uniform1iv(l, v); else if (typeof v === 'number') gl.uniform1f(l, v); else gl[`uniform${v.length}fv`](l, v); } }
-    all(bounces) {
-        const V = this.view, D = this.data, I = (...a) => new Int32Array(a), a = this.w / this.h, [x, y] = this.turn, cy = Math.cos(y), F0 = V.F.map((f, i) => f * Math.cos(x) + V.R[i] * Math.sin(x)), vF = norm(F0.map((f, i) => f * cy + V.U[i] * Math.sin(y))), vR = norm(cross(vF, [0, 0, 1])), vU = cross(vR, vF), tx = this.wide(a);
-        return { ...this.t, eye: V.eye, F: V.F, R: V.R, U: V.U, vF, vR, vU, tanv: V.tan, vtan: [tx, tx / a], size: [this.w, this.h], sigma: V.fog.color.map(c => c * V.fog.density), glow: V.fog.glow, hg: V.fog.g, far: V.far, up: V.up, from: D.from, cube: D.cube, cells: I(...D.cells), tile: D.tile, root: I(D.root), glass: I(D.glass), own: I(D.own), n: I(0), bounces: I(bounces) };
-    }
+    all(bounces) { return { ...this.t, ...super.all(bounces) }; }
     /** Trace this many rows more (a picture's worth of them is one sample for every pixel). */
     add(rows, bounces = 3) {
         const { gl } = this; let left = rows; if (this.n === 0 && this.row === 0) this.u = this.all(bounces); if (!this.twin) { gl.enable(gl.BLEND); gl.blendFunc(gl.ONE, gl.ONE); } gl.enable(gl.SCISSOR_TEST); gl.viewport(0, 0, this.w, this.h);
@@ -159,7 +153,11 @@ export class Tracer {
     /** Rays so far, a pixel on average. Asks now, answers when the card has got there. */
     count() {
         const { gl } = this; if (this.ask) { const s = gl.clientWaitSync(this.ask.s, 0, 0); if (s === gl.TIMEOUT_EXPIRED) return null; const a = new Float32Array(32 * 32 * 4); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.ask.b); gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); gl.deleteBuffer(this.ask.b); gl.deleteSync(this.ask.s); const at = this.ask.at, id = this.ask.id; this.ask = null; let r = 0; for (let i = 0; i < a.length; i += 4) r += a[i]; return { rays: r / 1024 * this.w * this.h, at, id }; }
-        this.use(this.p.count, { b: this.T[1].t, next: (this.next ?? this.T[1]).t, row: this.row, size: [this.w, this.h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[9].f); gl.viewport(0, 0, 32, 32); gl.drawArrays(gl.TRIANGLES, 0, 3); const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, 32 * 32 * 16, gl.STREAM_READ); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.ask = { b, s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: performance.now(), id: this.id }; return null;
+        this.use(this.p.count, { b: this.T[1].t, next: (this.next ?? this.T[1]).t, row: this.row, size: [this.w, this.h] }); gl.bindFramebuffer(gl.FRAMEBUFFER, this.T[9].f); gl.viewport(0, 0, 32, 32); gl.drawArrays(gl.TRIANGLES, 0, 3); const b = gl.createBuffer(); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, b); gl.bufferData(gl.PIXEL_PACK_BUFFER, 32 * 32 * 16, gl.STREAM_READ); gl.readPixels(0, 0, 32, 32, gl.RGBA, gl.FLOAT, 0); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); this.ask = { b, s: gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0), at: performance.now(), id: this.id }; gl.flush(); return null;
     }
+    /** A mark behind all the work sent so far, and whether the chip has come past it. late: do not wait for it any longer. */
+    mark() { const { gl } = this, f = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); return f; }
+    done(f, late) { const { gl } = this; if (!late && gl.clientWaitSync(f, 0, 0) === gl.TIMEOUT_EXPIRED) return false; gl.deleteSync(f); return true; }
+    lost() { return this.gl.isContextLost() && 'The graphics chip gave up.'; }
     free() { this.gl.getExtension('WEBGL_lose_context')?.loseContext(); }
 }
