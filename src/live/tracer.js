@@ -60,7 +60,7 @@ vec3 fog(vec3 p, vec3 d, float len, vec2 m) {
     if (best <= 0. || ray(P, L, .02, D * .985 - .03, root, true)) return vec3(0.); return f * (sum / (4. * best));
 }
 vec3 few(vec3 c, float m) { float l = lum(c); return l > m ? c * (m / l) : c; }      // one lucky ray must not leave a bright dot for minutes
-void main() {
+void path() {
     uvec2 q = uvec2(gl_FragCoord.xy); s = q.x * 1973u + q.y * 9277u + uint(n) * 26699u | 1u; rnd(); s ^= q.y * 2654435769u + q.x * 3812015801u + uint(n) * 1597334677u; rnd(); rays = 0.; vec3 sum = vec3(0.), k = vec3(1.);
     vec2 ms = vec2(textureSize(col, 0)), px = max(vec2(1.), size / vtan * tanv / ms), v = (gl_FragCoord.xy + (vec2(rnd(), rnd()) - .5) * px) / size * 2. - 1.; vec2 m = onmap(vF + vR * v.x * vtan.x + vU * v.y * vtan.y); ivec2 t = clamp(ivec2(m * ms), ivec2(0), ivec2(ms) - 1);
     vec2 w = ((vec2(t) + .5) / ms * 2. - 1.) * vec2(1, -1) * tanv; vec3 d = F + R * w.x + U * w.y; float len = length(d); d /= len; float z = texelFetch(dist, t, 0).r, len_ = z > 0. ? z * len : far; bool gone = z <= 0. || len_ > far; len = min(len_, far);
@@ -83,8 +83,10 @@ void main() {
         vec3 k0 = k; k *= exp(-sigma * l); sum += k0 * glow / sigma * (1. - exp(-sigma * l)); if (sharp && i == 0) { vec2 m = onmap(vec3(d.xy, abs(d.z))); if (m.x > 0. && m.x < 1.) sum += k0 * few(fog(p, d, l, clamp(m, 0., 1.)), 4.); }
         if (sharp || !listed) sum += few(k * g, sharp ? 60. : 6.); p = x + N * (.004 + .0004 * l); e = .004; sum += few(k * direct(p, N, -d, kd, vec3(0.), 1., 3, e), 12.); k *= kd; sharp = false; float a = min(.95, max(k.r, max(k.g, k.b)) * 2.); if (i > 0) { if (rnd() > a) break; k /= a; } d = around(N);
     }
-    if (!(lum(sum) < 1e4)) sum = vec3(0.); o = vec4(sum, rays);
-}`;
+    o = vec4(sum, rays);
+}
+// One path in many millions breaks. Left in, that point stays broken and the glow spreads it into a black hole. Looked at as bits, because compilers take a plain comparison away.
+void main() { path(); if (any(equal(floatBitsToUint(o.rgb) & 0x7f800000u, uvec3(0x7f800000u))) || lum(o.rgb) > 1e4) o.rgb = vec3(0.); }`;
 // What a game without ray tracing does: every lamp counted, the eight strongest with hard shadows, a flat glow for all the light that bounces, one ready-made picture for whatever shines, and haze that glows around those eight as if nothing stood in the way.
 const GAME = q => COMMON(q) + `
 uniform int best[8]; uniform vec3 flat_, air;
