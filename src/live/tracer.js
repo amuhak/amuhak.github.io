@@ -2,21 +2,26 @@
 import { QUAD, SCREEN, program, texture } from '../street/gl.js';
 import { DOWN, UP } from '../street/shaders.js';
 import { Eye, distances } from './eye.js';
-const COMMON = ({ deep }) => `#version 300 es
+const COMMON = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; out vec4 o;
-uniform sampler2D nodes, tris, lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own;
+uniform highp usampler2D nodes; uniform sampler2D tris, lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own;
 const float PI = 3.14159265; uint s; float rnd() { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return float((w >> 22u) ^ w) * 2.3283064e-10; }
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); } vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; } vec4 at(sampler2D t, int i) { return texelFetch(t, ivec2(i & 2047, i >> 11), 0); }
 void frame(vec3 n, out vec3 a, out vec3 b) { float g = n.z >= 0. ? 1. : -1., p = -1. / (g + n.z), q = n.x * n.y * p; a = vec3(1. + g * n.x * n.x * p, g * q, -g * n.x); b = vec3(q, g + n.y * n.y * p, -n.y); }
 float T; int hit; vec3 E1, E2; float rays;
-/** The nearest triangle between a and b along a ray, or any at all. */
+/** The four children's edges on one axis, in steps of their node's size. */
+vec4 edge(uint u) { return vec4((uvec4(u) >> uvec4(0u, 8u, 16u, 24u)) & 255u); }
+/** The nearest triangle between a and b along a ray, or any at all. st: what is still to be searched, in 400,000 rays never more than 18. */
 bool ray(vec3 p, vec3 d, float a, float b, int k, bool any) {
-    rays++; vec3 v = 1. / (mix(vec3(-1.), vec3(1.), greaterThanEqual(d, vec3(0.))) * max(abs(d), 1e-8)); int st[${deep}], sp = 0; T = b; hit = -1;
+    rays++; bvec3 up = greaterThanEqual(d, vec3(0.)); vec3 v = 1. / (mix(vec3(-1.), vec3(1.), up) * max(abs(d), 1e-8)); int st[24], sp = 0; T = b; hit = -1;
     for (int g = 0; g < 700; g++) {
         if (k >= 0) {
-            vec4 A = at(nodes, k * 4), B = at(nodes, k * 4 + 1), C = at(nodes, k * 4 + 2), D = at(nodes, k * 4 + 3); vec3 a0 = (A.xyz - p) * v, a1 = (B.xyz - p) * v, b0 = (C.xyz - p) * v, b1 = (D.xyz - p) * v, l = min(a0, a1), h = max(a0, a1), L = min(b0, b1), H = max(b0, b1);
-            float n0 = max(max(l.x, l.y), max(l.z, a)), f0 = min(min(h.x, h.y), min(h.z, T)), n1 = max(max(L.x, L.y), max(L.z, a)), f1 = min(min(H.x, H.y), min(H.z, T)); bool x = n0 <= f0, y = n1 <= f1; int i = int(A.w), j = int(B.w);
-            if (x && y) { if (n1 < n0) { st[sp++] = i; k = j; } else { st[sp++] = j; k = i; } continue; } if (x) { k = i; continue; } if (y) { k = j; continue; }
+            ivec2 q = ivec2((k & 511) << 2, k >> 9); uvec4 A = texelFetch(nodes, q, 0), B = texelFetch(nodes, q + ivec2(1, 0), 0), C = texelFetch(nodes, q + ivec2(2, 0), 0); ivec4 K = ivec4(texelFetch(nodes, q + ivec2(3, 0), 0)); vec3 o = (uintBitsToFloat(A.xyz) - p) * v, w = uintBitsToFloat(B.xyz) * v; uvec3 L = uvec3(A.w, C.xz), H = uvec3(B.w, C.yw), l = uvec3(up.x ? L.x : H.x, up.y ? L.y : H.y, up.z ? L.z : H.z), h = uvec3(up.x ? H.x : L.x, up.y ? H.y : L.y, up.z ? H.z : L.z);
+            vec4 near = max(max(o.x + w.x * edge(l.x), o.y + w.y * edge(l.y)), max(o.z + w.z * edge(l.z), vec4(a))); bvec4 hits = lessThanEqual(near, min(min(o.x + w.x * edge(h.x), o.y + w.y * edge(h.y)), min(o.z + w.z * edge(h.z), vec4(T))));
+            if (hits.x || hits.y || hits.z || hits.w) {      // on to the nearest child; a lamp's ray to the first, they stand in the order that stops such rays soonest
+                int c; if (any) c = hits.x ? 0 : hits.y ? 1 : hits.z ? 2 : 3; else { vec4 t = mix(vec4(1e30), near, hits); float n = min(min(t.x, t.y), min(t.z, t.w)); c = t.x == n ? 0 : t.y == n ? 1 : t.z == n ? 2 : 3; }
+                if (hits.w && c != 3) st[sp++] = K.w; if (hits.z && c != 2) st[sp++] = K.z; if (hits.y && c != 1) st[sp++] = K.y; if (hits.x && c != 0) st[sp++] = K.x; k = c == 0 ? K.x : c == 1 ? K.y : c == 2 ? K.z : K.w; continue;
+            }
         } else {
             int q = -k - 1, i = q >> 3, e = i + (q & 7); for (; i <= e; i++) {
                 vec3 V = at(tris, i * 3).xyz, e1 = at(tris, i * 3 + 1).xyz, e2 = at(tris, i * 3 + 2).xyz, h = cross(d, e2); float c = dot(e1, h); if (abs(c) < 1e-12) continue; c = 1. / c; vec3 w = p - V; float x = dot(w, h) * c; if (x < 0. || x > 1.) continue; vec3 m = cross(w, e1); float y = dot(d, m) * c; if (y < 0. || x + y > 1.) continue; float t = dot(e2, m) * c; if (t > a && t < T) { T = t; hit = i; E1 = e1; E2 = e2; if (any) return true; }
@@ -39,7 +44,7 @@ vec3 lamp(int i, vec3 p, out vec3 l, out float d, out float shine) {
 void draw(sampler2D t, int row, out int i, out float p) { int k = row * 64 + int(rnd() * 64.); vec4 e = at(t, k); if (rnd() >= e.z) e = at(t, row * 64 + int(e.w)); i = int(e.x); p = e.y; }
 int cube_(vec3 p) { ivec3 c = clamp(ivec3(floor((p - from) / cube)), ivec3(0), cells - 1); return (c.z * cells.y + c.y) * cells.x + c.x; }
 `;
-const TRACE = (q, twin) => COMMON(q) + `
+const TRACE = twin => COMMON + `
 ${twin ? 'uniform sampler2D old;' : ''}
 float D(float c, float a) { float k = c * c * (a - 1.) + 1.; return a / (PI * k * k); }
 /** How likely a surface as rough as r sends light from l on to v (counts masking on the way in). */
@@ -90,7 +95,7 @@ void path() {
 // One path in many millions breaks. Left in, that point stays broken and the glow spreads it into a black hole. Looked at as bits, because compilers take a plain comparison away.
 void main() { path(); if (any(equal(floatBitsToUint(o.rgb) & 0x7f800000u, uvec3(0x7f800000u))) || lum(o.rgb) > 1e4) o.rgb = vec3(0.); ${twin ? 'o += texelFetch(old, ivec2(gl_FragCoord.xy), 0);' : ''} }`;
 // What a game without ray tracing does: every lamp counted, the eight strongest with hard shadows, a flat glow for all the light that bounces, one ready-made picture for whatever shines, and haze that glows around those eight as if nothing stood in the way.
-const GAME = q => COMMON(q) + `
+const GAME = COMMON + `
 uniform int best[8]; uniform vec3 flat_, air;
 void main() {
     uvec2 q = uvec2(gl_FragCoord.xy); s = q.x * 1973u + q.y * 9277u + uint(n) * 26699u | 1u; rnd(); rays = 0.; vec2 ms = vec2(textureSize(col, 0)), px = max(vec2(1.), size / vtan * tanv / ms), v = (gl_FragCoord.xy + (vec2(rnd(), rnd()) - .5) * px) / size * 2. - 1.; vec2 m = onmap(vF + vR * v.x * vtan.x + vU * v.y * vtan.y); ivec2 t = clamp(ivec2(m * ms), ivec2(0), ivec2(ms) - 1);
@@ -120,12 +125,12 @@ export class Tracer extends Eye {
     }
     /** data: from worker.js; pics: decoded pictures by name; depth: the packed distances; tone: the film curve */
     fill(view, data, pics, depth, tone) {
-        const { gl } = this; this.see(view, data); this.t = {}; const big = (a, wide = 2048) => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, wide, a.length / 4 / wide, 0, gl.RGBA, gl.FLOAT, a); return t; };
-        for (const k of ['nodes', 'tris', 'lamps', 'grid', 'haze']) this.t[k] = big(data[k]); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        const { gl } = this; this.see(view, data); this.t = {}; const big = (a, ...f) => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, f[0], 2048, a.length / 8192, 0, ...f.slice(1), a); return t; };
+        this.t.nodes = big(new Uint32Array(data.nodes.buffer), gl.RGBA32UI, gl.RGBA_INTEGER, gl.UNSIGNED_INT); for (const k of ['tris', 'lamps', 'grid', 'haze']) this.t[k] = big(data[k], gl.RGBA32F, gl.RGBA, gl.FLOAT); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
         for (const k in pics) { const soft = k === 'env' || k === 'probe', t = this.t[k] = texture(gl, soft ? gl.LINEAR : gl.NEAREST); if (soft) gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, pics[k]); if (k === 'probe') { gl.generateMipmap(gl.TEXTURE_2D); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); } }
         const t = this.t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ...view.size, 0, gl.RED, gl.FLOAT, distances(depth, view.size));
         this.tone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.tone); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_3D, k, v); gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGB8, 17, 17, 17, 0, gl.RGB, gl.UNSIGNED_BYTE, tone);
-        this.p = { trace: program(gl, QUAD, TRACE(data, this.twin)), game: program(gl, QUAD, GAME(data)), mix: program(gl, QUAD, MIX), down: program(gl, QUAD, DOWN), up: program(gl, QUAD, UP), show: program(gl, SCREEN, SHOW), count: program(gl, QUAD, COUNT) };
+        this.p = { trace: program(gl, QUAD, TRACE(this.twin)), game: program(gl, QUAD, GAME), mix: program(gl, QUAD, MIX), down: program(gl, QUAD, DOWN), up: program(gl, QUAD, UP), show: program(gl, SCREEN, SHOW), count: program(gl, QUAD, COUNT) };
         this.best = this.strongest();
     }
     /** Compiling goes on in the driver; true when it is done, so that the page never stands still for it. */

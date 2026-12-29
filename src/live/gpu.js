@@ -1,32 +1,38 @@
 // The same street traced through WebGPU: paths are followed in a compute shader and added up in plain memory. tracer.js is the older way and stays the measure: same scene, same light, same dice, so both must come to the same picture.
 import { Eye, distances } from './eye.js';
-const WIDE = 8, HIGH = 4, SLOT = 256, JOBS = 32, GRID = 32;      // a group of points as large as most chips take at once
+const WIDE = 8, HIGH = 4, SLOT = 256, JOBS = 32, GRID = 32, LIST = 24;      // a group of points as large as most chips take at once; LIST: the longest list of nodes still to be searched, in 400,000 rays it never held more than 18
 // The first picture on a new chip, 64 by 64 points, two passes: how bright its four quarters come out, and rays per point and pass. Measured with both tracers; tests/traced.spec.js says so when the street has changed.
 const SEEN = { light: [101.6, 109.3, 81.9, 69.5], rays: 5.437 };
-const SCENE = ({ deep, grid }) => `
+const SCENE = ({ grid }) => `
 struct View { eye: vec3f, far: f32, F: vec3f, hg: f32, R: vec3f, cube: f32, U: vec3f, up: f32, vF: vec3f, root: i32, vR: vec3f, glass: i32, vU: vec3f, own: i32, sigma: vec3f, bounces: i32, glow: vec3f, corner: vec3f, tanv: vec2f, vtan: vec2f, size: vec2f, tile: vec2f, cells: vec3i, best: array<vec4i, 2> }
-struct Box { a0: vec4f, a1: vec4f, b0: vec4f, b1: vec4f } struct Tri { v: vec4f, e1: vec4f, e2: vec4f } struct Lamp { p: vec3f, kind: f32, x: vec3f, th: f32, y: vec3f, k: f32, n: vec3f, shine: f32, e: vec3f } struct Job { row: u32, rows: u32, n: u32 }
+struct Box { o: vec3f, x: u32, w: vec3f, X: u32, yz: vec4u, kid: vec4i } struct Tri { v: vec4f, e1: vec4f, e2: vec4f } struct Lamp { p: vec3f, kind: f32, x: vec3f, th: f32, y: vec3f, k: f32, n: vec3f, shine: f32, e: vec3f } struct Job { row: u32, rows: u32, n: u32 }
 @group(0) @binding(0) var<uniform> V: View; @group(0) @binding(1) var<storage, read> nodes: array<Box>; @group(0) @binding(2) var<storage, read> tris: array<Tri>; @group(0) @binding(3) var<storage, read> lamps: array<Lamp>; @group(0) @binding(4) var<storage, read> draws: array<vec4f>;
 @group(0) @binding(5) var col: texture_2d<f32>; @group(0) @binding(6) var gls: texture_2d<f32>; @group(0) @binding(7) var nrm: texture_2d<f32>; @group(0) @binding(8) var mat: texture_2d<f32>; @group(0) @binding(9) var thr: texture_2d<f32>; @group(0) @binding(10) var emit: texture_2d<f32>; @group(0) @binding(11) var env: texture_2d<f32>; @group(0) @binding(12) var probe: texture_2d<f32>; @group(0) @binding(13) var dist: texture_2d<f32>; @group(0) @binding(14) var wrap: sampler;
 @group(1) @binding(0) var<uniform> job: Job; @group(1) @binding(1) var<storage, read_write> sum: array<vec4f>;
-const PI = 3.14159265; const HAZE = ${grid}; var<private> s: u32; var<private> T: f32; var<private> hit: i32; var<private> E1: vec3f; var<private> E2: vec3f; var<private> rays: f32; var<private> st: array<i32, ${deep}>;
+const PI = 3.14159265; const HAZE = ${grid}; var<private> s: u32; var<private> T: f32; var<private> hit: i32; var<private> E1: vec3f; var<private> E2: vec3f; var<private> rays: f32; var<private> me: u32; var<workgroup> list: array<i32, ${LIST * WIDE * HIGH}>;
 fn rnd() -> f32 { s = s * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return f32((w >> 22u) ^ w) * 2.3283064e-10; }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); } fn dec(x: vec3f) -> vec3f { return (exp(x * 6.867974) - 1.) / 80.; } fn dec4(t: vec4f) -> vec3f { return dec(t.rgb); }
 fn frame(n: vec3f) -> mat2x3f { let g = select(-1., 1., n.z >= 0.); let p = -1. / (g + n.z); let q = n.x * n.y * p; return mat2x3f(vec3f(1. + g * n.x * n.x * p, g * q, -g * n.x), vec3f(q, g + n.y * n.y * p, -n.y)); }
-/** The nearest triangle between a and b along a ray, or any at all. A box is read in one go: every read is checked against the end of the list. */
+/** The four children's edges on one axis, in steps of their node's size. */
+fn edge(u: u32) -> vec4f { return vec4f((vec4u(u) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u)); }
+fn put(sp: ptr<function, u32>, k: i32) { list[*sp * ${WIDE * HIGH}u + me] = k; *sp += 1u; }
+/** The nearest triangle between a and b along a ray, or any at all. A node is read in one go: every read is checked against the end of the list. The list of what is still to be searched lies in the group's own memory, which is on the chip. */
 fn ray(p: vec3f, d: vec3f, a: f32, b: f32, root: i32, just: bool) -> bool {
-    rays += 1.; let v = 1. / (select(vec3f(-1.), vec3f(1.), d >= vec3f(0.)) * max(abs(d), vec3f(1e-8))); var sp = 0; var k = root; T = b; hit = -1;
+    rays += 1.; let up = d >= vec3f(0.); let v = 1. / (select(vec3f(-1.), vec3f(1.), up) * max(abs(d), vec3f(1e-8))); var sp = 0u; var k = root; T = b; hit = -1;
     for (var g = 0; g < 700; g++) {
         if (k >= 0) {
-            let N = nodes[k]; let a0 = (N.a0.xyz - p) * v; let a1 = (N.a1.xyz - p) * v; let b0 = (N.b0.xyz - p) * v; let b1 = (N.b1.xyz - p) * v; let l = min(a0, a1); let h = max(a0, a1); let L = min(b0, b1); let H = max(b0, b1);
-            let n0 = max(max(l.x, l.y), max(l.z, a)); let f0 = min(min(h.x, h.y), min(h.z, T)); let n1 = max(max(L.x, L.y), max(L.z, a)); let f1 = min(min(H.x, H.y), min(H.z, T)); let x = n0 <= f0; let y = n1 <= f1; let i = i32(N.a0.w); let j = i32(N.a1.w);
-            if (x && y) { if (n1 < n0) { st[sp] = i; k = j; } else { st[sp] = j; k = i; } sp++; continue; } if (x) { k = i; continue; } if (y) { k = j; continue; }
+            let N = nodes[k]; let o = (N.o - p) * v; let w = N.w * v; let L = vec3u(N.x, N.yz.xz); let H = vec3u(N.X, N.yz.yw); let l = select(H, L, up); let h = select(L, H, up);
+            let near = max(max(o.x + w.x * edge(l.x), o.y + w.y * edge(l.y)), max(o.z + w.z * edge(l.z), vec4f(a))); let hits = near <= min(min(o.x + w.x * edge(h.x), o.y + w.y * edge(h.y)), min(o.z + w.z * edge(h.z), vec4f(T)));
+            if (any(hits)) {      // on to the nearest child; a lamp's ray to the first, they stand in the order that stops such rays soonest
+                var c = 0u; if (just) { c = select(select(select(3u, 2u, hits.z), 1u, hits.y), 0u, hits.x); } else { let q = select(vec4u(0xffffffffu), (bitcast<vec4u>(near) & vec4u(0xfffffffcu)) | vec4u(0u, 1u, 2u, 3u), hits); c = min(min(q.x, q.y), min(q.z, q.w)) & 3u; }
+                if (hits.w && c != 3u) { put(&sp, N.kid.w); } if (hits.z && c != 2u) { put(&sp, N.kid.z); } if (hits.y && c != 1u) { put(&sp, N.kid.y); } if (hits.x && c != 0u) { put(&sp, N.kid.x); } k = N.kid[c]; continue;
+            }
         } else {
             let q = -k - 1; var i = q >> 3u; let e = i + (q & 7); for (; i <= e; i++) {
                 let R = tris[i]; let e1 = R.e1.xyz; let e2 = R.e2.xyz; let h = cross(d, e2); var c = dot(e1, h); if (abs(c) < 1e-12) { continue; } c = 1. / c; let w = p - R.v.xyz; let x = dot(w, h) * c; if (x < 0. || x > 1.) { continue; } let m = cross(w, e1); let y = dot(d, m) * c; if (y < 0. || x + y > 1.) { continue; } let t = dot(e2, m) * c; if (t > a && t < T) { T = t; hit = i; E1 = e1; E2 = e2; if (just) { return true; } }
             }
         }
-        if (sp == 0) { break; } sp--; k = st[sp];
+        if (sp == 0u) { break; } sp--; k = list[sp * ${WIDE * HIGH}u + me];
     }
     return hit >= 0;
 }
@@ -95,13 +101,13 @@ fn path(q: vec2u) -> vec3f {
     return sum;
 }
 // One path in many millions breaks. Left in, that point stays broken and the glow spreads it into a black hole. Looked at as bits, because the language lets a compiler believe that broken numbers never happen.
-@compute @workgroup_size(${WIDE}, ${HIGH}) fn trace(@builtin(global_invocation_id) g: vec3u) {
-    let w = u32(V.size.x); if (g.x >= w || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); rays = 0.; var o = path(q); if (any((bitcast<vec3u>(o) & vec3u(0x7f800000u)) == vec3u(0x7f800000u)) || lum(o) > 1e4) { o = vec3f(0.); } let i = q.y * w + q.x; sum[i] = sum[i] + vec4f(o, rays);
+@compute @workgroup_size(${WIDE}, ${HIGH}) fn trace(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) at_: u32) {
+    me = at_; let w = u32(V.size.x); if (g.x >= w || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); rays = 0.; var o = path(q); if (any((bitcast<vec3u>(o) & vec3u(0x7f800000u)) == vec3u(0x7f800000u)) || lum(o) > 1e4) { o = vec3f(0.); } let i = q.y * w + q.x; sum[i] = sum[i] + vec4f(o, rays);
 }`;
 // What a game without ray tracing does; the words for it stand in tracer.js.
 const GAME = `
-@compute @workgroup_size(${WIDE}, ${HIGH}) fn game(@builtin(global_invocation_id) g: vec3u) {
-    let wide = u32(V.size.x); if (g.x >= wide || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); s = (q.x * 1973u + q.y * 9277u + job.n * 26699u) | 1u; rnd(); let t = start(q);
+@compute @workgroup_size(${WIDE}, ${HIGH}) fn game(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) at_: u32) {
+    me = at_; let wide = u32(V.size.x); if (g.x >= wide || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); s = (q.x * 1973u + q.y * 9277u + job.n * 26699u) | 1u; rnd(); let t = start(q);
     var d = toward(t); var l = length(d); d /= l; let z = textureLoad(dist, t, 0).r; let gone = z <= 0. || z * l > V.far; l = select(z * l, V.far, gone); var c: vec3f;
     if (gone) { c = sky(d); } else {
         var kd = textureLoad(col, t, 0).rgb; var ks = textureLoad(gls, t, 0).rgb; var N = bent(t); let M = textureLoad(mat, t, 0).rgb; kd *= kd; ks *= ks; if (dot(N, d) > 0.) { N = -N; } let p = V.eye + d * l + N * (.02 + .003 * l); c = dec4(textureLoad(emit, t, 0)) + kd * vec3f(.018, .015, .021);
@@ -154,7 +160,7 @@ export class Tracer extends Eye {
         if (d.features.has('timestamp-query')) { this.clock = d.createQuerySet({ type: 'timestamp', count: 2 }); this.ticks = buf(16, B.QUERY_RESOLVE | B.COPY_SRC); this.told = buf(16, B.COPY_DST | B.MAP_READ); }
         const layout = entries => d.createBindGroupLayout({ entries: entries.map((e, binding) => ({ binding, visibility: S.COMPUTE, ...e })) }), read = { buffer: { type: 'read-only-storage' } }, tex = { texture: {} }, scene = layout([{ buffer: { hasDynamicOffset: true } }, read, read, read, read, ...Array(8).fill(tex), { texture: { sampleType: 'unfilterable-float' } }, { sampler: {} }]); this.sums = layout([{ buffer: { hasDynamicOffset: true } }, { buffer: { type: 'storage' } }]);
         this.scene = d.createBindGroup({ layout: scene, entries: [{ buffer: this.eyes, size: SLOT * 2 }, put(data.nodes), put(data.tris), put(data.lamps), put(data.grid, data.haze), ...['col', 'gls', 'nrm', 'mat', 'thr', 'emit', 'env', 'probe', 'dist'].map(k => t[k].createView()), this.round].map((r, binding) => ({ binding, resource: r instanceof GPUBuffer ? { buffer: r } : r })) });
-        this.light = d.features.has('rg11b10ufloat-renderable') ? 'rg11b10ufloat' : 'rgba16float'; this.face = navigator.gpu.getPreferredCanvasFormat(); this.code = []; const make = code => { const m = d.createShaderModule({ code }); this.code.push(m); return m; }, head = SCENE({ deep: data.deep, grid: data.cells.reduce((a, b) => a * b, 1) }), both = d.createPipelineLayout({ bindGroupLayouts: [scene, this.sums] }), sum = (code, entryPoint, layout) => d.createComputePipelineAsync({ layout, compute: { module: make(code), entryPoint } });
+        this.light = d.features.has('rg11b10ufloat-renderable') ? 'rg11b10ufloat' : 'rgba16float'; this.face = navigator.gpu.getPreferredCanvasFormat(); this.code = []; const make = code => { const m = d.createShaderModule({ code }); this.code.push(m); return m; }, head = SCENE({ grid: data.cells.reduce((a, b) => a * b, 1) }), both = d.createPipelineLayout({ bindGroupLayouts: [scene, this.sums] }), sum = (code, entryPoint, layout) => d.createComputePipelineAsync({ layout, compute: { module: make(code), entryPoint } });
         const glow = make(GLOW), draw = (module, entryPoint, format, blend, constants) => d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, constants, targets: [{ format, blend }] } }), one = { srcFactor: 'one', dstFactor: 'one' };
         const all = { trace: sum(head + TRACE, 'trace', both), game: sum(head + GAME, 'game', both), count: sum(COUNT, 'count', 'auto'), mix: draw(make(MIX), 'mixed', this.light), first: draw(glow, 'down', this.light, undefined, { first: 1 }), down: draw(glow, 'down', this.light), up: draw(glow, 'up', this.light, { color: one, alpha: one }), half: draw(glow, 'half', 'rgba8unorm'), show: draw(make(SHOW), 'show', this.face) };
         return Promise.all(Object.entries(all).map(async ([k, p]) => [k, await p])).then(p => { this.p = Object.fromEntries(p); const e = d.createCommandEncoder(), view = l => t.probe.createView({ baseMipLevel: l, mipLevelCount: 1 }); for (let l = 1; l < t.probe.mipLevelCount; l++) this.paint(e, this.p.half, view(l), this.group(this.p.half, view(l - 1), this.soft)); q.submit([e.finish()]); });
