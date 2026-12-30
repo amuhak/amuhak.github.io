@@ -4,10 +4,11 @@ import signs from './art/live/signs.bin';
 import mesh from './art/live/mesh.bin';
 import { Air } from './live/air.js';
 import { distances } from './live/eye.js';
-import { Shoot } from './live/shoot.js';
+import { Shoot, able } from './live/shoot.js';
 // How far today's pictures hold up from where they were taken (metres, lowest and highest corner), and how far one can zoom into them. Goes when the whole street is recorded.
 const ROOM = [[-15.1, -33.3, .4], [-11.1, -26.3, 3.4]], LONGEST = 2.1;
-const STOPS = [0, 22, 16, 11, 8, 5.6, 4, 2.8, 2, 1.4, 1, .7], NEAR = .4, FAR = 100, SHAPES = [['Window', 0], ['3 : 2', 1.5], ['4 : 3', 4 / 3], ['16 : 9', 16 / 9], ['Film, 2.39 : 1', 2.39], ['Square', 1], ['4 : 5', .8], ['2 : 3', 2 / 3], ['9 : 16', .5625]], SIZES = [[1920, 'Full HD'], [2560, '2.5K'], [3840, '4K'], [5760, '6K'], [7680, '8K']];
+const STOPS = [0, 22, 16, 11, 8, 5.6, 4, 2.8, 2, 1.4, 1, .7], NEAR = .4, FAR = 100, SHAPES = [['Window', 0], ['3 : 2', 1.5], ['4 : 3', 4 / 3], ['16 : 9', 16 / 9], ['Film, 2.39 : 1', 2.39], ['Square', 1], ['4 : 5', .8], ['2 : 3', 2 / 3], ['9 : 16', .5625]], SIZES = [[1920, 'Full HD'], [2560, '2.5K'], [3840, '4K'], [5760, '6K'], [7680, '8K']], MANY = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096], USUAL = 2;
+const NET = 25;      // the denoiser's work on one point, counted in samples: a guess until it has run here once
 const HTML = `<div id="pad" role="group" aria-label="Move the camera"><button type="button" data-go="0 0 -1" aria-label="Down">↓</button><button type="button" data-go="1 0 0" aria-label="Forward">▲</button><button type="button" data-go="0 0 1" aria-label="Up">↑</button><button type="button" data-go="0 -1 0" aria-label="Left">◀</button><button type="button" data-go="-1 0 0" aria-label="Back">▼</button><button type="button" data-go="0 1 0" aria-label="Right">▶</button></div>
 <p id="said" role="status"></p><i id="dot"></i><button id="show" type="button">Show the controls</button>
 <form id="knobs" aria-label="Camera">
@@ -18,11 +19,14 @@ const HTML = `<div id="pad" role="group" aria-label="Move the camera"><button ty
 <label>Shape<select id="shape">${SHAPES.map(([n], i) => `<option value="${i}">${n}</option>`).join('')}</select></label>
 <label class="tick">Signs<input id="signs" type="checkbox" role="switch" checked></label>
 <label>Size<select id="size"></select></label>
-<span><button id="make" type="button">Make the picture</button><button id="reset" type="button">Start over</button><button id="hide" type="button">Hide</button><button id="done" type="button">Done</button></span>
+<label>Samples<select id="many">${MANY.map((n, i) => `<option${i === USUAL ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+<label class="tick" hidden>Denoise<input id="tidy" type="checkbox" role="switch" checked></label>
+<p id="guess"></p>
+<span><button id="make" type="button">Take the picture</button><button id="reset" type="button">Start over</button><button id="hide" type="button">Hide</button><button id="done" type="button">Done</button></span>
 </form>
-<div id="making" role="group" aria-label="The picture" hidden><p id="far"><b></b><progress max="1" value="0" aria-label="This round"></progress></p><span><button id="stop" type="button">Stop</button><button id="save" type="button">Save as PNG</button><button id="cam2" type="button">Back to the camera</button></span></div>`;
+<div id="making" role="group" aria-label="The picture" hidden><p id="far"><b></b><progress max="1" value="0" aria-label="The picture"></progress></p><label class="tick" hidden>Denoise<input id="clean" type="checkbox" role="switch"></label><span><button id="stop" type="button">Stop</button><button id="save" type="button">Save as PNG</button><button id="cam2" type="button">Back to the camera</button></span></div>`;
 const store = { get() { try { return JSON.parse(sessionStorage.getItem('photo')); } catch { return null; } }, set(v) { try { if (v) sessionStorage.setItem('photo', JSON.stringify(v)); else sessionStorage.removeItem('photo'); } catch { /* private windows */ } } }, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sized = (l, a) => [a >= 1 ? l : l * a, a >= 1 ? l / a : l].map(v => Math.round(v / 2) * 2);
-const passes = n => `${n} ${n === 1 ? 'pass' : 'passes'}`, time = ms => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; }, metres = v => v < 10 ? v.toFixed(1) : Math.round(v);
+const passes = n => `${n} ${n === 1 ? 'sample' : 'samples'}`, time = ms => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; }, metres = v => v < 10 ? v.toFixed(1) : Math.round(v);
 export async function enter(L, page) {
     const { $, body, view, wait } = page; while (L.test) { L.stop = true; await page.rest(20); } const T0 = L.T, was = { cut: L.cut, held: L.held, tested: L.tested, cost: L.cost }, first = { stand: [...view.eye], turn: [...T0.turn], zoom: 1, stop: 0, focus: 8, light: 0, shape: 0, signs: true }, cam = { ...first }; let P = null, job = null, world = null, dark = null, alive = true, talk = 0;
     // which triangles, picture points and lamps belong to signs: a bit each, and a byte for a lamp
@@ -41,11 +45,11 @@ export async function enter(L, page) {
     }
     const refit = () => { page.fit(); apply(); };
     L.photo = {
-        cam, job: () => job,
+        cam, job: () => job, tidy, ready: () => !tidying,
         /** The picture's place: its shape, as large as fits above the controls, or beside them on a phone held sideways. */
         frame() { const k = q(job ? '#making' : '#knobs'), bare = body.contains('bare'), beside = k.offsetWidth < innerWidth, low = bare || beside ? 0 : k.offsetHeight, W = innerWidth - (beside && !bare ? k.offsetWidth : 0), H = Math.max(80, innerHeight - low), a = SHAPES[cam.shape][1] || W / H, [w, h] = (a > W / H ? [W, W / a] : [H * a, H]).map(Math.round), x = W - w >> 1; Object.assign(page.canvas().style, { width: `${w}px`, height: `${h}px`, left: `${x}px`, top: `${H - h >> 1}px` }); box.style.setProperty('--low', `${low}px`); box.style.setProperty('--side', `${x}px`); return [w, h]; },
         /** The page has found another way to the chip after one was lost: the camera goes on there, and so does the picture being made. */
-        async back() { P = await wrap(L.T); was.cost = L.cost; L.T = P; if (P.dark === cam.signs && dark) P.lights(dark, true); listen(); await page.tune(P); apply(); if (job) { await job.use(P); say(`The graphics chip gave up. The picture is still here and goes on after ${passes(job.n)}.`, 0); } },
+        async back() { P = await wrap(L.T); was.cost = L.cost; L.T = P; net?.free(); net = null; if (P.dark === cam.signs && dark) P.lights(dark, true); listen(); await page.tune(P); apply(); if (job) { await job.use(P); say(`The graphics chip gave up. The picture is still here and goes on after ${passes(job.n)}.`, 0); } },
         lost: () => job ? 'The graphics chip gave up and took the picture with it. Loading the page again starts afresh.' : undefined,
     };
     // moving: keys and buttons push, the camera follows softly, walls stop it
@@ -53,8 +57,8 @@ export async function enter(L, page) {
     /** d: metres forward, right and up. false: something stands there. */
     function push(d) { const { F, R } = P.toward(.5, .5), v = [0, 1, 2].map(i => F[i] * d[0] + R[i] * d[1] + (i === 2 ? d[2] : 0)), to = air.go(cam.stand, v), gone = Math.hypot(...to.map((x, i) => x - cam.stand[i])); if (gone > 1e-5) { cam.stand = to; apply(); } return gone > Math.hypot(...v) * .2; }
     const stuck = () => { const edge = cam.stand.some((v, i) => v <= air.box[0][i] + 1e-3 || v >= air.box[1][i] - 1e-3); say(edge ? 'As far as the camera goes for now.' : 'Something is in the way.', 2500); };
-    const walk = now => {
-        if (!alive) return; requestAnimationFrame(walk); const dt = Math.min(.25, (now - then) / 1000 || 0), way = [0, 0, 0]; then = now; if (job || !L.born) return; for (const h of held) (KEYS[h] ?? h).forEach((v, i) => { way[i] += v; }); const soft = 1 - Math.exp(-dt * 9), k = fast ? 3.5 : 1.2; speed = speed.map((v, i) => { const s = v + (way[i] * k - v) * soft; return Math.abs(s) < .01 && !way[i] ? 0 : s; });
+    let looked = 0; const walk = now => {
+        if (!alive) return; requestAnimationFrame(walk); if (now - looked > 400) { looked = now; if (job) { tell(); tidy(); } else guess(); } const dt = Math.min(.25, (now - then) / 1000 || 0), way = [0, 0, 0]; then = now; if (job || !L.born) return; for (const h of held) (KEYS[h] ?? h).forEach((v, i) => { way[i] += v; }); const soft = 1 - Math.exp(-dt * 9), k = fast ? 3.5 : 1.2; speed = speed.map((v, i) => { const s = v + (way[i] * k - v) * soft; return Math.abs(s) < .01 && !way[i] ? 0 : s; });
         const goes = speed.some(v => v); if (goes && !push(speed.map(v => v * dt)) && way.some(v => v) && dt) { speed = [0, 0, 0]; stuck(); } if (turning.size) { const s = dt * .5 / cam.zoom; for (const k of turning) cam.turn = cam.turn.map((v, i) => v + LOOK[k][i] * s); apply(); } L.turning = goes || turning.size > 0 || touch.size > 0 && L.turning;
     };
     const zoom = z => { cam.zoom = clamp(z, 1, LONGEST); apply(); };
@@ -87,24 +91,40 @@ export async function enter(L, page) {
     const sign = on => light(on).catch(e => { console.warn(e); cam.signs = true; apply(); say('The signs stay on: the street did not arrive a second time.'); }); q('#signs').onchange = e => sign(e.target.checked); q('#reset').onclick = () => { Object.assign(cam, first, { stand: [...first.stand], turn: [...first.turn] }); refit(); sign(true); };
     // the picture to keep
     let lock = null, unsaved = false, saving = false; const awake = async on => { try { if (on) lock = await navigator.wakeLock?.request('screen'); else { await lock?.release(); lock = null; } } catch { /* a wish, not a need */ } };
-    const tell = () => { if (!job) return; const n = job.n; q('#far b').textContent = `${job.full.join(' × ')}, ${n ? passes(n) : 'first pass'}, ${time(job.ms)}`; q('progress').value = job.part; q('#save').disabled = saving || !n; q('#stop').textContent = job.on ? 'Stop' : 'Go on'; };
-    async function start() {
-        still(); L.turning = false; while (L.turned) await page.rest(20); const k = q('#size').selectedIndex; job = new Shoot(L, sized(SIZES[k][0], P.w / P.h), () => { unsaved = true; tell(); }); q('#knobs').hidden = true; q('#making').hidden = false; body.add('making'); page.fit();
-        const j = job; if (!j) return; try { await j.use(P); if (j !== job) return; L.job = job; store.set({ cam, size: k }); awake(true); tell(); q('#stop').focus(); say('The picture clears up while you watch. Save it whenever you like it.'); } catch (e) { console.warn(e); finish(true); say('There is not enough memory for a picture of this size. A smaller one may work.', 0); }
+    // how long it will take: from how fast the chip was measured with this camera, or better, from the last picture
+    let rate = 0, net = null, tidying = null, fails = 0; const pace = () => rate || P.w / L.cost * .8, ratio = { get() { try { return +localStorage.getItem('denoise') || NET; } catch { return NET; } }, set(v) { try { localStorage.setItem('denoise', v); } catch { /* private windows */ } } };
+    const need = ([w, h], n, clean) => w * h * (n + (clean ? ratio.get() : 0)) / pace() + 600, about = ms => ms < 1500 ? 'about a second' : ms < 55e3 ? `about ${ms < 1e4 ? Math.round(ms / 1000) : Math.round(ms / 5000) * 5} s` : ms < 54e5 ? `about ${Math.round(ms / 6e4)} min` : `about ${Math.round(ms / 36e5)} h`;
+    function guess() {
+        const [w, h] = sized(SIZES[q('#size').selectedIndex][0], P.w / P.h), s = `Takes ${about(need([w, h], MANY[q('#many').selectedIndex], q('#tidy').checked && !q('#tidy').parentNode.hidden))}`; if (q('#guess').textContent !== s) q('#guess').textContent = s;
     }
-    function finish(sure) { if (saving || !job || !sure && unsaved && job.n > 8 && !confirm('Leave without saving the picture?')) return; const j = job; L.job = job = null; j.free(); unsaved = false; store.set(null); awake(false); body.remove('making'); q('#knobs').hidden = false; q('#making').hidden = true; say(''); refit(); q('#make').focus(); }
+    const done = () => job.n >= job.goal, tell = () => {
+        if (!job) return; const { n, part, goal, ms } = job, left = part > .03 && ms > 2000 ? ms * (1 - part) / part : need(job.full, goal * (1 - part)), b = q('#far b'), s = `${job.full.join(' × ')}, ${done() ? passes(n) : `${n} of ${passes(goal)}`}${tidying ? `, ${tidying}` : done() ? `, ${time(ms)}` : job.on ? `, ${about(left)} left` : ', stopped'}`; if (b.textContent !== s) b.textContent = s; if (!saving && !tidying) q('progress').value = part; q('#save').disabled = saving || !n || !!tidying; q('#stop').textContent = job.on && !done() ? 'Stop' : 'Go on'; q('#stop').disabled = q('#clean').disabled = saving;
+    };
+    /** The picture rests, and the grain should go: a clean twin beside the plain one, which stays. again: even if there is one, for the speed test. */
+    async function tidy(again) {
+        const j = job, rests = () => alive && j === job && j.n > 0 && !j.pend && (!j.on || j.n >= j.goal) && q('#clean').checked; if (!j || tidying || saving || !L.born || !rests()) return; if (!again && j.tiles.every(t => t.clean)) { if (!j.clean) j.look(true); return; }
+        tidying = net ? 'denoising' : 'fetching the denoiser'; tell(); try {
+            if (!net) { const { Clean } = await import(/* webpackChunkName: "clean" */ './live/clean.js'); const made = await Clean.make(P); if (!rests()) { made.free(); return; } net = made; } tidying = 'denoising'; tell(); const ms = await net.run(j, P, v => { q('progress').value = v; }, rests);
+            if (ms) { fails = 0; j.took = { make: net.took, ...ms, ...net.kind }; ratio.set(Math.round((ms.guide + ms.net) * pace() / j.full[0] / j.full[1] * 100) / 100); j.look(true); say('Denoised. The switch shows the picture with its grain, and either can be saved.'); }
+        } catch (e) { console.warn(e); net?.free(); net = null; if (j === job && (++fails > 1 || !P.lost())) { q('#clean').checked = false; say('Denoising did not work here. The picture stays as it is.', 0); } } finally { tidying = null; tell(); }
+    }
+    async function start() {
+        still(); L.turning = false; while (L.turned) await page.rest(20); const k = q('#size').selectedIndex; q('#clean').checked = q('#tidy').checked && !q('#tidy').parentNode.hidden; fails = 0; job = new Shoot(L, L.photo.only /* for the tests */ ?? sized(SIZES[k][0], P.w / P.h), MANY[q('#many').selectedIndex], () => { unsaved = true; tell(); }); q('#knobs').hidden = true; q('#making').hidden = false; body.add('making'); page.fit();
+        const j = job; if (!j) return; try { await j.use(P); if (j !== job) return; L.job = job; store.set({ cam, size: k, many: q('#many').selectedIndex, tidy: q('#tidy').checked }); awake(true); tell(); q('#stop').focus(); say('The picture clears up while you watch. Stop it whenever you like it.'); } catch (e) { console.warn(e); finish(true); say('There is not enough memory for a picture of this size. A smaller one may work.', 0); }
+    }
+    function finish(sure) { if (saving || !job || !sure && unsaved && job.n > 8 && !confirm('Leave without saving the picture?')) return; const j = job; if (j.ms > 3000 && j.part) rate = j.full[0] * j.full[1] * (j.goal * j.part) / j.ms; L.job = job = null; j.free(); unsaved = false; store.set(null); awake(false); body.remove('making'); q('#knobs').hidden = false; q('#making').hidden = true; say(''); refit(); q('#make').focus(); }
     async function save(again) {
         const j = job; saving = true; tell(); say('Saving', 0);
-        try { const f = await j.file(v => { q('progress').value = v; }), a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = `oboro-${j.full.join('x')}.png`; unsaved = saving = false; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); say(`Saved after ${passes(j.n)}, ${(f.size / 1e6).toFixed(1)} MB.${j.on ? ' It goes on clearing up.' : ''}`); }
+        try { const f = await j.file(v => { q('progress').value = v; }), a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = `oboro-${j.full.join('x')}.png`; unsaved = saving = false; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); say(`Saved after ${passes(j.n)}, ${j.clean && j.tiles.every(t => t.clean) ? 'denoised, ' : ''}${(f.size / 1e6).toFixed(1)} MB.${j.on && j.n < j.goal ? ' It goes on clearing up.' : ''}`); }
         catch (e) { console.warn(e); for (let i = 0; !again && i < 200 && (!L.born || P.lost()); i++) await page.rest(100); if (!again && !P.lost()) return save(true); saving = false; say('Saving did not work. The picture is still here.', 0); } tell();
     }
-    q('#make').onclick = start; q('#save').onclick = () => save(); q('#cam2').onclick = () => finish(); q('#stop').onclick = () => { job.on = !job.on; job.at = undefined; awake(job.on); tell(); };
+    q('#make').onclick = start; q('#save').onclick = () => save(); q('#cam2').onclick = () => finish(); q('#stop').onclick = () => { if (done()) { job.goal = Math.min(65536, job.goal * 2); job.on = true; } else job.on = !job.on; job.at = undefined; if (job.on) job.clean = false; awake(job.on); tell(); tidy(); }; q('#clean').onchange = e => { if (e.target.checked) tidy(); else job.look(false); };
     const seen = () => { if (document.hidden) { still(); if (job?.on) say('Paused: a page out of sight cannot draw.', 0); } else if (job?.on) { job.at = undefined; awake(true); say(`Paused while the page was out of sight. It goes on after ${passes(job.n)}.`); } }, stay = e => { if (job && unsaved) e.preventDefault(); }, sizes = () => requestAnimationFrame(() => { if (alive && L.born) apply(!job); });
     function leave(sure) {
-        if (!alive || !sure && !L.born) return; alive = false; still(); clearTimeout(talk); L.born = 0; P.leave(); L.T = Object.getPrototypeOf(P); L.photo = null; L.turning = L.turned = false; for (const [n, f] of HEAR) removeEventListener(n, f); document.removeEventListener('visibilitychange', seen); box.remove(); body.remove('photo', 'bare', 'making');
+        if (!alive || !sure && !L.born) return; alive = false; still(); clearTimeout(talk); L.born = 0; net?.free(); net = null; P.leave(); L.T = Object.getPrototypeOf(P); L.photo = null; L.turning = L.turned = false; for (const [n, f] of HEAR) removeEventListener(n, f); document.removeEventListener('visibilitychange', seen); box.remove(); body.remove('photo', 'bare', 'making');
         const c = page.canvas(); c.removeAttribute('style'); c.removeAttribute('tabindex'); c.onpointermove = c.onwheel = null; Object.assign(c, hands); c.setAttribute('aria-label', label); Object.assign(L, was); L.T.turn = [...first.turn]; page.fit(); page.on(born); $('#photo').focus();
     }
     const c = page.canvas(), label = c.getAttribute('aria-label'), hands = { onpointerdown: c.onpointerdown, onpointerup: c.onpointerup, onpointercancel: c.onpointercancel }, HEAR = [['keydown', press], ['keyup', release], ['blur', still], ['beforeunload', stay], ['pagehide', () => store.set(null)], ['resize', sizes]]; for (const [n, f] of HEAR) addEventListener(n, f); document.addEventListener('visibilitychange', seen); q('#done').onclick = () => leave();
     $('main').append(box); body.add('photo'); listen(); const left = store.get(); store.set(null); if (left?.cam) Object.assign(cam, left.cam); try { await page.tune(P); } catch (e) { leave(true); throw e; } finally { wait.textContent = ''; } apply(); page.on(born); requestAnimationFrame(walk); c.focus({ preventScroll: true }); if (!cam.signs) sign(false);
-    if (left) { q('#size').selectedIndex = left.size ?? 0; say('The browser closed this page while a picture was being made, and the picture is gone. The camera stands where it stood.', 0); } else say(page.phone ? 'Drag to look around, two fingers to zoom, tap what should be sharp.' : 'W A S D to move, Q and E for down and up, drag to look around, click what should be sharp.', 9000);
+    if (await able(T0)) for (const id of ['#tidy', '#clean']) q(id).parentNode.hidden = false; refit(); if (left) { q('#size').selectedIndex = left.size ?? 0; q('#many').selectedIndex = left.many ?? USUAL; q('#tidy').checked = left.tidy ?? true; say('The browser closed this page while a picture was being made, and the picture is gone. The camera stands where it stood.', 0); } else say(page.phone ? 'Drag to look around, two fingers to zoom, tap what should be sharp.' : 'W A S D to move, Q and E for down and up, drag to look around, click what should be sharp.', 9000);
 }

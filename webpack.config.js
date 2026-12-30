@@ -49,7 +49,7 @@ module.exports = {
             },
             {
                 // art never changes under the same name, so it can be cached for a year (see _headers)
-                test: /\.(avif|webp|jpg|bin|woff2|webm|mp4|ogg|m4a)$/,
+                test: /\.(avif|webp|jpg|bin|tza|woff2|webm|mp4|ogg|m4a)$/,
                 type: 'asset/resource',
                 generator: { filename: 'art/[name].[contenthash:10][ext]' },
             },

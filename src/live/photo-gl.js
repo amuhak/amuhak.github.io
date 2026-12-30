@@ -59,6 +59,15 @@ const PATH = `void path() {
     o = vec4(sum, rays);
 }
 `;
+// What the denoiser is told about each point, without grain: the colour of what is there (what == 0), or which way it faces.
+const GUIDE = `uniform float what; void main() {
+    uvec2 q = uvec2(gl_FragCoord.xy) + uvec2(part); vec3 sum = vec3(0.); vec2 ms = vec2(textureSize(col, 0)), px = max(vec2(1.), size / vtan * tanv / ms);
+    for (int i = 0; i < 8; i++) {
+        s = q.x * 1973u + q.y * 9277u + uint(i) * 26699u | 1u; rnd(); float j0 = rnd(), j1 = rnd(); vec2 v = (vec2(q) + .5 + (vec2(j0, j1) - .5) * px) / size * 2. - 1.; vec3 d = vF + vR * v.x * vtan.x + vU * v.y * vtan.y, o_ = stand; if (lens > 0.) { float r = lens * sqrt((float(i) + rnd()) / 8.), a = 2. * PI * rnd(); vec3 l = vR * r * cos(a) + vU * r * sin(a); o_ += l; d = d * focus - l; } d = normalize(d);
+        ivec3 w = find(o_, d); vec3 N, c, e; if (w.z == 2) { sum += what > 0. ? vec3(0.) : vec3(1.); continue; } if (w.z == 1) { N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) N = -N; Skin k = skin(tri(hit, 1), N); c = k.kd; e = k.e; } else { vec3 a = texelFetch(col, w.xy, 0).rgb, b = texelFetch(gls, w.xy, 0).rgb; N = texelFetch(nrm, w.xy, 0).rgb * 2. - 1.003922; N = normalize(N * abs(N)); c = a * a + b * b; e = shine(w.xy); }
+        sum += what > 0. ? N : min(c + e / (1. + e), 1.);
+    } o = vec4(sum / 8., 1.);
+}`;
 // The three steps of a tile, as in photo-gpu.js; the four bytes of a point travel as a colour.
 const TILES = `#version 300 es
 precision highp float; precision highp int; precision highp sampler3D; out vec4 o; uniform sampler2D sum, tile, near, wide; uniform sampler3D tone; uniform vec2 full, part, small, own; uniform float had, more, gain;
@@ -90,6 +99,14 @@ export async function photo(T, mask) {
                 develop(t) { put(t.px, t.w, t.h); go('develop', { w: t.w, h: t.h, at: [t.x, t.y] }, out, { tile: old.t, near: P.T[4].t, wide: P.T[7].t, tone: T.tone }); all(t.w, t.h); return fetch(out, t.w, t.h); },
                 shut() { [sum, next, old, out].forEach(q => { if (q) { gl.deleteTexture(q.t); gl.deleteFramebuffer(q.f); } }); },
             });
+        },
+        /** For the denoiser: [colours, directions] of the points from x, y on in a picture of full[0] by full[1], four numbers each; some rows at a time, so that a slow chip still answers. */
+        async guide(full, x, y, w, h) {
+            const t = texture(gl, gl.NEAREST), f = gl.createFramebuffer(), p = this.p.guide ??= program(gl, QUAD, `${COMMON}${LIGHT}${FEW}${START}${GUIDE}`).check(), O = Object.assign(Object.create(this), { full, w, h, at: [x, y] }), u = O.all(0), a = []; gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA32F, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+            try { for (const what of [0, 1]) {
+                for (let r = 0; r < h; r += 128) { gl.disable(gl.BLEND); this.use(p, { ...u, what }); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.viewport(0, 0, w, h); gl.enable(gl.SCISSOR_TEST); gl.scissor(0, r, w, 128); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.SCISSOR_TEST); const m = T.mark(); while (!T.done(m)) { if (gl.isContextLost()) throw new Error('lost'); await new Promise(q => setTimeout(q, 1)); } }
+                const o = new Float32Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, o); a.push(o); if (gl.isContextLost()) throw new Error('lost');
+            } return a; } finally { gl.deleteTexture(t); gl.deleteFramebuffer(f); }
         },
         leave() { drop(this); [veil, ...Object.values(own)].forEach(t => gl.deleteTexture(t)); T.w = 0; },
     });

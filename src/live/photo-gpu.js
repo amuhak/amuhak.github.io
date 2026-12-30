@@ -2,7 +2,7 @@
 import { FEW, HIGH, LIGHT, MIX, QUAD, SHOW, WIDE, bound } from './gpu.js';
 import { camera } from './cam.js';
 const START = `
-struct Shot { stand: vec3f, lens: f32, focus: f32, dark: f32, wide: u32, spare: u32, part: vec2u }
+struct Shot { stand: vec3f, lens: f32, focus: f32, dark: f32, wide: u32, what: u32, part: vec2u }
 @group(0) @binding(15) var<uniform> S: Shot;
 fn bytes(v: u32) -> vec3f { return vec3f((vec3u(v) >> vec3u(16u, 8u, 0u)) & vec3u(255u)) / 255.; }
 struct Skin { kd: vec3f, ks: vec3f, N: vec3f, M: vec3f, e: vec3f }      // colour, gloss, normal, (roughness, varnish, its roughness), glow
@@ -65,6 +65,15 @@ const PATH = `fn path(q: vec2u) -> vec3f {
 @compute @workgroup_size(${WIDE}, ${HIGH}) fn shoot(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) at_: u32) {
     me = at_; if (g.x >= S.wide || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); rays = 0.; var o = path(q + S.part); if (any((bitcast<vec3u>(o) & vec3u(0x7f800000u)) == vec3u(0x7f800000u)) || lum(o) > 1e4) { o = vec3f(0.); } let i = q.y * S.wide + q.x; sum[i] = sum[i] + vec4f(o, rays);
 }`;
+// What the denoiser is told about each point, without grain: the colour of what is there (what == 0), or which way it faces.
+const GUIDE = `@compute @workgroup_size(${WIDE}, ${HIGH}) fn guide(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) at_: u32) {
+    me = at_; if (g.x >= S.wide || g.y >= job.rows) { return; } let here = vec2u(g.x, g.y + job.row); let q = here + S.part; var whole = vec3f(0.); let ms = vec2f(textureDimensions(col)); let px = max(vec2f(1.), V.size / V.vtan * V.tanv / ms);
+    for (var i = 0u; i < 8u; i++) {
+        s = (q.x * 1973u + q.y * 9277u + i * 26699u) | 1u; rnd(); let v = (vec2f(q) + .5 + (vec2f(rnd(), rnd()) - .5) * px) / V.size * 2. - 1.; var d = V.vF + V.vR * v.x * V.vtan.x + V.vU * v.y * V.vtan.y; var o = S.stand; if (S.lens > 0.) { let r = S.lens * sqrt((f32(i) + rnd()) / 8.); let a = 2. * PI * rnd(); let l = V.vR * r * cos(a) + V.vU * r * sin(a); o += l; d = d * S.focus - l; } d = normalize(d);
+        let w = find(o, d); var N: vec3f; var c: vec3f; var e: vec3f; if (w.z == 2) { whole += select(vec3f(0.), vec3f(1.), S.what == 0u); continue; } if (w.z == 1) { N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) { N = -N; } let k = skin(tri(u32(hit), 1u), N); c = k.kd; e = k.e; } else { let a = textureLoad(col, w.xy, 0).rgb; let b = textureLoad(gls, w.xy, 0).rgb; N = bent(w.xy); c = a * a + b * b; e = shine(w.xy); }
+        whole += select(N, min(c + e / (1. + e), vec3f(1.)), S.what == 0u);
+    } sum[here.y * S.wide + here.x] = vec4f(whole / 8., 1.);
+}`;
 // A large picture is made in tiles. What is known of a tile rests in the page's memory, four bytes a point: three numbers of nine bits and the power of two they share. fold: the paths just traced go into it; peek: the tile, made smaller, into the picture on the screen; develop: glow, brightness and film curve, as they reach the file. Rows count from the bottom, only the file's from the top.
 const TONE = 'x = clamp(log(1. + max(c, vec3f(0.)) * 80.) / 6.867974, vec3f(0.), vec3f(1.)); x = textureSampleLevel(tone, soft, x * (16. / 17.) + .5 / 17., 0.).rgb;';
 const TILES = `
@@ -90,7 +99,7 @@ export async function photo(T, mask) {
     const make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, targets: [{ format }] } }); };
     const P = camera(T, {
         plain: null, sum: null, T: null, strong: T.strongest(), scene: group(T.parts),
-        tell(slot, bounces) { T.tell.call(this, slot, bounces); const b = new ArrayBuffer(48), f = new Float32Array(b), u = new Uint32Array(b); f.set([...this.stand, this.lens, this.focus, this.dark ? 1 : 0]); u.set([this.w, 0, ...this.at], 6); q.writeBuffer(shot, 0, b); },
+        tell(slot, bounces) { T.tell.call(this, slot, bounces); const b = new ArrayBuffer(48), f = new Float32Array(b), u = new Uint32Array(b); f.set([...this.stand, this.lens, this.focus, this.dark ? 1 : 0]); u.set([this.w, this.what ?? 0, ...this.at], 6); q.writeBuffer(shot, 0, b); },
         show(...a) { q.writeBuffer(this.now, 24, new Float32Array([this.gain])); T.show.apply(this, a); },
         /** Other lamps, and triangles that do or do not glow. */
         lights({ tris, lamps, grid, count, own }, dark) { this.dark = dark; this.lit = { count, own }; const p = [...T.parts]; if (dark) { p[2] = this.own2 ??= T.table(tris); p[3] = this.own3 ??= put(lamps); p[4] = this.own4 ??= put(grid); } this.scene = group(p); },
@@ -111,6 +120,12 @@ export async function photo(T, mask) {
                 develop(t) { const O = { w: t.w, h: t.h, at: [t.x, t.y] }, v = P.T.map(x => x.createView()); tell(O, 0, 0); q.writeBuffer(tile, 0, t.px); const e = d.createCommandEncoder(); go(e, 'develop', { 0: part, 2: tile, 4: v[2], 5: v[5], 6: T.tone.createView(), 7: T.soft, 8: file }, t.w, t.h); return fetch(e, file, t.w * t.h * 4); },
                 shut() { [sum, tile, file, part].forEach(b => b.destroy()); },
             });
+        },
+        /** For the denoiser: [colours, directions] of the points from x, y on in a picture of full[0] by full[1], four numbers each; some rows at a time, so that a slow chip still answers. */
+        async guide(full, x, y, w, h) {
+            const n = w * h * 16, a = []; this.p.guide ??= await T.safe(() => d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(T.head + LIGHT + FEW + START + GUIDE), entryPoint: 'guide' } }));
+            const [sum, back] = await T.safe(() => [T.buf(n, B.STORAGE | B.COPY_SRC), T.buf(n, B.COPY_DST | B.MAP_READ)]), to = d.createBindGroup({ layout: T.sums, entries: [{ binding: 0, resource: { buffer: T.jobs, size: 16 } }, { binding: 1, resource: { buffer: sum } }] }), O = Object.assign(Object.create(this), { full, w, h, at: [x, y] });
+            try { for (const what of [0, 1]) { O.what = what; O.tell(0, 0); for (let r = 0; r < h; r += 128) { O.run(this.p.guide, 0, to, [[r, Math.min(128, h - r), 0]]); await q.onSubmittedWorkDone(); } const e = d.createCommandEncoder(); e.copyBufferToBuffer(sum, 0, back, 0, n); q.submit([e.finish()]); await back.mapAsync(GPUMapMode.READ); a.push(new Float32Array(back.getMappedRange().slice(0))); back.unmap(); } return a; } finally { sum.destroy(); back.destroy(); }
         },
         /** Everything of its own goes; the page's tracer makes its pictures anew. */
         leave() { [this.plain, this.sum, ...this.T ?? [], veil, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; },
