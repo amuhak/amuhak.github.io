@@ -136,7 +136,8 @@ function rouse() { const s = street; if (s && !s.koi) fish ??= (async () => { co
 /** Every frame outside the shops. */
 function ending(t) {
     const s = street, k = s.koi; if (k) { const p = POSES[view === 'port' ? 'port' : 'land'], x = Math.min(1, Math.max(0, stroll && way?.here ? -way.pos[1] / 60 : 0)), u = x * x * (3 - 2 * x); p.from.forEach((v, i) => { const q = v + (p.to[i] - v) * u; if (i < 2) k.pose.at[i + 1] = q; else k.pose.scale = q; }); }      // seen from the start of the street it swims clear above the name; whoever walks is led by it, down to the end
-    if (!k) { if (way?.ready) rouse(); return; } k.step(t);
+    if (!k) { if (way?.ready) rouse(); return; }
+    const here = stroll && !stroll.opening && way.here, near = here && here.way === 'main' && here.d > way.route.end - 55; k.soon = near || OPEN.filter(n => !lit.has(n)).length < 2; k.step(t, here && !k.soon && Math.abs(way.speed) > .5);
     const free = stroll && !stroll.opening, at = free && way.here, end = way?.route?.end; if (k.born === null && (all() && (!stroll || free && !stood) || at && at.way === 'main' && at.d > end - 30)) { k.boot(t, reduced); if (!reduced) for (const [n, wait] of [['breaker', 0], ['relay', .32], ['relay', .48], ['koi', .45]]) setTimeout(() => voice?.play(n), wait * 1000); if (!asked) { said.textContent = 'The koi is back over the end of the street.'; hint(true, 'The koi is back'); setTimeout(() => { if (!stood) hint(false); }, 6000); } }
     const on = !!(k.born !== null && t - k.born > 1.2 && at && at.way === 'main' && at.d > end - 5 && way.parked !== 'soon'); if (on !== document.body.classList.contains('ending')) { document.body.classList.toggle('ending', on); credits.inert = !on; if (on) hint(false); }
 }
