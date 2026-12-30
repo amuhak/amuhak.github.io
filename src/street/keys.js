@@ -35,7 +35,7 @@ precision highp float; in vec2 v; layout(location = 0) out vec4 o; layout(locati
 ${wet ? WAVES : ''}
 // what neither picture saw lies behind something: from what is round about, the far things, not the bright letters in front
 vec4 fill(vec2 p) {
-    vec4 s = vec4(0.); vec2 u = 1. / vec2(textureSize(A, 0)); for (float l = 3.; l < 50.; l *= 1.7) for (float i = 0.; i < 8.; i++) { vec2 q = p + vec2(cos(i * .785 + l), sin(i * .785 + l)) * l * u; vec4 a = texture(A, q), b = texture(B, q); if (a.a > .3) s += vec4(a.rgb / a.a, 1.) * exp(-50. * texture(C, q).g) / l; if (b.a > .3) s += vec4(b.rgb / b.a, 1.) * exp(-50. * texture(D, q).g) / l; }
+    vec4 s = vec4(0.); vec2 u = 1. / vec2(textureSize(A, 0)); for (float l = 3.; l < 50.; l *= 1.7) for (float i = 0.; i < 8.; i++) { vec2 q = p + vec2(cos(i * .785 + l), sin(i * .785 + l)) * l * u; vec4 a = textureLod(A, q, 0.), b = textureLod(B, q, 0.); if (a.a > .3) s += vec4(a.rgb / a.a, 1.) * exp(-50. * textureLod(C, q, 0.).g) / l; if (b.a > .3) s += vec4(b.rgb / b.a, 1.) * exp(-50. * textureLod(D, q, 0.).g) / l; }
     if (s.a > 1e-12) return s / s.a; for (float l = 1.; l < 9.; l++) { s = textureLod(A, p, l) + textureLod(B, p, l); if (s.a > .25) break; } return s;
 }
 void main() {
