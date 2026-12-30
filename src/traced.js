@@ -6,7 +6,8 @@ import view from './art/live/view.json';
 import mesh from './art/live/mesh.bin';
 import depth from './art/live/depth.bin';
 import tone from './art/tone.bin';
-const pics = require.context('./art/live', false, /\.avif$/), $ = q => document.querySelector(q), body = document.body.classList, wait = $('#wait'), line = $('#line'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, phone = matchMedia('(pointer: coarse)').matches, MOST = 4096, rest = ms => new Promise(q => setTimeout(q, ms)); let canvas = $('#view'), want = new URLSearchParams(location.search).get('engine');      // ?engine=webgl or webgpu: that one or none
+import { reduced } from './wants.js';
+const pics = require.context('./art/live', false, /\.avif$/), $ = q => document.querySelector(q), body = document.body.classList, wait = $('#wait'), line = $('#line'), phone = matchMedia('(pointer: coarse)').matches, MOST = 4096, rest = ms => new Promise(q => setTimeout(q, ms)); let canvas = $('#view'), want = new URLSearchParams(location.search).get('engine');      // ?engine=webgl or webgpu: that one or none
 const L = window.live = { cut: 0, rate: 0, rays: 0 }, big = n => n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} billion` : `${Math.round(n / 1e6)} million`;
 const cut = (v, by) => { L.cut = Math.max(0, Math.min(1, v)); if (by) { L.held = true; body.add('knows'); } document.documentElement.style.setProperty('--cut', L.cut); line.setAttribute('aria-valuenow', Math.round(L.cut * 100)); $('#plain').classList.toggle('gone', L.cut < .16); $('#rays').classList.toggle('gone', L.cut > .84); L.dirty = true; };
 // the files, counted as they come

@@ -26,3 +26,9 @@ for (const [how, max] of [['no WebGL', 0], ['only small pictures', 2048]]) test(
     await page.addInitScript(max => { const f = HTMLCanvasElement.prototype.getContext, g = WebGL2RenderingContext.prototype.getParameter; if (max) WebGL2RenderingContext.prototype.getParameter = function (k) { return k === 0x0D33 ? max : g.call(this, k); }; else HTMLCanvasElement.prototype.getContext = function (t, ...a) { return t === 'webgl2' ? null : f.call(this, t, ...a); }; }, max);
     await page.goto('/speed.html'); await expect(page.locator('#chip')).toContainText('cannot draw in 3D'); await expect(page.locator('#go')).toBeHidden(); await page.goto('/'); await expect(page.locator('body')).toHaveClass(/pictured/); await page.waitForTimeout(3000); expect(await page.evaluate(() => [window.marks.live ?? null, document.querySelector('canvas').classList.contains('on')])).toEqual([null, false]);
 });
+test('walks for someone who asked for less motion too, and says so first; the site itself still keeps still', async ({ page }) => {
+    const got = await box(page); await page.emulateMedia({ reducedMotion: 'reduce' }); await page.goto('/speed.html?only=load,walk'); await expect(page.locator('#moves')).toBeVisible(); await page.click('#go'); await expect(page.locator('#site')).toBeVisible();
+    await expect(page.locator('#sent')).toContainText('Sent', { timeout: 100_000 }); const run = got.at(-1); expect(run.device.reduced).toBe(true); expect(run.parts[1].none).toBeUndefined(); expect(run.parts[1].far).toBeGreaterThan(1);
+    await page.goto('/'); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); await page.waitForTimeout(1500); expect(await page.evaluate(() => !!window.way)).toBe(false);
+    await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.goto('/speed.html'); await expect(page.locator('#moves')).toBeHidden();
+});

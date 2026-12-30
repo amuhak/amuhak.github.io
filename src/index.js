@@ -3,6 +3,7 @@ import './home.css';
 import { SHOPS, LINKS } from './shops/list.js';
 import { Street, topOf } from './street/street.js';
 import { Room } from './street/room.js';
+import { reduced, saver } from './wants.js';
 import arcade from './art/rooms/arcade.json';
 import workshop from './art/rooms/workshop.json';
 import station from './art/rooms/station.json';
@@ -20,7 +21,7 @@ import koiUrl from './art/koi/koi.bin';
 const ROOMS = { arcade, workshop, station, jobs, school, post, raytracing, onebrc };
 const files = require.context('./art/street', true, /\.(avif|webp)$/), roomFiles = require.context('./art/rooms', true, /\.(avif|webp)$/), $ = q => document.querySelector(q), ALL = { ...SHOPS, ...LINKS }, OPEN = Object.keys(SHOPS), SMALL = Object.keys(LINKS);
 addEventListener('pointerdown', e => { finger = e.pointerType === 'touch'; document.body.classList.remove('keys'); if (!e.target.closest?.('#signs a')) { armed = null; $('#caption').classList.remove('on'); } }, true);
-const still = $('#still img'), canvas = $('#live'), signs = $('#signs'), caption = $('#caption'), reduced = matchMedia('(prefers-reduced-motion: reduce)').matches, net = navigator.connection || {};
+const still = $('#still img'), canvas = $('#live'), signs = $('#signs'), caption = $('#caption'), net = navigator.connection || {};
 let hovered = null, finger = false, armed = null, gone = false, room = null, going = 0, type = null, street, view, meta, lit = window.lit = new Set(), born = performance.now(); const marks = window.marks = {}, mark = k => { marks[k] ??= Math.round(performance.now()); };
 
 const pictured = () => { $('#still').classList.add('in'); document.body.classList.add('pictured'); mark('picture'); };
@@ -78,7 +79,7 @@ let walk = null, back = null;
 const beats = [], beat = () => [...beats].sort((a, b) => a - b)[beats.length >> 1], shut = r => { r.stop.abort(); r.free(); }; let way = null, stroll = null, strolled = false, onFoot = false;
 async function pave() {
     const v = view === 'port' && shape() === 'port' ? 'port' : view === 'land' && shape() === 'land' && !matchMedia('(pointer: coarse)').matches ? 'land' : null, s = street; if (way && way.v !== v && !stroll) { way.free(); way = null; }
-    if (!v || way || !s || reduced || type !== 'avif' || net.saveData || /2g|3g/.test(net.effectiveType || '')) return; way = { v, free() { this.dead = true; } }; const me = way;
+    if (!v || way || !s || reduced || type !== 'avif' || saver || /2g|3g/.test(net.effectiveType || '')) return; way = { v, free() { this.dead = true; } }; const me = way;
     try { const { walkway } = await import('./walkway.js'), w = walkway(s, v, { reduced, phone: matchMedia('(pointer: coarse)').matches }, u => again(async i => { const r = await fetch(u, { priority: 'low', ...(i ? { cache: 'reload' } : {}) }); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); return r; })); if (me.dead || street !== s) return w.free(); way = window.way = w; const ready = () => { if (way !== w || w.dead) return; if (!w.ready) setTimeout(ready, 200); else if (!strolled && canWalk()) hint(true); }; ready(); } catch (e) { console.warn('No walk this time.', e); if (way === me) way = null; }
 }
 const xray = $('#xray'), hold = on => { if (stroll) stroll.way.held = on; xray.setAttribute('aria-pressed', !!(on && stroll)); };
@@ -226,7 +227,7 @@ function relight() { try { if (sessionStorage.relit) return; sessionStorage.reli
 function none() { gone = true; const k = location.hash.slice(1); if (ROOMS[k]) location.replace(`projects.html#${k}`); }
 async function start() {
     view = wanted(); meta = FRAMES[view]; place(); if (!still.complete) await new Promise(r => { still.addEventListener('load', r, { once: true }); still.addEventListener('error', r, { once: true }); });
-    if (net.saveData && !/[?&]full/.test(location.search)) return none();
+    if (saver && !/[?&]full/.test(location.search)) return none();
     type = /\.webp(\?|$)/.test(still.currentSrc) ? 'webp' : /\.avif/.test(still.currentSrc) ? 'avif' : null; if (!type) return none();
     const tier = fit(meta), load = n => picture(files(`./${view}-${tier[0]}/${n}.${type}`));
     const tone = await again(async i => { const r = await fetch(toneUrl, i ? { cache: 'reload' } : {}); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} tone`); return new Uint8Array(await r.arrayBuffer()); }); let s;
