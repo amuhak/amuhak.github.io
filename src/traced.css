@@ -28,6 +28,6 @@ h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: i
 #count { padding: 8px 2px; text-align: right; font-variant-numeric: tabular-nums; opacity: .85; }
 #none { position: fixed; inset: 45% 24px auto; text-align: center; }
 @media (max-width: 1000px) { #tip { bottom: calc(64px + env(safe-area-inset-bottom)); } }
-@media (max-width: 640px) { .side { font-size: 12.500px; top: 12px; width: calc(50vw - 26px); } #plain { left: 16px; } #rays { right: 16px; } #score { right: 16px; width: calc(46vw - 16px); font-size: 13px; } .split:not(.knows) #score { visibility: hidden; } #bar { padding-left: 16px; padding-right: 16px; } }
+@media (max-width: 640px) { .side { font-size: 12.500px; top: 12px; width: calc(50vw - 26px); } #plain { left: 16px; } #rays { right: 16px; } #score { right: 16px; width: calc(46vw - 16px); font-size: 13px; } .split:not(.knows) #score { visibility: hidden; } #bar { padding-left: 16px; padding-right: 16px; gap: 10px; font-size: 13.500px; } }
 @media (max-height: 480px) { #score { bottom: 44px; font-size: 12px; } #bar { padding-top: 4px; padding-bottom: 4px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
