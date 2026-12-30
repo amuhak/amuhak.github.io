@@ -141,8 +141,8 @@ export class Keys {
     }
     /** Is everything here that this place needs? */
     has(p) { return this.nearest(p, 2).every(([, k]) => k.slot?.ok); }
-    /** Is there a picture that will do for this place, if not the best one? */
-    will(p) { const best = this.nearest(p, 1)[0][0], got = this.nearest(p, 1, this.pool.filter(q => q.ok).map(q => q.i))[0]; return !!got && got[0] < best + 9; }
+    /** How much worse the best picture that is here is than the best there is, in metres. */
+    lag(p) { const got = this.nearest(p, 1, this.pool.filter(q => q.ok).map(q => q.i))[0]; return got ? got[0] - this.nearest(p, 1)[0][0] : 9; }
     /** How much more of the view from here is empty than it would be with every picture there: 0 is nothing, 8 a whole side. */
     empty(p) {
         const cam = this.cam; if (!cam) return 0; const P = rim(p, cam.tan, cam.map), gap = L => { const u = this.under(p, L), O = [L[0], L[1], u && [0, u]].filter(Boolean).map(q => out(q[1], P)); return P.reduce((s, _, i) => s + Math.min(...O.map(o => o[i])), 0); }, got = this.nearest(p, 14, this.pool.filter(q => q.ok).map(q => q.i)); return got.length ? Math.max(0, gap(got) - gap(this.nearest(p, 14))) : 0;
@@ -170,7 +170,7 @@ export class Keys {
         const { gl } = this, [A, M, N, X] = this.p, here = [...cam.loc, ...cam.F]; this.size(w, h); this.gain = gain; this.cam = cam; const now = performance.now(), L = this.pool.filter(p => p.ok).map(p => [far(p.i, here, this.slack) + 5 * Math.max(0, 1 - (now - p.since) / 450), p.i]).sort((a, b) => a[0] - b[0]), [a, b, c] = L;      // a picture that has only just come in fades in
         if (!a) return; this.level = Math.abs(cam.loc[0]) > 11.04 ? .15 : 0;
         // the second picture fades out before a third takes its place
-        const e = 1e-4, D = c ? c[0] : (b || a)[0] * 1.6 + e, x = (1 - a[0] / (D + e)) / (a[0] + e), y = b ? Math.max(0, 1 - b[0] / (D + e)) / (b[0] + e) : 0, W = y / (x + y + 1e-9), use = [a[1], (b || a)[1]], level = this.level; this.use = use; this.below = this.under(here, L, cam);
+        const e = 1e-4, D = c ? c[0] : (b || a)[0] * 1.6 + e, x = (1 - a[0] / (D + e)) / (a[0] + e), y = b ? Math.max(0, 1 - b[0] / (D + e)) / (b[0] + e) : 0, W = y / (x + y + 1e-9), use = [a[1], (b || a)[1]], level = this.level; this.use = use; this.below = this.under(here, L, cam) || (c && c[0] < 4 && this.deep && here[1] < this.deep[0] && here[1] > this.deep[1] ? c[1] : null);
         gl.useProgram(A.p); gl.uniformMatrix4fv(A.u.vp, false, cam.vp); gl.uniform1fv(A.u.gain, gain); gl.uniform1f(A.u.edge, .04); gl.uniform1f(A.u.level, level); ALL.forEach((n, i) => { if (n in A.u) gl.uniform1i(A.u[n], i); }); const mix = q => { gl.useProgram(q.p); ['A', 'B', 'C', 'D', 'mir'].forEach((n, i) => gl.uniform1i(q.u[n], i)); gl.uniform1f(q.u.w, W); };
         this.seen = xray; if (xray > 0) { gl.useProgram(X.p); gl.uniformMatrix4fv(X.u.vp, false, cam.vp); gl.uniform1f(X.u.edge, .04); gl.uniform1f(X.u.xray, xray); this.lay(this.T, use, 1, X); gl.viewport(0, 0, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, this.xr.f); mix(M); gl.drawArrays(gl.TRIANGLES, 0, 3); if (xray > .985) return; gl.useProgram(A.p); }      // nothing of the lit street is left to see
         const wet = water && use.some(q => q.wet); if (wet) { this.lay(this.M, use, -1, A, level); gl.bindFramebuffer(gl.FRAMEBUFFER, this.mir.f); mix(M); gl.drawArrays(gl.TRIANGLES, 0, 3); if (water.guest) { water.guest(this.mir.g, this.M.w, this.M.h, this.mir.m, level); gl.bindVertexArray(this.plain); } }
