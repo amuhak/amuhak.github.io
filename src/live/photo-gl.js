@@ -14,36 +14,47 @@ vec3 mist(vec3 p, vec3 d, float len) {
 }
 uniform sampler2D mask;
 float nigh(ivec2 t) { float z = texelFetch(dist, t, 0).r; return z > 0. ? 1. / z : 0.; }
-/** What a ray meets first: x, y a point of the standpoint's picture and z = 0; z = 1: the mesh; z = 2: nothing. In words: photo-gpu.js. */
+vec3 shine(ivec2 t) { if (dark > 0. && texelFetch(mask, t / 2, 0).r > .5) return vec3(0.); return dec(texelFetch(emit, t, 0).rgb); }
+uniform highp usampler2D tiles; ivec2 spot;
+ivec2 under(ivec2 t) { int n = textureSize(tiles, 0).x; ivec2 q = t >> 5; if (q.x >= n) return ivec2(-1); int i = int(texelFetch(tiles, q, 0).r) - 1; return i < 0 ? ivec2(-1) : ivec2(i % n, i / n) * 32 + (t & 31) + ivec2(0, int(full_().y)); }
+bool same(float m, float last, float px) { return abs(m - last) < .003 + .013 * m + px * 2.2 / full_().y; }
+float nigh2(ivec2 t) { ivec2 u = under(t); return u.x < 0 ? 1e9 : nigh(u); }
+ivec2 known(vec3 x) { vec3 y = x - eye; vec2 m = onmap(y); if (m.x <= 0. || m.y <= 0. || m.x >= 1. || m.y >= 1.) return ivec2(-1); ivec2 t = ivec2(m * full_()); float f = dot(y, F), r = .04 + .012 * f; if (abs(texelFetch(dist, t, 0).r - f) < r) return t; ivec2 u = under(t); return u.x >= 0 && abs(texelFetch(dist, u, 0).r - f) < r ? u : ivec2(-1); }
+/** What a ray meets first: x, y a point of the standpoint's pictures and z = 0; z = 1: the mesh; z = 2: nothing. In words: photo-gpu.js. */
 ivec3 find(vec3 o, vec3 d) {
-    vec2 ms = vec2(textureSize(col, 0)); vec3 r = o - eye, A = vec3(dot(r, R) / tanv.x, dot(r, U) / tanv.y, dot(r, F)), B = vec3(dot(d, R) / tanv.x, dot(d, U) / tanv.y, dot(d, F)); float a = 0., b = 400., side = 0.;
+    vec2 ms = full_(); bool lost = false; vec3 r = o - eye, A = vec3(dot(r, R) / tanv.x, dot(r, U) / tanv.y, dot(r, F)), B = vec3(dot(d, R) / tanv.x, dot(d, U) / tanv.y, dot(d, F)); float a = 0., b = 400., side = 0.;
     for (int i = 0; i < 5; i++) { float g = (i & 1) == 0 ? 1. : -1.; vec2 c = vec2(A.z + g * A.x, B.z + g * B.x); if (i > 1) c = vec2(A.z + g * A.y, B.z + g * B.y); if (i > 3) { side = a; c = vec2(A.z - .7, B.z); } if (c.y > 1e-7) a = max(a, -c.x / c.y); else if (c.y < -1e-7) b = min(b, -c.x / c.y); else if (c.x < 0.) b = -1.; }
     if (b <= a) return ivec3(0, 0, ray(o, d, .02, 400., root, false) ? 1 : 2); if (side > .3 && ray(o, d, .02, side, root, false)) return ivec3(0, 0, 1);
     float z0 = A.z + B.z * a, z1 = A.z + B.z * b; vec3 p = vec3((A.xy + B.xy * a) / z0, 1. / z0), q = vec3((A.xy + B.xy * b) / z1, 1. / z1), g; vec2 half_ = ms * vec2(.5, -.5); float L = max(abs(q.x - p.x) * half_.x, abs(p.y - q.y) * -half_.y), n = clamp(ceil(L / 3.), 1., 256.), hid = -1., was = 0., last = 0.; ivec2 top = ivec2(ms) - 1;
     for (float k = 0.; k <= n; k += 1.) {
         float s = k / n; g = mix(p, q, s); ivec2 t = clamp(ivec2((g.xy + vec2(1, -1)) * half_), ivec2(0), top); float m = nigh(t);
-        if (g.z >= m) { if (hid >= 0.) { if (ray(o, d, max(.02, hid), abs(B.z) > 1e-5 ? (1. / g.z - A.z) / B.z : mix(a, b, s), root, false)) return ivec3(0, 0, 1); hid = -1.; } was = s; last = m; continue; } if (hid >= 0.) continue;
-        float lo = was, hi = s; for (int i = 0; i < 7 && (hi - lo) * L > 1.; i++) { float c = (lo + hi) * .5; g = mix(p, q, c); ivec2 u = clamp(ivec2((g.xy + vec2(1, -1)) * half_), ivec2(0), top); float w = nigh(u); if (g.z < w) { hi = c; t = u; m = w; } else { lo = c; last = w; } }
-        if (k > 0. && abs(m - last) < .003 + .013 * m || L < .5) return ivec3(t, 0); g = mix(p, q, lo); hid = abs(B.z) > 1e-5 ? (1. / g.z - A.z) / B.z : mix(a, b, lo);
+        if (g.z >= m) { if (hid >= 0.) { if (ray(o, d, max(.02, hid), abs(B.z) > 1e-5 ? (1. / g.z - A.z) / B.z : mix(a, b, s), root, false)) return ivec3(0, 0, 1); hid = -1.; lost = false; } was = s; last = m; continue; } ivec2 here = t; float lo = was, hi = s;
+        if (hid < 0.) { for (int i = 0; i < 7 && (hi - lo) * L > 1.; i++) { float c = (lo + hi) * .5; g = mix(p, q, c); ivec2 u = clamp(ivec2((g.xy + vec2(1, -1)) * half_), ivec2(0), top); float w = nigh(u); if (g.z < w) { hi = c; t = u; m = w; } else { lo = c; last = w; } }
+        if (k > 0. && same(m, last, 0.) || L < .5) { spot = t; return ivec3(t, 0); } g = mix(p, q, lo); hid = abs(B.z) > 1e-5 ? (1. / g.z - A.z) / B.z : mix(a, b, lo); was = lo; hi = s; g = mix(p, q, s); t = here; }
+        if (lost) continue; bool one = same(m, last, (hi - lo) * L); if (!one) { m = nigh2(t); if (g.z >= m) { was = s; last = m; continue; } }
+        for (int i = 0; i < 7 && (hi - lo) * L > 1.; i++) { float c = (lo + hi) * .5; g = mix(p, q, c); ivec2 u = clamp(ivec2((g.xy + vec2(1, -1)) * half_), ivec2(0), top); float w = nigh(u); bool o1 = true; if (g.z < w && !same(w, last, (c - lo) * L)) { w = nigh2(u); o1 = false; } if (g.z < w) { hi = c; t = u; m = w; one = o1; } else { lo = c; last = w; } }
+        if (!same(m, last, 0.)) { lost = true; continue; } float z = 1. / m, e = abs(B.z) > 1e-5 ? (z - A.z) / B.z : mix(a, b, hi); if (ray(o, d, max(.02, hid + .01), e - .03 - .012 * z, root, false)) return ivec3(0, 0, 1); spot = t; return ivec3(one ? t : under(t), 0);
     }
     if (hid >= 0. && ray(o, d, max(.02, hid), 400., root, false)) return ivec3(0, 0, 1); if (hid < 0. && b < 399. && ray(o, d, b, 400., root, false)) return ivec3(0, 0, 1); return ivec3(0, 0, 2);
 }
-vec3 shine(ivec2 t) { if (dark > 0. && texelFetch(mask, t / 2, 0).r > .5) return vec3(0.); return dec(texelFetch(emit, t, 0).rgb); }
-Skin skin(uvec4 Q, vec3 N) { vec3 a = bytes(Q.y); return Skin(a * a, vec3(0.), N, vec3(1, 0, 1), dec(bytes(Q.z))); }
+Skin skin(uvec4 Q, vec3 N, vec3 x) {
+    ivec2 t = known(x); if (t.x < 0 && lum(dec(bytes(Q.z))) < .01) { vec3 f, h; frame(N, f, h); vec3 a = f * dot(F, f) + h * dot(F, h); float l = .15; for (int i = 0; i < 9; i++) { float u = 2. * PI * rnd(), r = l * (.6 + .8 * rnd()); l *= 1.6; ivec2 c = known(x + (f * cos(u) + h * sin(u) + a * 1.5) * r); if (c.x >= 0) { vec3 n = texelFetch(nrm, c, 0).rgb * 2. - 1.003922; if (dot(normalize(n * abs(n)), N) > .6 && lum(shine(c)) < .01) { t = c; break; } } } }
+    if (t.x >= 0) { vec3 a = texelFetch(col, t, 0).rgb, b = texelFetch(gls, t, 0).rgb; return Skin(a * a, b * b, N, texelFetch(mat, t, 0).rgb, shine(t)); } vec3 a = bytes(Q.y); return Skin(a * a, vec3(0.), N, vec3(1, 0, 1), dec(bytes(Q.z)));
+}
 `;
 const PATH = `void path() {
     uvec2 q = uvec2(gl_FragCoord.xy) + uvec2(part); s = q.x * 1973u + q.y * 9277u + uint(n) * 26699u | 1u; rnd(); s ^= q.y * 2654435769u + q.x * 3812015801u + uint(n) * 1597334677u; rnd(); rays = 0.; vec3 sum = vec3(0.), k = vec3(1.);
-    vec2 ms = vec2(textureSize(col, 0)), px = max(vec2(1.), size / vtan * tanv / ms); float j0 = rnd(), j1 = rnd(); vec2 v = (vec2(q) + .5 + (vec2(j0, j1) - .5) * px) / size * 2. - 1.; vec3 d = vF + vR * v.x * vtan.x + vU * v.y * vtan.y, o_ = stand;
+    vec2 ms = full_(), px = max(vec2(1.), size / vtan * tanv / ms); float j0 = rnd(), j1 = rnd(); vec2 v = (vec2(q) + .5 + (vec2(j0, j1) - .5) * px) / size * 2. - 1.; vec3 d = vF + vR * v.x * vtan.x + vU * v.y * vtan.y, o_ = stand;
     if (lens > 0.) { float r = lens * sqrt(rnd()), a = 2. * PI * rnd(); vec3 l = vR * r * cos(a) + vU * r * sin(a); o_ += l; d = d * focus - l; } d = normalize(d);      // a thin lens: whatever lies in the plane of focus stays where it is
-    ivec3 w = find(o_, d); ivec2 t = w.xy; bool mesh = w.z == 1; vec3 N = vec3(0, 0, 1); int H = 0; float len = far; if (mesh) { N = normalize(cross(E1, E2)); H = hit; len = T; } else if (w.z == 0) { vec2 g = ((vec2(t) + .5) / ms * 2. - 1.) * vec2(1, -1) * tanv; d = eye + (F + R * g.x + U * g.y) * texelFetch(dist, t, 0).r - o_; len = length(d); d /= len; } bool gone = w.z == 2 || distance(o_ + d * len, eye) > far; if (gone) len = far;
+    ivec3 w = find(o_, d); ivec2 t = w.xy; bool mesh = w.z == 1; vec3 N = vec3(0, 0, 1); int H = 0; float len = far; if (mesh) { N = normalize(cross(E1, E2)); H = hit; len = T; } else if (w.z == 0) { vec2 g = ((vec2(spot) + .5) / ms * 2. - 1.) * vec2(1, -1) * tanv; d = eye + (F + R * g.x + U * g.y) * texelFetch(dist, t, 0).r - o_; len = length(d); d /= len; } vec3 end = o_ + d * (w.z == 2 ? 300. : len) - eye; bool gone = w.z == 2 || distance(o_ + d * len, eye) > far; if (gone) len = far;
     // shop windows: a pane in front of what is behind it
     bool pane = false; vec3 p = o_;
     if (glass >= 0 && ray(o_, d, .05, len - .01, glass, false)) { vec3 g = normalize(cross(E1, E2)); float c = abs(dot(g, d)), f = .04 + .96 * pow(1. - c, 5.); f = min(1., 2. * f / (1. + f)); float pick = clamp(f * 3., .25, .9); if (rnd() < pick) { pane = true; k *= f / pick; len = T; p = o_ + d * T; d = reflect(d, g); p += d * .01; } else k *= (1. - f) / (1. - pick); }
     vec3 d0 = pane ? normalize(p - o_) : d; sum += k * few(mist(o_, d0, len), 6.); if (!pane) sum += k * glow / sigma * (1. - exp(-sigma * len)); k *= exp(-sigma * len); bool sharp = pane; float e = .01;
     if (!pane) {
-        if (gone) { o = vec4(sum + k * sky(d), rays); return; } vec3 kd, ks = vec3(0.), M = vec3(1, 0, 1);
-        if (mesh) { if (dot(N, d) > 0.) N = -N; Skin q = skin(tri(H, 1), N); kd = q.kd; ks = q.ks; N = q.N; M = q.M; if (dot(N, d) > 0.) N = normalize(N - 1.02 * dot(N, d) * d); sum += k * q.e; }
-        else { kd = texelFetch(col, t, 0).rgb; ks = texelFetch(gls, t, 0).rgb; N = texelFetch(nrm, t, 0).rgb * 2. - 1.003922; M = texelFetch(mat, t, 0).rgb; kd *= kd; ks *= ks; N = normalize(N * abs(N)); if (dot(N, d) > 0.) N = normalize(N - 1.02 * dot(N, d) * d); sum += k * shine(t); vec3 K = texture(thr, (vec2(t) + .5) / ms).rgb; K *= K; float thin = lum(K); if (thin > .004) { float a = thin / (thin + lum(kd) + lum(ks)); if (rnd() < a) { N = -N; kd = K / a; ks = vec3(0.); } else { kd /= 1. - a; ks /= 1. - a; } } }      // an umbrella lets light through
+        if (gone) { o = vec4(sum + k * sky(normalize(end)), rays); return; } vec3 kd, ks = vec3(0.), M = vec3(1, 0, 1);
+        if (mesh) { if (dot(N, d) > 0.) N = -N; Skin q = skin(tri(H, 1), N, o_ + d * len); kd = q.kd; ks = q.ks; N = q.N; M = q.M; if (dot(N, d) > 0.) N = normalize(N - 1.02 * dot(N, d) * d); sum += k * q.e; }
+        else { kd = texelFetch(col, t, 0).rgb; ks = texelFetch(gls, t, 0).rgb; N = texelFetch(nrm, t, 0).rgb * 2. - 1.003922; M = texelFetch(mat, t, 0).rgb; kd *= kd; ks *= ks; N = normalize(N * abs(N)); if (dot(N, d) > 0.) N = normalize(N - 1.02 * dot(N, d) * d); sum += k * shine(t); vec3 K = texture(thr, (vec2(t) + .5) / vec2(textureSize(col, 0))).rgb; K *= K; float thin = lum(K); if (thin > .004) { float a = thin / (thin + lum(kd) + lum(ks)); if (rnd() < a) { N = -N; kd = K / a; ks = vec3(0.); } else { kd /= 1. - a; ks /= 1. - a; } } }      // an umbrella lets light through
         p = o_ + d * len; e = .01 + .0022 * len; p += N * e; float r = clamp(M.r, .02, 1.), cr = clamp(M.b, .02, 1.), F1 = M.g * (.04 + .96 * pow(1. - max(-dot(N, d), 0.), 5.)); vec3 kc = min(vec3(F1), ks), kb = ks - kc;
         sum += k * few(direct(p, N, -d, kd, kb, r, 6, e), 30.);
         float a = lum(kd) + .01, b = lum(kb) * 1.5, c = lum(kc) * 1.5, u = rnd() * (a + b + c);
@@ -51,7 +62,7 @@ const PATH = `void path() {
     }
     for (int i = 0; i < bounces; i++) {
         if (!ray(p, d, e, 400., root, false)) { sum += k * few(sky(d), 20.); break; }
-        int h = hit; float l = T; vec3 N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) N = -N; vec3 x = p + d * l; uvec4 Q = tri(h, 1); Skin q = skin(Q, N); vec3 kd = q.kd + q.ks * .8, g = q.e; bool listed = Q.x >> 31 == 1u;
+        int h = hit; float l = T; vec3 N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) N = -N; vec3 x = p + d * l; uvec4 Q = tri(h, 1); vec3 kd = bytes(Q.y), g = dec(bytes(Q.z)); kd *= kd; bool listed = Q.x >> 31 == 1u;
         if (i == 0) { vec3 y = x - eye; vec2 m = onmap(y); if (m.x > 0. && m.y > 0. && m.x < 1. && m.y < 1.) { ivec2 c = ivec2(m * ms); float f = dot(y, F); if (abs(texelFetch(dist, c, 0).r - f) < .04 + .012 * f) { vec3 a = texelFetch(col, c, 0).rgb, b = texelFetch(gls, c, 0).rgb; kd = min(a * a + b * b * .8, vec3(.92)); g = shine(c); } } }      // the standpoint's own pictures know it better
         vec3 k0 = k; k *= exp(-sigma * l); sum += k0 * glow / sigma * (1. - exp(-sigma * l)); if (sharp && i == 0) sum += k0 * few(mist(p, d, l), 4.);
         if (sharp || !listed) sum += few(k * g, sharp ? 60. : 6.); p = x + N * (.004 + .0004 * l); e = .004; sum += few(k * direct(p, N, -d, kd, vec3(0.), 1., 3, e), 12.); k *= kd; sharp = false; float a = min(.95, max(k.r, max(k.g, k.b)) * 2.); if (i > 0) { if (rnd() > a) break; k /= a; } d = around(N);
@@ -61,10 +72,10 @@ const PATH = `void path() {
 `;
 // What the denoiser is told about each point, without grain: the colour of what is there (what == 0), or which way it faces.
 const GUIDE = `uniform float what; void main() {
-    uvec2 q = uvec2(gl_FragCoord.xy) + uvec2(part); vec3 sum = vec3(0.); vec2 ms = vec2(textureSize(col, 0)), px = max(vec2(1.), size / vtan * tanv / ms);
+    uvec2 q = uvec2(gl_FragCoord.xy) + uvec2(part); vec3 sum = vec3(0.); vec2 ms = full_(), px = max(vec2(1.), size / vtan * tanv / ms);
     for (int i = 0; i < 8; i++) {
         s = q.x * 1973u + q.y * 9277u + uint(i) * 26699u | 1u; rnd(); float j0 = rnd(), j1 = rnd(); vec2 v = (vec2(q) + .5 + (vec2(j0, j1) - .5) * px) / size * 2. - 1.; vec3 d = vF + vR * v.x * vtan.x + vU * v.y * vtan.y, o_ = stand; if (lens > 0.) { float r = lens * sqrt((float(i) + rnd()) / 8.), a = 2. * PI * rnd(); vec3 l = vR * r * cos(a) + vU * r * sin(a); o_ += l; d = d * focus - l; } d = normalize(d);
-        ivec3 w = find(o_, d); vec3 N, c, e; if (w.z == 2) { sum += what > 0. ? vec3(0.) : vec3(1.); continue; } if (w.z == 1) { N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) N = -N; Skin k = skin(tri(hit, 1), N); c = k.kd; e = k.e; } else { vec3 a = texelFetch(col, w.xy, 0).rgb, b = texelFetch(gls, w.xy, 0).rgb; N = texelFetch(nrm, w.xy, 0).rgb * 2. - 1.003922; N = normalize(N * abs(N)); c = a * a + b * b; e = shine(w.xy); }
+        ivec3 w = find(o_, d); vec3 N, c, e; if (w.z == 2) { sum += what > 0. ? vec3(0.) : vec3(1.); continue; } if (w.z == 1) { N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) N = -N; Skin k = skin(tri(hit, 1), N, o_ + d * T); c = k.kd + k.ks; e = k.e; } else { vec3 a = texelFetch(col, w.xy, 0).rgb, b = texelFetch(gls, w.xy, 0).rgb; N = texelFetch(nrm, w.xy, 0).rgb * 2. - 1.003922; N = normalize(N * abs(N)); c = a * a + b * b; e = shine(w.xy); }
         sum += what > 0. ? N : min(c + e / (1. + e), 1.);
     } o = vec4(sum / 8., 1.);
 }`;
@@ -79,17 +90,18 @@ PEEK = `${TILES}void main() { vec2 k = full / small, q = floor(gl_FragCoord.xy);
 DEVELOP = `${TILES}void main() { ivec2 p = ivec2(gl_FragCoord.xy); p.y = int(own.y) - 1 - p.y; vec2 q = (vec2(p) + part + .5) / full; vec3 c = unpack(p) + texture(near, q).rgb * .045 + texture(wide, q).rgb * .010; vec2 e = q - .5; c *= gain * (1. - dot(e, e) * .8); vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb; o = vec4(x + (dice(uvec2(p) + uvec2(part)) - .5) / 255., 1.); }`;
 export async function photo(T, mask) {
     const { gl } = T, big = a => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2048, a.length / 8192, 0, gl.RGBA, gl.FLOAT, a); return t; }, drop = P => [...P.T ?? [], ...P.next ? [P.next] : []].forEach(q => { gl.deleteTexture(q.t); gl.deleteFramebuffer(q.f); });
-    const veiled = mask => { const t = texture(gl, gl.NEAREST); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, ...mask.size, 0, gl.RED, gl.UNSIGNED_BYTE, mask.px); return t; }, veil = veiled(mask), own = {}, fine = {}, table = a => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, 2048, a.length / 8192, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, a); return t; };
+    const stack = (f, all, put) => { const t = texture(gl, gl.NEAREST); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texStorage2D(gl.TEXTURE_2D, 1, f, all[0].size[0], all.reduce((h, a) => h + a.size[1], 0)); let y = 0; for (const a of all) { put(a, y); y += a.size[1]; } return t; }, flat = (f, kind, type, ...all) => stack(f, all, ({ size, px }, y) => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, ...size, kind, type, px));      // one or more tables or pictures, each below the one before
+    const veiled = (...all) => flat(gl.R8, gl.RED, gl.UNSIGNED_BYTE, ...all), veil = veiled(mask), squares = a => flat(gl.R16UI, gl.RED_INTEGER, gl.UNSIGNED_SHORT, a), none = squares({ size: [1, 1], px: new Uint16Array(1) }), own = {}, fine = {}, table = a => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, 2048, a.length / 8192, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, a); return t; };
     const P = camera(T, {
-        T: null, next: null, checked: false, p: { ...T.p, trace: program(gl, QUAD, `${COMMON}${OLD(T.twin)}\n${LIGHT}${FEW}${START}${PATH}${MAIN(T.twin)}`), show: program(gl, SCREEN, SHOW(true)) }, t: { ...T.t, mask: veil },
+        T: null, next: null, checked: false, p: { ...T.p, trace: program(gl, QUAD, `${COMMON}${OLD(T.twin)}\n${LIGHT}${FEW}${START}${PATH}${MAIN(T.twin)}`), show: program(gl, SCREEN, SHOW(true)) }, t: { ...T.t, mask: veil, tiles: none },
         /** Other lamps, and triangles that do or do not glow. */
         lights({ tris, lamps, grid, count, own: n }, dark) { this.dark = dark; this.lit = { count, own: n }; if (dark) { own.tris ??= table(tris); own.lamps ??= big(lamps); own.grid ??= big(grid); } this.t = { ...this.t, tris: T.t.tris, lamps: T.t.lamps, grid: T.t.grid, ...dark ? own : {} }; },
-        /** The standpoint's pictures once more, finer: pics: [name, how to get it], one after the other in memory; dist: their distances. Throws and changes nothing if they do not fit. */
-        async finer({ size, pics, dist, mask }) {
+        /** As in photo-gpu.js. */
+        async finer({ pics, dist, mask, tiles }) {
             const t = {}; while (gl.getError()); try {
-                if (Math.max(...size) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new Error('too large for this chip'); const ok = () => { const e = gl.getError(); if (e || gl.isContextLost()) throw new Error(`no room: ${e}`); };
-                for (const [k, open] of pics) { const p = await open(); t[k] = texture(gl, gl.NEAREST); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, p); p.close(); ok(); }
-                t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ...size, 0, gl.RED, gl.FLOAT, dist); t.mask = veiled(mask); ok();
+                if (Math.max(dist[0].size[0], dist.reduce((h, a) => h + a.size[1], 0)) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new Error('too large for this chip'); const ok = () => { const e = gl.getError(); if (e || gl.isContextLost()) throw new Error(`no room: ${e}`); };
+                for (const [k, ...open] of pics) { const all = await Promise.all(open.map(f => f())); t[k] = stack(gl.RGB8, all.map(p => ({ p, size: [p.width, p.height] })), ({ p }, y) => gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, gl.RGB, gl.UNSIGNED_BYTE, p)); all.forEach(p => p.close()); ok(); }
+                t.dist = flat(gl.R32F, gl.RED, gl.FLOAT, ...dist); t.mask = veiled(...mask); t.tiles = squares(tiles); ok();
             } catch (e) { Object.values(t).forEach(x => gl.deleteTexture(x)); throw e; } Object.assign(fine, t); this.t = { ...this.t, ...t };
         },
         show(cut) { gl.useProgram(this.p.show.p); gl.uniform1f(this.p.show.u.gain, this.gain); T.show.call(this, cut); },
@@ -116,7 +128,7 @@ export async function photo(T, mask) {
                 const o = new Float32Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, o); a.push(o); if (gl.isContextLost()) throw new Error('lost');
             } return a; } finally { gl.deleteTexture(t); gl.deleteFramebuffer(f); }
         },
-        leave() { drop(this); [veil, ...Object.values(own), ...Object.values(fine)].forEach(t => gl.deleteTexture(t)); T.w = 0; },
+        leave() { drop(this); [veil, none, ...Object.values(own), ...Object.values(fine)].forEach(t => gl.deleteTexture(t)); T.w = 0; },
     });
     drop(T); T.T = T.next = null; while (!P.ready()) await new Promise(q => setTimeout(q, 40)); return P;
 }

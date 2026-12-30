@@ -1,10 +1,10 @@
 // The street, traced ray by ray. Standpoint and surfaces come from pictures of what everything is made of (no light in them); all light is worked out here, on the visitor's graphics chip.
 import { QUAD, SCREEN, program, texture } from '../street/gl.js';
 import { DOWN, UP } from '../street/shaders.js';
-import { Eye, distances } from './eye.js';
+import { AROUND, Eye, distances } from './eye.js';
 export const COMMON = `#version 300 es
 precision highp float; precision highp int; precision highp sampler2D; out vec4 o;
-uniform highp usampler2D nodes, tris; uniform sampler2D lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from, lo, grain, fine; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube, up; uniform int root, glass, n, bounces, own, many;
+uniform highp usampler2D nodes, tris; uniform sampler2D lamps, grid, haze, col, gls, nrm, mat, thr, emit, env, dist, probe; uniform vec3 eye, F, R, U, vF, vR, vU, sigma, glow, from, lo, grain, fine; uniform vec2 tanv, vtan, size, tile; uniform ivec3 cells; uniform float far, hg, cube; uniform int root, glass, n, bounces, own, many;
 const float PI = 3.14159265; uint s; float rnd() { s = s * 747796405u + 2891336453u; uint w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return float((w >> 22u) ^ w) * 2.3283064e-10; }
 float lum(vec3 c) { return dot(c, vec3(.2126, .7152, .0722)); } vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; } vec4 at(sampler2D t, int i) { return texelFetch(t, ivec2(i & 2047, i >> 11), 0); }
 void frame(vec3 n, out vec3 a, out vec3 b) { float g = n.z >= 0. ? 1. : -1., p = -1. / (g + n.z), q = n.x * n.y * p; a = vec3(1. + g * n.x * n.x * p, g * q, -g * n.x); b = vec3(q, g + n.y * n.y * p, -n.y); }
@@ -33,7 +33,12 @@ bool ray(vec3 p_, vec3 d_, float a, float b, int k, bool any) {
     }
     if (hit >= 0) { E1 *= grain; E2 *= grain; } return hit >= 0;
 }
-vec3 sky(vec3 d) { return dec(texture(env, vec2(.5 + atan(-d.x, -d.y) / (2. * PI), min(acos(clamp(d.z, -1., 1.)) / PI / up, .999))).rgb); }
+vec3 sky(vec3 d) {
+    vec2 p = vec2(.5 + atan(-d.x, -d.y) / (2. * PI), acos(clamp(d.z, -1., 1.)) / PI); vec3 c = dec(textureLod(env, vec2(p.x, min(p.y * ${AROUND.size[0] / 2 / AROUND.size[1]}, ${(AROUND.ring - .5) / AROUND.size[1]})), 0.).rgb); vec2 q = (p - vec2(${AROUND.ends[0]}, ${AROUND.ends[2]})) * vec2(${1 / (AROUND.ends[1] - AROUND.ends[0])}, ${1 / (AROUND.ends[3] - AROUND.ends[2])}); float e = min(min(q.x, 1. - q.x), min(q.y, 1. - q.y)); if (e <= 0.) return c;
+    return mix(c, dec(textureLod(env, (q * vec2(${AROUND.fine[0] - 1}., ${AROUND.fine[1] - 1}.) + vec2(.5, ${AROUND.ring}.5)) / vec2(${AROUND.size[0]}., ${AROUND.size[1]}.), 0.).rgb), min(e * 40., 1.));
+}
+/** How large the standpoint's picture is. Photo mode keeps more below it. */
+vec2 full_() { float w = float(textureSize(col, 0).x); return vec2(w, round(w * tanv.y / tanv.x)); }
 /** Where a direction from the standpoint falls in its pictures. */
 vec2 onmap(vec3 d) { float f = dot(d, F); if (f < .05) return vec2(-1.); vec2 m = vec2(dot(d, R), -dot(d, U)) / f / tanv * .5 + .5; return m; }
 /** A point on lamp i as seen from p: its direction, its distance, and how much light it would send. */

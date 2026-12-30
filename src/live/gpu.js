@@ -1,10 +1,10 @@
 // The same street traced through WebGPU: paths are followed in a compute shader and added up in plain memory. tracer.js is the older way and stays the measure: same scene, same light, same dice, so both must come to the same picture.
-import { Eye, distances } from './eye.js';
+import { AROUND, Eye, distances } from './eye.js';
 export const WIDE = 8, HIGH = 4, SLOT = 256, JOBS = 32, GRID = 32, LIST = 24;      // a group of points as large as most chips take at once; LIST: the longest list of nodes still to be searched, in 300,000 rays it never held more than 9
 // The first picture on a new chip, 64 by 64 points, two passes: how bright its four quarters come out, and rays per point and pass. Measured with both tracers; tests/traced.spec.js says so when the street has changed.
 const SEEN = { light: [80.7, 95.9, 76.4, 67.6], rays: 5.522 };
 export const f3 = a => `vec3f(${a.map(v => Math.fround(v).toExponential()).join(', ')})`, SCENE = ({ grid, lo, step }) => `
-struct View { eye: vec3f, far: f32, F: vec3f, hg: f32, R: vec3f, cube: f32, U: vec3f, up: f32, vF: vec3f, root: i32, vR: vec3f, glass: i32, vU: vec3f, own: i32, sigma: vec3f, bounces: i32, glow: vec3f, corner: vec3f, tanv: vec2f, vtan: vec2f, size: vec2f, tile: vec2f, cells: vec3i, many: i32, best: array<vec4i, 2> }
+struct View { eye: vec3f, far: f32, F: vec3f, hg: f32, R: vec3f, cube: f32, U: vec3f, vF: vec3f, root: i32, vR: vec3f, glass: i32, vU: vec3f, own: i32, sigma: vec3f, bounces: i32, glow: vec3f, corner: vec3f, tanv: vec2f, vtan: vec2f, size: vec2f, tile: vec2f, cells: vec3i, many: i32, best: array<vec4i, 2> }
 struct Lamp { p: vec3f, kind: f32, x: vec3f, th: f32, y: vec3f, k: f32, n: vec3f, shine: f32, e: vec3f } struct Job { row: u32, rows: u32, n: u32 }
 @group(0) @binding(0) var<uniform> V: View; @group(0) @binding(1) var nodes: texture_2d<u32>; @group(0) @binding(2) var tris: texture_2d<u32>; @group(0) @binding(3) var<storage, read> lamps: array<Lamp>; @group(0) @binding(4) var<storage, read> draws: array<vec4f>;
 @group(0) @binding(5) var col: texture_2d<f32>; @group(0) @binding(6) var gls: texture_2d<f32>; @group(0) @binding(7) var nrm: texture_2d<f32>; @group(0) @binding(8) var mat: texture_2d<f32>; @group(0) @binding(9) var thr: texture_2d<f32>; @group(0) @binding(10) var emit: texture_2d<f32>; @group(0) @binding(11) var env: texture_2d<f32>; @group(0) @binding(12) var probe: texture_2d<f32>; @group(0) @binding(13) var dist: texture_2d<f32>; @group(0) @binding(14) var wrap: sampler;
@@ -38,7 +38,10 @@ fn ray(p_: vec3f, d_: vec3f, a: f32, b: f32, root: i32, just: bool) -> bool {
     }
     if (hit >= 0) { E1 *= STEP; E2 *= STEP; } return hit >= 0;
 }
-fn sky(d: vec3f) -> vec3f { return dec4(textureSampleLevel(env, wrap, vec2f(.5 + atan2(-d.x, -d.y) / (2. * PI), min(acos(clamp(d.z, -1., 1.)) / PI / V.up, .999)), 0.)); }
+fn sky(d: vec3f) -> vec3f {
+    let p = vec2f(.5 + atan2(-d.x, -d.y) / (2. * PI), acos(clamp(d.z, -1., 1.)) / PI); let c = dec4(textureSampleLevel(env, wrap, vec2f(p.x, min(p.y * ${AROUND.size[0] / 2 / AROUND.size[1]}, ${(AROUND.ring - .5) / AROUND.size[1]})), 0.)); let q = (p - vec2f(${AROUND.ends[0]}, ${AROUND.ends[2]})) * vec2f(${1 / (AROUND.ends[1] - AROUND.ends[0])}, ${1 / (AROUND.ends[3] - AROUND.ends[2])}); let e = min(min(q.x, 1. - q.x), min(q.y, 1. - q.y)); if (e <= 0.) { return c; }
+    return mix(c, dec4(textureSampleLevel(env, wrap, (q * vec2f(${AROUND.fine[0] - 1}., ${AROUND.fine[1] - 1}.) + vec2f(.5, ${AROUND.ring}.5)) / vec2f(${AROUND.size[0]}., ${AROUND.size[1]}.), 0.)), min(e * 40., 1.));
+}
 /** Where a direction from the standpoint falls in its pictures. */
 fn onmap(d: vec3f) -> vec2f { let f = dot(d, V.F); if (f < .05) { return vec2f(-1.); } return vec2f(dot(d, V.R), -dot(d, V.U)) / f / V.tanv * .5 + .5; }
 struct Light { e: vec3f, d: f32, l: vec3f, shine: f32 }
@@ -57,7 +60,9 @@ fn draw(row: i32) -> vec2f {
 }
 fn start(q: vec2u) -> vec2i { let ms = vec2f(textureDimensions(col)); let px = max(vec2f(1.), V.size / V.vtan * V.tanv / ms); let v = (vec2f(q) + .5 + (vec2f(rnd(), rnd()) - .5) * px) / V.size * 2. - 1.; at = onmap(V.vF + V.vR * v.x * V.vtan.x + V.vU * v.y * V.vtan.y); return clamp(vec2i(at * ms), vec2i(0), vec2i(ms) - 1); }
 var<private> at: vec2f;      // where in the standpoint's pictures this point looks
-fn toward(t: vec2i) -> vec3f { let w = ((vec2f(t) + .5) / vec2f(textureDimensions(col)) * 2. - 1.) * vec2f(1., -1.) * V.tanv; return V.F + V.R * w.x + V.U * w.y; }
+/** How large the standpoint's picture is. Photo mode keeps more below it. */
+fn full() -> vec2f { let w = f32(textureDimensions(col).x); return vec2f(w, round(w * V.tanv.y / V.tanv.x)); }
+fn toward(t: vec2i) -> vec3f { let w = ((vec2f(t) + .5) / full() * 2. - 1.) * vec2f(1., -1.) * V.tanv; return V.F + V.R * w.x + V.U * w.y; }
 fn bent(t: vec2i) -> vec3f { let N = textureLoad(nrm, t, 0).rgb * 2. - 1.003922; return normalize(N * abs(N)); }
 `;
 export const LIGHT = `
@@ -195,7 +200,7 @@ export class Tracer extends Eye {
     }
     reset() { this.n = this.g = this.row = 0; if (!this.sum) return; const e = this.d.createCommandEncoder(); e.clearBuffer(this.plain); e.clearBuffer(this.sum); this.q.submit([e.finish()]); }
     /** Where the eye looks, for the shader; slot 0 for the paths, 1 for the ordinary picture. */
-    tell(slot, bounces) { const u = this.all(bounces), b = new ArrayBuffer(SLOT * 2), f = new Float32Array(b), n = new Int32Array(b); ['eye', 'F', 'R', 'U', 'vF', 'vR', 'vU', 'sigma', 'glow', 'from'].forEach((k, i) => f.set(u[k], i * 4)); [u.far, u.hg, u.cube, u.up].forEach((v, i) => { f[i * 4 + 3] = v; }); [u.root, u.glass, u.own, u.bounces].forEach((v, i) => { n[i * 4 + 19] = v[0]; }); ['tanv', 'vtan', 'size', 'tile'].forEach((k, i) => f.set(u[k], 40 + i * 2)); n.set(u.cells, 48); n[51] = u.many[0]; n.set(this.strong ??= this.strongest(), 52); this.q.writeBuffer(this.eyes, slot * SLOT * 2, b); }
+    tell(slot, bounces) { const u = this.all(bounces), b = new ArrayBuffer(SLOT * 2), f = new Float32Array(b), n = new Int32Array(b); ['eye', 'F', 'R', 'U', 'vF', 'vR', 'vU', 'sigma', 'glow', 'from'].forEach((k, i) => f.set(u[k], i * 4)); [u.far, u.hg, u.cube].forEach((v, i) => { f[i * 4 + 3] = v; }); [u.root, u.glass, u.own, u.bounces].forEach((v, i) => { n[i * 4 + 19] = v[0]; }); ['tanv', 'vtan', 'size', 'tile'].forEach((k, i) => f.set(u[k], 40 + i * 2)); n.set(u.cells, 48); n[51] = u.many[0]; n.set(this.strong ??= this.strongest(), 52); this.q.writeBuffer(this.eyes, slot * SLOT * 2, b); }
     /** jobs: [first row, how many, which pass] */
     run(pipe, slot, to, jobs, timestampWrites) { const { q } = this, u = new Uint32Array(SLOT / 4 * jobs.length), e = this.d.createCommandEncoder(), p = e.beginComputePass({ timestampWrites }); p.setPipeline(pipe); p.setBindGroup(0, this.scene, [slot * SLOT * 2]); jobs.forEach((j, i) => { u.set(j, i * SLOT / 4); p.setBindGroup(1, to, [i * SLOT]); p.dispatchWorkgroups(Math.ceil(this.w / WIDE), Math.ceil(j[1] / HIGH)); }); p.end(); q.writeBuffer(this.jobs, 0, u); q.submit([e.finish()]); }
     /** Trace this many rows more (a picture's worth of them is one sample for every pixel). */

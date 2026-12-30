@@ -4,10 +4,13 @@ import signs from './art/live/signs.bin';
 import mesh from './art/live/mesh.bin';
 import depth from './art/live/sharp/depth.bin';
 import veil from './art/live/sharp/signs.bin';
+import depth2 from './art/live/sharp/behind/depth.bin';
+import veil2 from './art/live/sharp/behind/signs.bin';
+import tiles from './art/live/sharp/behind/tiles.bin';
 import { Air } from './live/air.js';
 import { distances } from './live/eye.js';
 import { Shoot, able } from './live/shoot.js';
-const FINE = require.context('./art/live/sharp', false, /\.avif$/);
+const FINE = require.context('./art/live/sharp', false, /\.avif$/), BEHIND = require.context('./art/live/sharp/behind', false, /\.avif$/);
 // How far today's pictures hold up from where they were taken (metres, lowest and highest corner), and how far one can zoom into them. Goes when the whole street is recorded.
 const ROOM = [[-15.1, -33.3, .4], [-11.1, -26.3, 3.4]], LONGEST = 2.1;
 const STOPS = [0, 22, 16, 11, 8, 5.6, 4, 2.8, 2, 1.4, 1, .7], NEAR = .4, FAR = 100, SHAPES = [['Window', 0], ['3 : 2', 1.5], ['4 : 3', 4 / 3], ['16 : 9', 16 / 9], ['Film, 2.39 : 1', 2.39], ['Square', 1], ['4 : 5', .8], ['2 : 3', 2 / 3], ['9 : 16', .5625]], SIZES = [[1920, 'Full HD'], [2560, '2.5K'], [3840, '4K']], MANY = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096], USUAL = 2;
@@ -37,11 +40,12 @@ export async function enter(L, page) {
     const wrap = async T => { const { photo } = T.kind === 'webgpu' ? await import('./live/photo-gpu.js') : await import('./live/photo-gl.js'); return photo(T, mask); };
     /** The street twice as fine, for pictures to keep: fetched behind the knobs. Whatever it fails on, the page's own pictures stay. state: what is still to come, in bytes; true: it is in; false: it is not going to be. */
     const fine = { state: Infinity, files: null, async get() {
-        const all = [...FINE.keys().map(k => [k.slice(2, -5), FINE(k)]), ['depth', depth], ['veil', veil]], left = new Map(); return Object.fromEntries(await Promise.all(all.map(async ([k, u]) => {
+        const all = [...FINE.keys().map(k => [k.slice(2, -5), FINE(k)]), ...BEHIND.keys().map(k => [`${k.slice(2, -5)}2`, BEHIND(k)]), ...Object.entries({ depth, veil, depth2, veil2, tiles })], left = new Map(); return Object.fromEntries(await Promise.all(all.map(async ([k, u]) => {
             const r = await fetch(u); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); const type = r.headers.get('content-type'), d = r.body.getReader(), parts = []; left.set(k, +r.headers.get('content-length') || 0);
             for (;;) { const { done, value } = await d.read(); if (done) break; if (!alive) { d.cancel(); throw new Error('left'); } parts.push(value); left.set(k, Math.max(0, left.get(k) - value.length)); if (left.size === all.length) fine.state = [...left.values()].reduce((a, b) => a + b) + 1; } left.set(k, 0); return [k, new Blob(parts, { type })]; })));
     }, async put(P) {
-        const { depth, veil, ...pics } = fine.files, size = view.size.map(v => v * 2), b = new Uint8Array(await page.unzip(veil)), n = view.size[0] * view.size[1]; await P.finer({ size, dist: distances(await page.unzip(depth), size), mask: { size: view.size, px: Uint8Array.from({ length: n }, (_, i) => (b[i >> 3] >> (i & 7) & 1) * 255) }, pics: Object.entries(pics).map(([k, b]) => [k, async () => { if (!alive) throw new Error('left'); return createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); }]) });
+        const f = fine.files, size = view.size.map(v => v * 2), [D, M, D2, M2, where] = await Promise.all([f.depth, f.veil, f.depth2, f.veil2, f.tiles].map(page.unzip)), low = [size[0], D2.byteLength / 4 / size[0] * 2], far = (a, size) => ({ size, px: distances(a, size) }), bits = (a, [w, h]) => { const b = new Uint8Array(a), size = [w / 2, h / 2]; return { size, px: Uint8Array.from({ length: size[0] * size[1] }, (_, i) => (b[i >> 3] >> (i & 7) & 1) * 255) }; };
+        await P.finer({ dist: [far(D, size), far(D2, low)], mask: [bits(M, size), bits(M2, low)], tiles: { size: size.map(v => v / 32), px: new Uint16Array(where) }, pics: FINE.keys().map(k => k.slice(2, -5)).map(k => [k, ...[f[k], f[`${k}2`]].map(b => async () => { if (!alive) throw new Error('left'); return createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); })]) });
     }, async load(risky) {
         const note = v => { try { if (v) localStorage.setItem('fine', v); else localStorage.removeItem('fine'); } catch { /* private windows */ } }, fell = () => { try { return Date.now() - localStorage.getItem('fine') < 864e5; } catch { return false; } };      // still there the next time: the browser gave the page up over it. A day later it may try again
         try { if (risky || (navigator.deviceMemory ?? 8) < 4 || fell()) throw new Error('too large for this device'); fine.files = await fine.get(); for (;;) { const p = P; note(Date.now()); try { await fine.put(p); } catch (e) { if (p === P && !p.lost()) throw e; while (alive && (p === P || !L.born)) await page.rest(100); if (alive) continue; } break; } if (alive) { fine.state = true; L.turned = true; } } catch (e) { if (alive) console.warn('The finer street stays away:', e.message); fine.state = false; } note();

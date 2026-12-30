@@ -1,10 +1,10 @@
-"""The stretch of street that a browser traces live (src/live).  pwsh scene/run.ps1 scene/live.py BLEND OUTDIR maps|mesh|env|probe
-maps: what every surface is made of, seen from the standpoint (main; sharp: twice as fine, for photo mode) and from a few dozen more places (fill), as EXR. mesh: the scene thinned to what a visitor can tell apart, plus its lamps, as mesh.npz (no graphics card). env: the city beyond, all round, as EXR. probe: everything all round, small: the one reflection picture an ordinary game would have here.
-Then .work/blender/5.3/python/bin/python.exe scene/live_pack.py OUTDIR -> src/art/live"""
+"""The stretch of street that a browser traces live (src/live).  pwsh scene/run.ps1 scene/live.py BLEND OUTDIR maps|behind|mesh|env|far|probe
+maps: what every surface is made of, seen from the standpoint (main; sharp: twice as fine, for photo mode) and from a few dozen more places (fill), as EXR. behind: from the standpoint once more, but every ray goes on through the first thing it meets (src/art/live/sharp/depth.bin says where that is), so this is what stands behind it: photo mode looks past edges. mesh: the scene thinned to what a visitor can tell apart, plus its lamps, as mesh.npz (no graphics card). env: the city beyond, all round, as EXR. far: the part of it that shows at the end of the street, eight times as fine. probe: everything all round, small: the one reflection picture an ordinary game would have here.
+Then .work/blender/5.3/python/bin/python.exe scene/live_pack.py OUTDIR, and live_more.py for env, behind and far -> src/art/live"""
 import sys, os; ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path[:0] = [f'{ROOT}/.work/roller', f'{ROOT}/scene']
 from core import *; import time, json, math, numpy as np, asphalt
 blend, out, mode = argv()[:3]; out = os.path.abspath(out); os.makedirs(out, exist_ok=True); T0 = time.time()
-EYE, AIM, FOV, MAP, SIZE = (-12.7, -27.3, .85), (-9.3, -50.0, 3.3), 74, 104, (2560, 1792); FAR = 165; Y0, Y1 = EYE[1] - FAR, 0; BUDGET = int(os.environ.get('TRIS', 400000))
+EYE, AIM, FOV, MAP, SIZE = (-12.7, -27.3, .85), (-9.3, -50.0, 3.3), 74, 104, (2560, 1792); FAR = 165; Y0, Y1 = EYE[1] - FAR, 0; BUDGET = int(os.environ.get('TRIS', 400000)); FINE = [round(v * 256) / 256 for v in (.5 - 17 / 360, .5 + 12 / 360, .5 - 2 / 180, .5 + 25 / 180)]      # left, right, bottom, top of `far` in `env`
 json.dump(dict(eye=EYE, aim=AIM, fov=FOV, map=MAP, size=SIZE, far=FAR), open(f'{out}/view.json', 'w')); bpy.ops.wm.open_mainfile(filepath=os.path.abspath(blend)); sc = bpy.context.scene; vl = sc.view_layers[0]; FOGGY = lambda o: 'Fog' in o.name or 'halo' in o.name.lower()
 for o in [o for o in bpy.data.objects if o.name.startswith('who_') and (o.matrix_world @ (sum((Vector(c) for c in o.bound_box), Vector()) / 8) - Vector(EYE)).length < 5]: print('[live] steps out of the view:', o.name); bpy.data.objects.remove(o)
 def kinds(m):      # the shaders a material is made of
@@ -14,7 +14,7 @@ def kinds(m):      # the shaders a material is made of
 def cam(q, W, H):
     d = bpy.data.cameras.new('live'); o = bpy.data.objects.new('live', d); sc.collection.objects.link(o); sc.camera = o; d.sensor_fit = 'HORIZONTAL'; d.angle = math.radians(q['hfov']); d.clip_start = .05; d.clip_end = 8000; o.location = q['loc']; o.rotation_euler = (Vector(q['aim']) - Vector(q['loc'])).to_track_quat('-Z', 'Y').to_euler(); return o
 def exr(): s = sc.render.image_settings; s.media_type = 'MULTI_LAYER_IMAGE'; s.file_format = 'OPEN_EXR_MULTILAYER'; s.color_depth = '16'; s.exr_codec = 'ZIP'
-if mode == 'maps':
+if mode in ('maps', 'behind'):
     r, c = sc.render, sc.cycles; render_setup(sc, SIZE, 8, 0); use_gpu(sc); exr(); r.use_persistent_data = False; r.use_motion_blur = r.use_compositing = False; c.use_denoising = c.use_adaptive_sampling = False; c.max_bounces = 0; c.transparent_max_bounces = 0; new = asphalt.mat(); new.displacement_method = 'DISPLACEMENT'
     for n in ('z', 'normal', 'diffuse_color', 'glossy_color', 'emit'): setattr(vl, 'use_pass_' + n, True)
     a = vl.aovs.add(); a.name = 'mat'; a.type = 'COLOR'; a = vl.aovs.add(); a.name = 'thin'; a.type = 'VALUE'; [setattr(o, 'hide_render', True) for o in bpy.data.objects if FOGGY(o) or o.type == 'LIGHT']
@@ -45,14 +45,25 @@ if mode == 'maps':
     for o in bpy.data.objects:
         for i in getattr(o, 'material_slots', []):
             if i.material in glass: i.material = clear
+    if mode == 'behind':
+        import gzip; W, H = SIZE[0] * 2, SIZE[1] * 2; b = np.frombuffer(gzip.decompress(open(f'{ROOT}/src/art/live/sharp/depth.bin', 'rb').read()), 'u1').reshape(2, H, W).astype('i8'); q = b[0] + b[1] * 256; q = np.where(q & 1, 65535 - (q >> 1), q >> 1); q = np.cumsum(np.cumsum(q, 0), 1) & 65535; z = np.where(q > 0, .5 * 65535 / np.maximum(q, 1), 1e9); print('[live] first things, from', z.min().round(2), 'm; no more:', (q == 0).mean().round(3))
+        im = bpy.data.images.new('first', W, H, alpha=False, float_buffer=True, is_data=True); im.pixels.foreach_set(np.repeat(z[::-1, :, None], 4, 2).astype('f4').ravel()); im.pack(); c.transparent_max_bounces = 256
+        for m in {i.material for o in bpy.data.objects for i in getattr(o, 'material_slots', []) if i.material and i.material.node_tree} - {clear}:
+            t = m.node_tree; new, link = t.nodes.new, t.links.new; math_ = lambda op, a, b, k=0.: (lambda n: ([link(v, n.inputs[i]) if hasattr(v, 'links') else setattr(n.inputs[i], 'default_value', v) for i, v in enumerate((a, b, k))], setattr(n, 'operation', op), n.outputs[0])[2])(new('ShaderNodeMath'))
+            x = new('ShaderNodeTexImage'); x.image = im; x.interpolation = 'Closest'; link(new('ShaderNodeTexCoord').outputs['Window'], x.inputs[0]); near = math_('LESS_THAN', new('ShaderNodeCameraData').outputs['View Z Depth'], math_('MULTIPLY_ADD', x.outputs[0], 1.004, .3)); over = math_('MULTIPLY', math_('MAXIMUM', near, new('ShaderNodeNewGeometry').outputs['Backfacing']), new('ShaderNodeLightPath').outputs['Is Camera Ray']); left = math_('SUBTRACT', 1., over)
+            for n in list(t.nodes):
+                if n.type == 'OUTPUT_AOV':
+                    for s in n.inputs[:2]:
+                        if s.is_linked or n.aov_name == 'thin' and s.name == 'Value': v = new('ShaderNodeVectorMath'); v.operation = 'SCALE'; link(s.links[0].from_socket, v.inputs[0]) if s.is_linked else setattr(v.inputs[0], 'default_value', [s.default_value] * 3); link(left, v.inputs['Scale']); link(v.outputs[0], s)
+                if n.type == 'OUTPUT_MATERIAL' and n.inputs[0].is_linked: k = new('ShaderNodeMixShader'); link(over, k.inputs[0]); link(n.inputs[0].links[0].from_socket, k.inputs[1]); link(new('ShaderNodeBsdfTransparent').outputs[0], k.inputs[2]); link(k.outputs[0], n.inputs[0])
     L = [dict(name='main', loc=EYE, aim=AIM, hfov=MAP)] + [dict(name=f'f{n:02d}', loc=l, aim=a, hfov=100) for n, (l, a) in enumerate([((x, y, 1.7), (x * .9, y - 10, 1.7 + p), ) for y in (-8, -24, -40, -58, -78, -100, -128) for x, p in ((-11.5, 2.4), (11.5, 2.4))] + [((x, y, 2.2), (-x, y - 3, 4.6)) for y in (-14, -30, -42, -54, -70, -92) for x in (-6, 6)] + [((0, y, 9), (0, y - 10, 13)) for y in (-10, -45, -85)] + [((x, y, 1.6), (x, y + 10, 3.6)) for y in (-60, -95) for x in (-11.5, 11.5)])]
-    for q in L + [dict(L[0], name='sharp')]:
+    for q in [dict(L[0], name='behind')] if mode == 'behind' else L + [dict(L[0], name='sharp')]:
         f = f'{out}/{q["name"]}.exr'
         if os.path.exists(f): continue
-        k = dict(main=2, sharp=4).get(q['name'], 0); main = k > 0; W, H = (SIZE[0] * k, SIZE[1] * k) if main else (1152, 640); c.samples = 1 if main else 8; c.pixel_filter_type = 'BOX' if main else 'BLACKMAN_HARRIS'; c.filter_width = .01 if main else 1.5; r.resolution_x, r.resolution_y = W, H; o = cam(q, W, H); asphalt.cut(o, W, H); t = time.time(); r.filepath = f'{f[:-4]}.part.exr'; bpy.ops.render.render(write_still=True); os.replace(r.filepath, f); print(f'[live] {q["name"]} {time.time() - t:.1f}s', flush=True)
-    json.dump(L, open(f'{out}/cams.json', 'w'))
-elif mode in ('env', 'probe'):
-    r, c = sc.render, sc.cycles; far = mode == 'env'; render_setup(sc, (4096, 2048) if far else (1024, 512), 160, .02); use_gpu(sc); exr(); r.use_compositing = r.use_motion_blur = False; o = cam(dict(loc=EYE, aim=(EYE[0], EYE[1] - 10, EYE[2]), hfov=90), 1, 1); d = o.data; d.type = 'PANO'; d.panorama_type = 'EQUIRECTANGULAR'; d.clip_start = FAR if far else .4; r.filepath = f'{out}/{mode}.exr'; r.use_border = True; r.use_crop_to_border = False; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = 0, 1, .47 if far else 0, 1; c.use_denoising = True; bpy.ops.render.render(write_still=True); print(f'[live] {mode} {time.time() - T0:.0f}s')
+        k = dict(main=2, sharp=4, behind=int(os.environ.get('FINE', 4))).get(q['name'], 0); main = k > 0; W, H = (SIZE[0] * k, SIZE[1] * k) if main else (1152, 640); c.samples = 1 if main else 8; c.pixel_filter_type = 'BOX' if main else 'BLACKMAN_HARRIS'; c.filter_width = .01 if main else 1.5; r.resolution_x, r.resolution_y = W, H; o = cam(q, W, H); asphalt.cut(o, W, H); t = time.time(); r.filepath = f'{f[:-4]}.part.exr'; bpy.ops.render.render(write_still=True); os.replace(r.filepath, f); print(f'[live] {q["name"]} {time.time() - t:.1f}s', flush=True)
+    if mode == 'maps': json.dump(L, open(f'{out}/cams.json', 'w'))
+elif mode in ('env', 'far', 'probe'):
+    r, c = sc.render, sc.cycles; fine = mode == 'far'; far = mode != 'probe'; render_setup(sc, (24576, 12288) if fine else (4096, 2048) if far else (1024, 512), 512 if fine else 160, .01 if fine else .02); use_gpu(sc); exr(); r.use_compositing = r.use_motion_blur = False; o = cam(dict(loc=EYE, aim=(EYE[0], EYE[1] - 10, EYE[2]), hfov=90), 1, 1); d = o.data; d.type = 'PANO'; d.panorama_type = 'EQUIRECTANGULAR'; d.clip_start = FAR if far else .4; r.filepath = f'{out}/{mode}.exr'; r.use_border = True; r.use_crop_to_border = fine; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = FINE if fine else (0, 1, .47 if far else 0, 1); c.use_denoising = True; bpy.ops.render.render(write_still=True); print(f'[live] {mode} {time.time() - T0:.0f}s')
 else:
     E = np.array(EYE); dg = bpy.context.evaluated_depsgraph_get(); I, LAMPS, meshes, glass = [], [], {}, {}; look = np.array(AIM) - E; look /= np.linalg.norm(look)
     for i in dg.object_instances:
