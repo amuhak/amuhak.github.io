@@ -79,11 +79,19 @@ PEEK = `${TILES}void main() { vec2 k = full / small, q = floor(gl_FragCoord.xy);
 DEVELOP = `${TILES}void main() { ivec2 p = ivec2(gl_FragCoord.xy); p.y = int(own.y) - 1 - p.y; vec2 q = (vec2(p) + part + .5) / full; vec3 c = unpack(p) + texture(near, q).rgb * .045 + texture(wide, q).rgb * .010; vec2 e = q - .5; c *= gain * (1. - dot(e, e) * .8); vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb; o = vec4(x + (dice(uvec2(p) + uvec2(part)) - .5) / 255., 1.); }`;
 export async function photo(T, mask) {
     const { gl } = T, big = a => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32F, 2048, a.length / 8192, 0, gl.RGBA, gl.FLOAT, a); return t; }, drop = P => [...P.T ?? [], ...P.next ? [P.next] : []].forEach(q => { gl.deleteTexture(q.t); gl.deleteFramebuffer(q.f); });
-    const veil = texture(gl, gl.NEAREST); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, ...mask.size, 0, gl.RED, gl.UNSIGNED_BYTE, mask.px); const own = {}, table = a => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, 2048, a.length / 8192, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, a); return t; };
+    const veiled = mask => { const t = texture(gl, gl.NEAREST); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, ...mask.size, 0, gl.RED, gl.UNSIGNED_BYTE, mask.px); return t; }, veil = veiled(mask), own = {}, fine = {}, table = a => { const t = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA32UI, 2048, a.length / 8192, 0, gl.RGBA_INTEGER, gl.UNSIGNED_INT, a); return t; };
     const P = camera(T, {
         T: null, next: null, checked: false, p: { ...T.p, trace: program(gl, QUAD, `${COMMON}${OLD(T.twin)}\n${LIGHT}${FEW}${START}${PATH}${MAIN(T.twin)}`), show: program(gl, SCREEN, SHOW(true)) }, t: { ...T.t, mask: veil },
         /** Other lamps, and triangles that do or do not glow. */
         lights({ tris, lamps, grid, count, own: n }, dark) { this.dark = dark; this.lit = { count, own: n }; if (dark) { own.tris ??= table(tris); own.lamps ??= big(lamps); own.grid ??= big(grid); } this.t = { ...this.t, tris: T.t.tris, lamps: T.t.lamps, grid: T.t.grid, ...dark ? own : {} }; },
+        /** The standpoint's pictures once more, finer: pics: [name, how to get it], one after the other in memory; dist: their distances. Throws and changes nothing if they do not fit. */
+        async finer({ size, pics, dist, mask }) {
+            const t = {}; while (gl.getError()); try {
+                if (Math.max(...size) > gl.getParameter(gl.MAX_TEXTURE_SIZE)) throw new Error('too large for this chip'); const ok = () => { const e = gl.getError(); if (e || gl.isContextLost()) throw new Error(`no room: ${e}`); };
+                for (const [k, open] of pics) { const p = await open(); t[k] = texture(gl, gl.NEAREST); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB8, gl.RGB, gl.UNSIGNED_BYTE, p); p.close(); ok(); }
+                t.dist = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.R32F, ...size, 0, gl.RED, gl.FLOAT, dist); t.mask = veiled(mask); ok();
+            } catch (e) { Object.values(t).forEach(x => gl.deleteTexture(x)); throw e; } Object.assign(fine, t); this.t = { ...this.t, ...t };
+        },
         show(cut) { gl.useProgram(this.p.show.p); gl.uniform1f(this.p.show.u.gain, this.gain); T.show.call(this, cut); },
         /** The same camera for a picture of full[0] by full[1] points, made in tiles of no more than most[0] by most[1]. */
         async tiles(full, most) {
@@ -108,7 +116,7 @@ export async function photo(T, mask) {
                 const o = new Float32Array(w * h * 4); gl.bindFramebuffer(gl.FRAMEBUFFER, f); gl.readPixels(0, 0, w, h, gl.RGBA, gl.FLOAT, o); a.push(o); if (gl.isContextLost()) throw new Error('lost');
             } return a; } finally { gl.deleteTexture(t); gl.deleteFramebuffer(f); }
         },
-        leave() { drop(this); [veil, ...Object.values(own)].forEach(t => gl.deleteTexture(t)); T.w = 0; },
+        leave() { drop(this); [veil, ...Object.values(own), ...Object.values(fine)].forEach(t => gl.deleteTexture(t)); T.w = 0; },
     });
     drop(T); T.T = T.next = null; while (!P.ready()) await new Promise(q => setTimeout(q, 40)); return P;
 }

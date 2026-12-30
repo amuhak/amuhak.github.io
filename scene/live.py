@@ -1,5 +1,5 @@
 """The stretch of street that a browser traces live (src/live).  pwsh scene/run.ps1 scene/live.py BLEND OUTDIR maps|mesh|env|probe
-maps: what every surface is made of, seen from the standpoint (main) and from a few dozen more places (fill), as EXR. mesh: the scene thinned to what a visitor can tell apart, plus its lamps, as mesh.npz (no graphics card). env: the city beyond, all round, as EXR. probe: everything all round, small: the one reflection picture an ordinary game would have here.
+maps: what every surface is made of, seen from the standpoint (main; sharp: twice as fine, for photo mode) and from a few dozen more places (fill), as EXR. mesh: the scene thinned to what a visitor can tell apart, plus its lamps, as mesh.npz (no graphics card). env: the city beyond, all round, as EXR. probe: everything all round, small: the one reflection picture an ordinary game would have here.
 Then .work/blender/5.3/python/bin/python.exe scene/live_pack.py OUTDIR -> src/art/live"""
 import sys, os; ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')); sys.path[:0] = [f'{ROOT}/.work/roller', f'{ROOT}/scene']
 from core import *; import time, json, math, numpy as np, asphalt
@@ -46,10 +46,10 @@ if mode == 'maps':
         for i in getattr(o, 'material_slots', []):
             if i.material in glass: i.material = clear
     L = [dict(name='main', loc=EYE, aim=AIM, hfov=MAP)] + [dict(name=f'f{n:02d}', loc=l, aim=a, hfov=100) for n, (l, a) in enumerate([((x, y, 1.7), (x * .9, y - 10, 1.7 + p), ) for y in (-8, -24, -40, -58, -78, -100, -128) for x, p in ((-11.5, 2.4), (11.5, 2.4))] + [((x, y, 2.2), (-x, y - 3, 4.6)) for y in (-14, -30, -42, -54, -70, -92) for x in (-6, 6)] + [((0, y, 9), (0, y - 10, 13)) for y in (-10, -45, -85)] + [((x, y, 1.6), (x, y + 10, 3.6)) for y in (-60, -95) for x in (-11.5, 11.5)])]
-    for q in L:
+    for q in L + [dict(L[0], name='sharp')]:
         f = f'{out}/{q["name"]}.exr'
         if os.path.exists(f): continue
-        main = q['name'] == 'main'; W, H = (SIZE[0] * 2, SIZE[1] * 2) if main else (1152, 640); c.samples = 1 if main else 8; c.pixel_filter_type = 'BOX' if main else 'BLACKMAN_HARRIS'; c.filter_width = .01 if main else 1.5; r.resolution_x, r.resolution_y = W, H; o = cam(q, W, H); asphalt.cut(o, W, H); t = time.time(); r.filepath = f'{f[:-4]}.part.exr'; bpy.ops.render.render(write_still=True); os.replace(r.filepath, f); print(f'[live] {q["name"]} {time.time() - t:.1f}s', flush=True)
+        k = dict(main=2, sharp=4).get(q['name'], 0); main = k > 0; W, H = (SIZE[0] * k, SIZE[1] * k) if main else (1152, 640); c.samples = 1 if main else 8; c.pixel_filter_type = 'BOX' if main else 'BLACKMAN_HARRIS'; c.filter_width = .01 if main else 1.5; r.resolution_x, r.resolution_y = W, H; o = cam(q, W, H); asphalt.cut(o, W, H); t = time.time(); r.filepath = f'{f[:-4]}.part.exr'; bpy.ops.render.render(write_still=True); os.replace(r.filepath, f); print(f'[live] {q["name"]} {time.time() - t:.1f}s', flush=True)
     json.dump(L, open(f'{out}/cams.json', 'w'))
 elif mode in ('env', 'probe'):
     r, c = sc.render, sc.cycles; far = mode == 'env'; render_setup(sc, (4096, 2048) if far else (1024, 512), 160, .02); use_gpu(sc); exr(); r.use_compositing = r.use_motion_blur = False; o = cam(dict(loc=EYE, aim=(EYE[0], EYE[1] - 10, EYE[2]), hfov=90), 1, 1); d = o.data; d.type = 'PANO'; d.panorama_type = 'EQUIRECTANGULAR'; d.clip_start = FAR if far else .4; r.filepath = f'{out}/{mode}.exr'; r.use_border = True; r.use_crop_to_border = False; r.border_min_x, r.border_max_x, r.border_min_y, r.border_max_y = 0, 1, .47 if far else 0, 1; c.use_denoising = True; bpy.ops.render.render(write_still=True); print(f'[live] {mode} {time.time() - T0:.0f}s')

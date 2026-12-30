@@ -1,10 +1,12 @@
 """Mix light layers and apply the film's tone curve, for looking at.  PY scene/grade.py in.exr out.png [city=.1 name=1 ...] [exp=0] [w=1200]     (PY = .work/blender/5.3/python/bin/python.exe)"""
 import sys, os, numpy as np, OpenImageIO as oiio, PyOpenColorIO as ocio
 B = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../.work/blender/5.3/datafiles/colormanagement/config.ocio')
-def read(p):
-    """-> dict pass name -> HxWxC float array"""
+def read(p, only=None):
+    """-> dict pass name -> HxWxC float array. only: these passes"""
     f = oiio.ImageInput.open(p); d = {}; i = 0
-    while f.seek_subimage(i, 0): d[f.spec().getattribute('name').split('.', 1)[-1]] = f.read_image(i, 0, 0, f.spec().nchannels, 'float'); i += 1
+    while f.seek_subimage(i, 0):
+        k = f.spec().getattribute('name').split('.', 1)[-1]; i += 1
+        if not only or k in only: d[k] = f.read_image(i - 1, 0, 0, f.spec().nchannels, 'float')
     f.close(); return d
 def tone(x, exp=0.0, look='AgX - Medium High Contrast'):
     c = ocio.Config.CreateFromFile(B); g = ocio.GroupTransform(); t = ocio.DisplayViewTransform(src='Linear Rec.709', display='sRGB', view='AgX', looksBypass=True); p = ocio.LegacyViewingPipeline(); p.setDisplayViewTransform(t); p.setLooksOverrideEnabled(True); p.setLooksOverride(look)

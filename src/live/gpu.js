@@ -2,7 +2,7 @@
 import { Eye, distances } from './eye.js';
 export const WIDE = 8, HIGH = 4, SLOT = 256, JOBS = 32, GRID = 32, LIST = 24;      // a group of points as large as most chips take at once; LIST: the longest list of nodes still to be searched, in 300,000 rays it never held more than 9
 // The first picture on a new chip, 64 by 64 points, two passes: how bright its four quarters come out, and rays per point and pass. Measured with both tracers; tests/traced.spec.js says so when the street has changed.
-const SEEN = { light: [106.6, 110.9, 87, 73.2], rays: 5.526 };
+const SEEN = { light: [80.7, 95.9, 76.4, 67.6], rays: 5.522 };
 export const f3 = a => `vec3f(${a.map(v => Math.fround(v).toExponential()).join(', ')})`, SCENE = ({ grid, lo, step }) => `
 struct View { eye: vec3f, far: f32, F: vec3f, hg: f32, R: vec3f, cube: f32, U: vec3f, up: f32, vF: vec3f, root: i32, vR: vec3f, glass: i32, vU: vec3f, own: i32, sigma: vec3f, bounces: i32, glow: vec3f, corner: vec3f, tanv: vec2f, vtan: vec2f, size: vec2f, tile: vec2f, cells: vec3i, many: i32, best: array<vec4i, 2> }
 struct Lamp { p: vec3f, kind: f32, x: vec3f, th: f32, y: vec3f, k: f32, n: vec3f, shine: f32, e: vec3f } struct Job { row: u32, rows: u32, n: u32 }

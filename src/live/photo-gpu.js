@@ -94,15 +94,23 @@ fn unpack(u: u32) -> vec3f { return vec3f(vec3u(u, u >> 9u, u >> 18u) & vec3u(51
 }`;
 export async function photo(T, mask) {
     const { d, q } = T, B = GPUBufferUsage, S = GPUShaderStage, shot = T.buf(48, B.UNIFORM | B.COPY_DST), put = a => { const b = T.buf(a.byteLength, B.STORAGE | B.COPY_DST); q.writeBuffer(b, 0, a); return b; }, C = S.COMPUTE, read = { visibility: C, buffer: { type: 'read-only-storage' } }, tex = { visibility: C, texture: {} }, whole = { visibility: C, texture: { sampleType: 'uint' } };
-    const veil = d.createTexture({ size: mask.size, format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST }); q.writeTexture({ texture: veil }, mask.px, { bytesPerRow: mask.size[0] }, mask.size);
+    const X = GPUTextureUsage, veiled = mask => { const t = d.createTexture({ size: mask.size, format: 'r8unorm', usage: X.TEXTURE_BINDING | X.COPY_DST }); q.writeTexture({ texture: t }, mask.px, { bytesPerRow: mask.size[0] }, mask.size); return t; }; let veil = veiled(mask), base = T.parts, fine = [];
     const layout = d.createBindGroupLayout({ entries: [{ visibility: C, buffer: { hasDynamicOffset: true } }, whole, whole, read, read, ...Array(8).fill(tex), { visibility: C, texture: { sampleType: 'unfilterable-float' } }, { visibility: C, sampler: {} }, { visibility: C, buffer: {} }, tex].map((e, binding) => ({ binding, ...e })) }), group = parts => d.createBindGroup({ layout, entries: bound([...parts, shot, veil.createView()]) });
     const make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, targets: [{ format }] } }); };
     const P = camera(T, {
         plain: null, sum: null, T: null, strong: T.strongest(), scene: group(T.parts),
         tell(slot, bounces) { T.tell.call(this, slot, bounces); const b = new ArrayBuffer(48), f = new Float32Array(b), u = new Uint32Array(b); f.set([...this.stand, this.lens, this.focus, this.dark ? 1 : 0]); u.set([this.w, this.what ?? 0, ...this.at], 6); q.writeBuffer(shot, 0, b); },
+        /** The standpoint's pictures once more, finer: pics: [name, how to get it], one after the other in memory; dist: their distances. Throws and changes nothing if they do not fit. */
+        async finer({ size, pics, dist, mask }) {
+            const made = [], parts = [...T.parts], at = ['col', 'gls', 'nrm', 'mat', 'thr', 'emit', 'env', 'probe', 'dist'], keep = (k, t) => { parts[5 + at.indexOf(k)] = t.createView(); }, pic = (size, format, more = 0) => { const t = d.createTexture({ size, format, usage: X.TEXTURE_BINDING | X.COPY_DST | more }); made.push(t); return t; }; try {
+                for (const [k, open] of pics) { const p = await open(), s = [p.width, p.height]; await T.safe(() => { const t = pic(s, 'rgba8unorm', X.RENDER_ATTACHMENT); q.copyExternalImageToTexture({ source: p }, { texture: t }, s); keep(k, t); }); p.close(); }
+                await T.safe(() => { const t = pic(size, 'r32float'); q.writeTexture({ texture: t }, dist, { bytesPerRow: size[0] * 4 }, size); keep('dist', t); made.push(veiled(mask)); }); if (T.lost()) throw new Error(T.lost());
+            } catch (e) { made.forEach(t => t.destroy()); throw e; } veil.destroy(); veil = made.pop(); fine = made; base = parts; this.regroup();
+        },
+        regroup() { const p = [...base]; if (this.dark) { p[2] = this.own2; p[3] = this.own3; p[4] = this.own4; } this.scene = group(p); },
         show(...a) { q.writeBuffer(this.now, 24, new Float32Array([this.gain])); T.show.apply(this, a); },
         /** Other lamps, and triangles that do or do not glow. */
-        lights({ tris, lamps, grid, count, own }, dark) { this.dark = dark; this.lit = { count, own }; const p = [...T.parts]; if (dark) { p[2] = this.own2 ??= T.table(tris); p[3] = this.own3 ??= put(lamps); p[4] = this.own4 ??= put(grid); } this.scene = group(p); },
+        lights({ tris, lamps, grid, count, own }, dark) { this.dark = dark; this.lit = { count, own }; if (dark) { this.own2 ??= T.table(tris); this.own3 ??= put(lamps); this.own4 ??= put(grid); } this.regroup(); },
         /** The same camera for a picture of full[0] by full[1] points, made in tiles of no more than most[0] by most[1]. */
         async tiles(full, most) {
             const P = this, n = most[0] * most[1], [sum, tile, file] = await T.safe(() => [16, 4, 4].map(k => T.buf(n * k, B.STORAGE | B.COPY_DST | B.COPY_SRC))), part = T.buf(48, B.UNIFORM | B.COPY_DST), own = d.createBindGroup({ layout: T.sums, entries: [{ binding: 0, resource: { buffer: T.jobs, size: 16 } }, { binding: 1, resource: { buffer: sum } }] });
@@ -128,7 +136,7 @@ export async function photo(T, mask) {
             try { for (const what of [0, 1]) { O.what = what; O.tell(0, 0); for (let r = 0; r < h; r += 128) { O.run(this.p.guide, 0, to, [[r, Math.min(128, h - r), 0]]); await q.onSubmittedWorkDone(); } const e = d.createCommandEncoder(); e.copyBufferToBuffer(sum, 0, back, 0, n); q.submit([e.finish()]); await back.mapAsync(GPUMapMode.READ); a.push(new Float32Array(back.getMappedRange().slice(0))); back.unmap(); } return a; } finally { sum.destroy(); back.destroy(); }
         },
         /** Everything of its own goes; the page's tracer makes its pictures anew. */
-        leave() { [this.plain, this.sum, ...this.T ?? [], veil, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; },
+        leave() { [this.plain, this.sum, ...this.T ?? [], veil, ...fine, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; },
     });
     [T.plain, T.sum, ...T.T ?? []].forEach(x => x?.destroy());
     P.p = { ...T.p, ...await T.safe(async () => { const [trace, mix, show] = await Promise.all([d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(T.head + LIGHT + FEW + START + PATH), entryPoint: 'shoot' } }), draw(MIX(true), 'mixed', T.light), draw(SHOW(true), 'show', T.face)]); return { trace, mix, show }; }) }; return P;
