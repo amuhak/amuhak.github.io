@@ -2,17 +2,11 @@
 import './photo.css';
 import signs from './art/live/signs.bin';
 import mesh from './art/live/mesh.bin';
-import depth from './art/live/sharp/depth.bin';
-import veil from './art/live/sharp/signs.bin';
-import depth2 from './art/live/sharp/behind/depth.bin';
-import veil2 from './art/live/sharp/behind/signs.bin';
-import tiles from './art/live/sharp/behind/tiles.bin';
 import { Air } from './live/air.js';
-import { distances } from './live/eye.js';
+import { arcade, free } from './arcade.js';
 import { Shoot, able } from './live/shoot.js';
-const FINE = require.context('./art/live/sharp', false, /\.avif$/), BEHIND = require.context('./art/live/sharp/behind', false, /\.avif$/);
 // How far today's pictures hold up from where they were taken (metres, lowest and highest corner), and how far one can zoom into them. Goes when the whole street is recorded.
-const ROOM = [[-15.1, -33.3, .4], [-11.1, -26.3, 3.4]], LONGEST = 2.1;
+const ROOM = [[-25.2, -41.9, .35], [-3, -27.5, 3.2]], LONGEST = 4;
 const STOPS = [0, 22, 16, 11, 8, 5.6, 4, 2.8, 2, 1.4, 1, .7], NEAR = .4, FAR = 100, SHAPES = [['Window', 0], ['3 : 2', 1.5], ['4 : 3', 4 / 3], ['16 : 9', 16 / 9], ['Film, 2.39 : 1', 2.39], ['Square', 1], ['4 : 5', .8], ['2 : 3', 2 / 3], ['9 : 16', .5625]], SIZES = [[1920, 'Full HD'], [2560, '2.5K'], [3840, '4K']], MANY = [16, 32, 64, 128, 256, 512, 1024, 2048, 4096], USUAL = 2;
 const NET = 25;      // the denoiser's work on one point, counted in samples: a guess until it has run here once
 const HTML = `<div id="pad" role="group" aria-label="Move the camera"><button type="button" data-go="0 0 -1" aria-label="Down">↓</button><button type="button" data-go="1 0 0" aria-label="Forward">▲</button><button type="button" data-go="0 0 1" aria-label="Up">↑</button><button type="button" data-go="0 -1 0" aria-label="Left">◀</button><button type="button" data-go="-1 0 0" aria-label="Back">▼</button><button type="button" data-go="0 1 0" aria-label="Right">▶</button></div>
@@ -23,36 +17,27 @@ const HTML = `<div id="pad" role="group" aria-label="Move the camera"><button ty
 <label>Focus <i aria-hidden="true"></i><input id="focus" type="range" min="0" max="100" step="1"></label>
 <label>Brightness <i aria-hidden="true"></i><input id="light" type="range" min="-3" max="3" step=".25"></label>
 <label>Shape<select id="shape">${SHAPES.map(([n], i) => `<option value="${i}">${n}</option>`).join('')}</select></label>
-<label class="tick">Signs<input id="signs" type="checkbox" role="switch" checked></label>
+<label class="tick" hidden>Signs<input id="signs" type="checkbox" role="switch" checked></label>
+<label>Place<select id="place"></select></label>
+<label>Textures<select id="level"></select></label>
 <label>Size<select id="size"></select></label>
 <label>Samples<select id="many">${MANY.map((n, i) => `<option${i === USUAL ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
 <label class="tick" hidden>Denoise<input id="tidy" type="checkbox" role="switch" checked></label>
 <p id="guess"></p>
-<span><button id="make" type="button">Take the picture</button><button id="reset" type="button">Start over</button><button id="hide" type="button">Hide</button><button id="done" type="button">Done</button></span>
+<span><button id="make" type="button">Take the picture</button><button id="gauge" type="button">Measure</button><button id="reset" type="button">Start over</button><button id="hide" type="button">Hide</button><button id="done" type="button">Done</button></span>
 </form>
 <div id="making" role="group" aria-label="The picture" hidden><p id="far"><b></b><progress max="1" value="0" aria-label="The picture"></progress></p><label class="tick" hidden>Denoise<input id="clean" type="checkbox" role="switch"></label><span><button id="stop" type="button">Stop</button><button id="save" type="button">Save as PNG</button><button id="cam2" type="button">Back to the camera</button></span></div>`;
 const store = { get() { try { return self === top && JSON.parse(sessionStorage.getItem('photo')); } catch { return null; } }, set(v) { try { if (self !== top) return; if (v) sessionStorage.setItem('photo', JSON.stringify(v)); else sessionStorage.removeItem('photo'); } catch { /* private windows */ } } }, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), sized = (l, a) => [a >= 1 ? l : l * a, a >= 1 ? l / a : l].map(v => Math.round(v / 2) * 2);
 const passes = n => `${n} ${n === 1 ? 'sample' : 'samples'}`, time = ms => { const s = Math.round(ms / 1000); return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`; }, metres = v => v < 10 ? v.toFixed(1) : Math.round(v);
 export async function enter(L, page) {
-    const { $, body, view, wait } = page; while (L.test) { L.stop = true; await page.rest(20); } const T0 = L.T, was = { cut: L.cut, held: L.held, tested: L.tested, cost: L.cost }, first = { stand: [...view.eye], turn: [...T0.turn], zoom: 1, stop: 0, focus: 8, light: 0, shape: 0, signs: true }, cam = { ...first }; let P = null, job = null, world = null, dark = null, alive = true, talk = 0;
+    const { $, body, view, wait } = page; while (L.test) { L.stop = true; await page.rest(20); } const T0 = L.T, was = { cut: L.cut, held: L.held, tested: L.tested, cost: L.cost }, first = { stand: [-12.6, -35.2, 1.65], turn: [Math.atan2(3.4, -6.4), -.03], zoom: 1, stop: 0, focus: 8, light: 0, shape: 0, signs: true }, cam = { ...first }; let P = null, job = null, world = null, dark = null, alive = true, talk = 0;
     // which triangles, picture points and lamps belong to signs: a bit each, and a byte for a lamp
     const flags = new Uint8Array(await (await fetch(signs)).blob().then(page.unzip)), bit = i => flags[i >> 3] >> (i & 7) & 1, pics = Math.ceil(view.tris / 8), size = view.size.map(v => v / 2), many = size[0] * size[1], mask = { size, px: Uint8Array.from({ length: many }, (_, i) => bit(pics * 8 + i) * 255) }, lamps = pics + many / 8;
-    const wrap = async T => { const { photo } = T.kind === 'webgpu' ? await import('./live/photo-gpu.js') : await import('./live/photo-gl.js'); return photo(T, mask); };
-    /** The street twice as fine, for pictures to keep: fetched behind the knobs. Whatever it fails on, the page's own pictures stay. state: what is still to come, in bytes; true: it is in; false: it is not going to be. */
-    const fine = { state: Infinity, files: null, async get() {
-        const all = [...FINE.keys().map(k => [k.slice(2, -5), FINE(k)]), ...BEHIND.keys().map(k => [`${k.slice(2, -5)}2`, BEHIND(k)]), ...Object.entries({ depth, veil, depth2, veil2, tiles })], left = new Map(); return Object.fromEntries(await Promise.all(all.map(async ([k, u]) => {
-            const r = await fetch(u); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); const type = r.headers.get('content-type'), d = r.body.getReader(), parts = []; left.set(k, +r.headers.get('content-length') || 0);
-            for (;;) { const { done, value } = await d.read(); if (done) break; if (!alive) { d.cancel(); throw new Error('left'); } parts.push(value); left.set(k, Math.max(0, left.get(k) - value.length)); if (left.size === all.length) fine.state = [...left.values()].reduce((a, b) => a + b) + 1; } left.set(k, 0); return [k, new Blob(parts, { type })]; })));
-    }, async put(P) {
-        const f = fine.files, size = view.size.map(v => v * 2), [D, M, D2, M2, where] = await Promise.all([f.depth, f.veil, f.depth2, f.veil2, f.tiles].map(page.unzip)), low = [size[0], D2.byteLength / 4 / size[0] * 2], far = (a, size) => ({ size, px: distances(a, size) }), bits = (a, [w, h]) => { const b = new Uint8Array(a), size = [w / 2, h / 2]; return { size, px: Uint8Array.from({ length: size[0] * size[1] }, (_, i) => (b[i >> 3] >> (i & 7) & 1) * 255) }; };
-        await P.finer({ dist: [far(D, size), far(D2, low)], mask: [bits(M, size), bits(M2, low)], tiles: { size: size.map(v => v / 32), px: new Uint16Array(where) }, pics: FINE.keys().map(k => k.slice(2, -5)).map(k => [k, ...[f[k], f[`${k}2`]].map(b => async () => { if (!alive) throw new Error('left'); return createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }); })]) });
-    }, async load(risky) {
-        const note = v => { try { if (v) localStorage.setItem('fine', v); else localStorage.removeItem('fine'); } catch { /* private windows */ } }, fell = () => { try { return Date.now() - localStorage.getItem('fine') < 864e5; } catch { return false; } };      // still there the next time: the browser gave the page up over it. A day later it may try again
-        try { if (risky || (navigator.deviceMemory ?? 8) < 4 || fell()) throw new Error('too large for this device'); fine.files = await fine.get(); for (;;) { const p = P; note(Date.now()); try { await fine.put(p); } catch (e) { if (p === P && !p.lost()) throw e; while (alive && (p === P || !L.born)) await page.rest(100); if (alive) continue; } break; } if (alive) { fine.state = true; L.turned = true; } } catch (e) { if (alive) console.warn('The finer street stays away:', e.message); fine.state = false; } note();
-    } };
+    const wrap = async T => { const { photo } = T.kind === 'webgpu' ? await import('./live/photo-gpu.js') : await import('./live/photo-gl.js'); return free(await photo(T, mask)); };
+    const fine = { state: false };
     const born = L.born, box = document.createElement('section'), q = s => box.querySelector(s), out = id => q(`#${id}`).previousElementSibling; L.born = 0; box.id = 'cam'; box.setAttribute('aria-label', 'Photo mode'); box.innerHTML = HTML; const say = (s, ms = 6000) => { q('#said').textContent = s; clearTimeout(talk); if (ms) talk = setTimeout(() => { q('#said').textContent = ''; }, ms); };
     try { wait.textContent = 'Setting up the camera'; P = await wrap(T0); } catch (e) { wait.textContent = ''; T0.w = 0; page.fit(); page.on(born); throw e; }
-    const air = new Air(page.data(), view, distances(page.packed().D, view.size), ROOM, P.root); L.T = P; L.tested = L.held = true; L.cut = 0;
+    const air = new Air(page.data(), view, null, ROOM, P.root); L.T = P; L.tested = L.held = true; L.cut = 0;
     // what the camera's knobs mean for the tracer
     const mm = () => { const a = P.w / P.h, t = P.wide(a); return 18 / Math.max(t, t / a); };      // as on a camera with film 36 mm wide
     function apply(moved = true) {
@@ -143,6 +128,6 @@ export async function enter(L, page) {
         const c = page.canvas(); c.removeAttribute('style'); c.removeAttribute('tabindex'); c.onpointermove = c.onwheel = null; Object.assign(c, hands); c.setAttribute('aria-label', label); Object.assign(L, was); L.T.turn = [...first.turn]; page.fit(); page.on(born); $('#photo').focus();
     }
     const c = page.canvas(), label = c.getAttribute('aria-label'), hands = { onpointerdown: c.onpointerdown, onpointerup: c.onpointerup, onpointercancel: c.onpointercancel }, HEAR = [['keydown', press], ['keyup', release], ['blur', still], ['beforeunload', stay], ['pagehide', () => store.set(null)], ['resize', sizes]]; for (const [n, f] of HEAR) addEventListener(n, f); document.addEventListener('visibilitychange', seen); q('#done').onclick = () => leave();
-    $('main').append(box); body.add('photo'); listen(); const left = store.get(); store.set(null); if (left?.cam) Object.assign(cam, left.cam); try { await page.tune(P); } catch (e) { leave(true); throw e; } finally { wait.textContent = ''; } apply(); page.on(born); requestAnimationFrame(walk); c.focus({ preventScroll: true }); if (!cam.signs) sign(false); fine.load(!!left);
-    if (await able(T0)) for (const id of ['#tidy', '#clean']) q(id).parentNode.hidden = false; refit(); if (left) { q('#size').selectedIndex = Math.min(left.size ?? 0, SIZES.length - 1); q('#many').selectedIndex = left.many ?? USUAL; q('#tidy').checked = left.tidy ?? true; say('The browser closed this page while a picture was being made, and the picture is gone. The camera stands where it stood.', 0); } else say(page.phone ? 'Drag to look around, two fingers to zoom, tap what should be sharp.' : 'W A S D to move, Q and E for down and up, drag to look around, click what should be sharp.', 9000);
+    $('main').append(box); body.add('photo'); listen(); const left = store.get(); store.set(null); if (left?.cam) Object.assign(cam, left.cam); try { await page.tune(P); } catch (e) { leave(true); throw e; } finally { wait.textContent = ''; } apply(); page.on(born); requestAnimationFrame(walk); c.focus({ preventScroll: true }); if (!cam.signs) sign(false); const test = arcade({ L, P: () => P, q, cam, apply, refit, page, say, box, busy: () => !!job || !L.born });
+    if (await able(T0)) for (const id of ['#tidy', '#clean']) q(id).parentNode.hidden = false; refit(); if (left) { q('#size').selectedIndex = Math.min(left.size ?? 0, SIZES.length - 1); q('#many').selectedIndex = left.many ?? USUAL; q('#tidy').checked = left.tidy ?? true; say('The browser closed this page while a picture was being made, and the picture is gone. The camera stands where it stood.', 0); } else test.back() || say(page.phone ? 'Drag to look around, two fingers to zoom, tap what should be sharp.' : 'W A S D to move, Q and E for down and up, drag to look around, click what should be sharp.', 9000);
 }

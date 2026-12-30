@@ -5,7 +5,7 @@ import { createRequire } from 'node:module';
 import { rspack } from '@rspack/core';
 import { named } from './pictures.mjs';
 
-const ROOT = import.meta.dirname, HOME = 'https://www.amuhak.com/', PAGES = ['index', 'projects', 'about', 'credits', 'traced', 'speed'];      // each is src/NAME.html with src/NAME.js
+const ROOT = import.meta.dirname, HOME = 'https://www.amuhak.com/', PAGES = ['index', 'projects', 'about', 'credits', 'traced'];      // no speed test on this branch: it would write the arcade's numbers among the street's.      // each is src/NAME.html with src/NAME.js
 
 /** The version, for the results of the speed test. */
 const version = () => { try { return (process.env.CF_PAGES_COMMIT_SHA || execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString()).trim().slice(0, 7); } catch { return ''; } };

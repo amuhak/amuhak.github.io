@@ -23,7 +23,7 @@ function tree(G, hang, count, first, at, u) {
 }
 /** Today's mesh has no pavement: its long triangles reached past the end of the street and were left out, so light falls through it. Two slabs behind all other triangles, and a node above the old root that has them for leaves; only photo mode starts there. Goes when the street is recorded again. */
 function pave(u, t, n, m, V) {
-    const at = (v, a) => Math.min(65535, Math.max(0, Math.round((v - V.lo[a]) / V.step[a]))), Z = at(.15, 2), Y = [at(-197, 1), at(4, 1)], X = [[-17.6, -11.15], [11.15, 17.6]].map(s => s.map(v => at(v, 0))); let o = m * 8;
+    const at = (v, a) => Math.min(65535, Math.max(0, Math.round((v - V.lo[a]) / V.step[a]))), Z = at(.08, 2), Y = [at(-197, 1), at(4, 1)], X = [[-17.6, -11.15], [11.15, 17.6]].map(s => s.map(v => at(v, 0))); let o = m * 8;
     for (const [a, b] of X) for (const c of [[a, Y[0], b, Y[0], a, Y[1]], [b, Y[1], a, Y[1], b, Y[0]]]) { t.set([c[0] | c[1] << 16, Z | c[2] << 16, c[3] | Z << 16, c[4] | c[5] << 16, Z | 120 << 16, 98 << 16 | 97 << 8 | 96], o); o += 8; }
     const kids = [[[0, 0, 0], [65535, 65535, 65535]], ...X.map(x => [[x[0], Y[0], Z], [x[1], Y[1], Z]])], w = 32897 /* 255 of these steps reach across the grid */; o = n * 16; u[o + 1] = w << 16; u[o + 2] = w | w << 16; u[o + 3] = 1 << 20; u[o + 4] = m; u[o + 5] = 2 << 4 | 2 << 8;
     for (let e = 0; e < 3; e++) for (let c = 0; c < 6; c++) { const k = kids[c], l = k ? Math.floor(k[0][e] * 128 / w) : 255, h = k ? Math.min(255, Math.ceil(k[1][e] * 128 / w)) : 0; if (c < 4) { u[o + 6 + e] |= l << c * 8; u[o + 9 + e] |= h << c * 8; } else u[o + 12 + e] |= l << (c - 4) * 8 | h << (c - 2) * 8; }
@@ -39,7 +39,7 @@ onmessage = ({ data: { mesh, view: V } }) => {
     for (let i = 0; i < m; i++) for (let k = 0; k < 3; k++) { const a = P[i * 9 + k], b = P[i * 9 + 3 + k], c = P[i * 9 + 6 + k]; C[i * 3 + k] = (Math.min(a, b, c) + Math.max(a, b, c)) / 2; }
     const nodes = new Uint32Array(WIDE * tall((N + NG + 1) * 4) * 4), hang = own.subarray(m * 7), end = tree(G, hang, N, 0, 0, nodes); if ((NG ? tree(G, hang, NG, end, N, nodes) : end) !== m) throw new Error('tree and street do not belong together'); const t1 = performance.now();
     // lamps: Blender's own, then the triangles that glow most
-    const glow = []; for (let i = 0; i < solid; i++) {
+    if (V.only !== undefined) V.lamps.forEach((l, i) => { if (i !== V.only) l.e = [0, 0, 0]; }); const glow = []; for (let i = 0; i < (V.only === undefined ? solid : 0); i++) {
         const e = [light(own[m * 3 + i]), light(own[m * 4 + i]), light(own[m * 5 + i])], l = lum(...e); if (l < .04) continue; const p = i * 9, u = [P[p + 3] - P[p], P[p + 4] - P[p + 1], P[p + 5] - P[p + 2]], v = [P[p + 6] - P[p], P[p + 7] - P[p + 1], P[p + 8] - P[p + 2]], c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], a = Math.hypot(...c) / 2; if (a > 1e-6) glow.push({ i, e, u, v, a, n: c.map(q => q / a / 2), w: l * a });
     }
     glow.sort((a, b) => b.w - a.w); glow.length = Math.min(glow.length, 12000); const listed = new Uint8Array(m); glow.forEach(g => { listed[g.i] = 1; });

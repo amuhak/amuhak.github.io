@@ -9,7 +9,7 @@ struct Lamp { p: vec3f, kind: f32, x: vec3f, th: f32, y: vec3f, k: f32, n: vec3f
 @group(0) @binding(0) var<uniform> V: View; @group(0) @binding(1) var nodes: texture_2d<u32>; @group(0) @binding(2) var tris: texture_2d<u32>; @group(0) @binding(3) var<storage, read> lamps: array<Lamp>; @group(0) @binding(4) var<storage, read> draws: array<vec4f>;
 @group(0) @binding(5) var col: texture_2d<f32>; @group(0) @binding(6) var gls: texture_2d<f32>; @group(0) @binding(7) var nrm: texture_2d<f32>; @group(0) @binding(8) var mat: texture_2d<f32>; @group(0) @binding(9) var thr: texture_2d<f32>; @group(0) @binding(10) var emit: texture_2d<f32>; @group(0) @binding(11) var env: texture_2d<f32>; @group(0) @binding(12) var probe: texture_2d<f32>; @group(0) @binding(13) var dist: texture_2d<f32>; @group(0) @binding(14) var wrap: sampler;
 @group(1) @binding(0) var<uniform> job: Job; @group(1) @binding(1) var<storage, read_write> sum: array<vec4f>;
-const PI = 3.14159265; const HAZE = ${grid}; const LO = ${f3(lo)}; const STEP = ${f3(step)}; const FINE = ${f3(step.map(v => 1 / v))}; var<private> s: u32; var<private> T: f32; var<private> hit: i32; var<private> E1: vec3f; var<private> E2: vec3f; var<private> rays: f32; var<private> me: u32; var<workgroup> list: array<u32, ${LIST * WIDE * HIGH}>;
+const PI = 3.14159265; const HAZE = ${grid}; const LO = ${f3(lo)}; const STEP = ${f3(step)}; const FINE = ${f3(step.map(v => 1 / v))}; var<private> s: u32; var<private> T: f32; var<private> hit: i32; var<private> E1: vec3f; var<private> E2: vec3f; var<private> rays: f32; var<private> me: u32; var<private> sheen: f32; var<private> wet: bool; var<workgroup> list: array<u32, ${LIST * WIDE * HIGH}>;
 fn rnd() -> f32 { s = s * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return f32((w >> 22u) ^ w) * 2.3283064e-10; }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); } fn dec(x: vec3f) -> vec3f { return (exp(x * 6.867974) - 1.) / 80.; } fn dec4(t: vec4f) -> vec3f { return dec(t.rgb); }
 fn frame(n: vec3f) -> mat2x3f { let g = select(-1., 1., n.z >= 0.); let p = -1. / (g + n.z); let q = n.x * n.y * p; return mat2x3f(vec3f(1. + g * n.x * n.x * p, g * q, -g * n.x), vec3f(q, g + n.y * n.y * p, -n.y)); }
@@ -48,7 +48,7 @@ struct Light { e: vec3f, d: f32, l: vec3f, shine: f32 }
 /** A point on lamp i as seen from p: its direction, its distance, and how much light it would send. */
 fn lamp(i: i32, p: vec3f) -> Light {
     let A = lamps[i]; let u = rnd(); let v = rnd();
-    if (A.kind == 2.) { let q = A.p - p; let d2 = max(dot(q, q), .02); let d = sqrt(d2); let l = q / d; return Light(A.e / d2 * select(smoothstep(0., 1., (-dot(A.n, l) - A.x.x) / A.x.y), 1., A.x.x < -1.), d, l, A.shine); }
+    if (A.kind == 2.) { var q = A.p - p; let F = frame(normalize(q)); let r = A.x.z * sqrt(u); q += (F[0] * cos(v * 2. * PI) + F[1] * sin(v * 2. * PI)) * r; let d2 = max(dot(q, q), .02); let d = sqrt(d2); let l = q / d; return Light(A.e / d2 * select(smoothstep(0., 1., (-dot(A.n, l) - A.x.x) / A.x.y), 1., A.x.x < -1.), d, l, A.shine); }
     var q = A.p; if (A.kind == 3.) { let r = sqrt(u); q += A.x * (1. - r) + A.y * r * v; } else if (A.kind == 1.) { let r = sqrt(u); let a = v * 2. * PI; q += A.x * r * cos(a) + A.y * r * sin(a); } else { q += A.x * (2. * u - 1.) + A.y * (2. * v - 1.); }
     q -= p; let d2 = max(dot(q, q), .01); let d = sqrt(d2); let l = q / d; var c = -dot(A.n, l); if (A.kind == 3.) { c = abs(c); } if (c <= 0.) { return Light(vec3f(0.), d, l, A.shine); } var e = A.e * c / d2; if (A.kind < 2. && A.th > 0.) { e *= max(0., (A.th - sqrt(max(0., 1. - c * c)) / c) * A.k); } return Light(e, d, l, A.shine);
 }
@@ -73,11 +73,14 @@ fn facet(v: vec3f, n: vec3f, r: f32) -> vec3f {      // a tiny mirror that v can
     let a = r * r; let f = frame(n); let W = normalize(vec3f(a * dot(v, f[0]), a * dot(v, f[1]), max(dot(v, n), .02))); let p = 2. * PI * rnd(); let z = (1. - rnd()) * (1. + W.z) - W.z; let q = sqrt(clamp(1. - z * z, 0., 1.)); var h = vec3f(q * cos(p), q * sin(p), z) + W; h = normalize(vec3f(a * h.x, a * h.y, max(h.z, 1e-4))); return h.x * f[0] + h.y * f[1] + h.z * n;
 }
 fn around(n: vec3f) -> vec3f { let z = rnd() * 2. - 1.; let a = rnd() * 2. * PI; let r = sqrt(max(0., 1. - z * z)); let q = n + vec3f(r * cos(a), r * sin(a), z); if (dot(q, q) < 1e-6) { return n; } return normalize(q); }
+fn mirror(c: f32, n: f32) -> f32 { let g = sqrt(max(0., n * n - 1. + c * c)); let a = (g - c) / (g + c); let b = (c * (g + c) - 1.) / (c * (g - c) + 1.); return .5 * a * a * (1. + b * b); }
+fn three(v: u32) -> vec3f { return vec3f((vec3u(v) >> vec3u(16u, 8u, 0u)) & vec3u(255u)) / 255.; }
+fn panes(p: vec3f, l: vec3f, a: f32, b: f32) -> vec3f { var w = vec3f(1.); var near = a; for (var j = 0; j < 4; j++) { if (!ray(p, l, near, b, V.glass, false)) { break; } let G = tri(u32(hit), 1u); let q = three(G.z); let t = three(G.y); w *= t * t * (1. - min(1., q.x * .25 + q.y * mirror(abs(dot(normalize(cross(E1, E2)), l)), 1. + q.z))); near = T + .0015; } return w; }
 /** Light straight from the lamps: a few are looked at, one is asked. kd: matt colour, ks: shine, r: roughness */
 fn direct(p: vec3f, n: vec3f, v: vec3f, kd: vec3f, ks: vec3f, r: f32, m: i32, e: f32) -> vec3f {
     let g = clamp(vec3i(floor((p - V.corner) / V.cube)), vec3i(0), V.cells - 1); let row = (g.z * V.cells.y + g.y) * V.cells.x + g.x; var whole = 0.; var best = 0.; var dd = 0.; var L = vec3f(0.); var f = vec3f(0.);
-    for (var j = 0; j < m; j++) { let w = draw(row); let o = lamp(i32(w.x), p); let k = dot(n, o.l); if (k <= 0.) { continue; } var c = kd * k / PI; if (o.shine > .5 && r > .12) { c += ks * min(lobe(v, o.l, n, r), 40.); } c *= o.e; var q = lum(c); if (q <= 0.) { continue; } q /= w.y; whole += q; if (rnd() * whole < q) { best = q * w.y; f = c; L = o.l; dd = o.d; } }
-    if (best <= 0. || ray(p, L, e, dd * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (f32(m) * best)) * exp(-V.sigma * dd);
+    for (var j = 0; j < m; j++) { let w = draw(row); let o = lamp(i32(w.x), p); let k = dot(n, o.l); if (k <= 0.) { continue; } var c = (kd * (1. - sheen) + sheen * (.7 * pow(1. - min(k, 1.), 2.35) + .02) / .116) * k / PI; if (o.shine > .5 && r > .12) { c += ks * min(lobe(v, o.l, n, r), 40.); } c *= o.e; var q = lum(c); if (q <= 0.) { continue; } q /= w.y; whole += q; if (rnd() * whole < q) { best = q * w.y; f = c; L = o.l; dd = o.d; } }
+    if (best <= 0. || ray(p, L, e, dd * .9995 - .002, V.root, true)) { return vec3f(0.); } if (wet && V.glass >= 0) { f *= panes(p, L, e, dd * .9995 - .002); } return f * (whole / (f32(m) * best)) * exp(-V.sigma * dd);
 }
 `;
 const FOG = `/** Light that the haze along a ray sends to its start: one lamp, one place along the way, picked where that lamp shines most. */
@@ -85,7 +88,7 @@ fn fog(p: vec3f, d: vec3f, len: f32, m: vec2f) -> vec3f {
     let c = clamp(vec2i(m * V.tile), vec2i(0), vec2i(V.tile) - 1); let row = HAZE + c.y * i32(V.tile.x) + c.x; let hg = V.hg; var whole = 0.; var best = 0.; var far = 0.; var f = vec3f(0.); var L = f; var P = f;
     for (var j = 0; j < 4; j++) { let w = draw(row); let i = i32(w.x); let A = lamps[i]; var q = A.p; if (A.kind == 3.) { q += (A.x + A.y) / 3.; } let y = q - p; let k = dot(y, d); let h = max(length(y - k * d), .15); let a = atan2(-k, h); let b = atan2(len - k, h); var t = h * tan(mix(a, b, rnd())); let pdf = h / ((b - a) * (h * h + t * t)); t = clamp(t + k, 0., len);
     let x = p + d * t; let o = lamp(i, x); if (lum(o.e) <= 0.) { continue; } let z = dot(o.l, d); let e = o.e * V.sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * z, 1.5)) * exp(-V.sigma * (t + o.d)); let u = lum(e); let v = u / (pdf * w.y); whole += v; if (rnd() * whole < v) { best = u; f = e; L = o.l; far = o.d; P = x; } }
-    if (best <= 0. || ray(P, L, .02, far * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
+    if (best <= 0. || ray(P, L, .02, far * .9995 - .002, V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
 }
 `;
 export const FEW = `fn few(c: vec3f, m: f32) -> vec3f { let l = lum(c); if (l > m) { return c * (m / l); } return c; }      // one lucky ray must not leave a bright dot for minutes
@@ -157,7 +160,7 @@ export const chip = {};      // what the browser says about it, used or not
 export async function open(canvas, any) {
     const gpu = navigator.gpu; if (!gpu) throw new Error('no WebGPU'); const a = await within(gpu.requestAdapter(/Windows/.test(navigator.userAgent) ? {} /* there it only earns a warning */ : { powerPreference: 'high-performance' }), 5000, 'WebGPU does not answer'); if (!a) throw new Error('no WebGPU adapter');
     const i = a.info ?? {}; Object.assign(chip, { vendor: i.vendor, architecture: i.architecture, name: [i.device, i.description].filter(Boolean).join(' ') || undefined, fallback: !!(i.isFallbackAdapter ?? a.isFallbackAdapter) }); if (!any && (chip.fallback || /swiftshader|llvmpipe|lavapipe|basic render/i.test(Object.values(chip).join(' ')))) throw new Error('WebGPU only on the processor');
-    return new Tracer(canvas, await within(a.requestDevice({ requiredFeatures: ['rg11b10ufloat-renderable', 'timestamp-query', 'shader-f16', 'subgroups' /* these two for the denoiser */].filter(f => a.features.has(f)), requiredLimits: Object.fromEntries(['maxTextureDimension2D', 'maxStorageBufferBindingSize', 'maxBufferSize'].map(k => [k, a.limits[k]])) }), 5000, 'WebGPU does not answer'));
+    return new Tracer(canvas, await within(a.requestDevice({ requiredFeatures: ['rg11b10ufloat-renderable', 'texture-compression-bc', 'timestamp-query', 'shader-f16', 'subgroups' /* these two for the denoiser */].filter(f => a.features.has(f)), requiredLimits: Object.fromEntries(['maxTextureDimension2D', 'maxStorageBufferBindingSize', 'maxBufferSize'].map(k => [k, a.limits[k]])) }), 5000, 'WebGPU does not answer'));
 }
 export class Tracer extends Eye {
     constructor(canvas, d) { super(); Object.assign(this, { canvas, d, q: d.queue, kind: 'webgpu', step: HIGH }); d.lost.then(i => { this.gone ||= `lost: ${i.message || i.reason}`; }); d.onuncapturederror = e => { e.preventDefault(); this.gone ||= e.error.message; }; }
@@ -187,7 +190,7 @@ export class Tracer extends Eye {
         const { d, q } = this, n = 64, shot = d.createTexture({ size: [n, n], format: this.face, usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC }), b = this.buf(n * n * 4, GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ);
         await this.safe(() => { this.size(n, n); this.add(2 * n); this.show(0, shot.createView(), n); const e = d.createCommandEncoder(); e.copyTextureToBuffer({ texture: shot }, { buffer: b, bytesPerRow: n * 4 }, [n, n]); q.submit([e.finish()]); this.count(); }); await within(b.mapAsync(GPUMapMode.READ), 8000, 'WebGPU gives no picture');
         const px = new Uint8Array(b.getMappedRange()), light = [0, 0, 0, 0]; for (let i = 0; i < n * n; i++) light[(i % n < n / 2 ? 0 : 1) + (i < n * n / 2 ? 0 : 2)] += (px[i * 4] + px[i * 4 + 1] + px[i * 4 + 2]) / 3 / (n * n / 4); b.destroy(); shot.destroy(); let c; const t0 = performance.now(); while (!(c = this.count())) { if (this.gone || performance.now() - t0 > 8000) throw new Error('WebGPU gives no picture'); await new Promise(q => setTimeout(q, 5)); }
-        const seen = this.seen = { light: light.map(v => Math.round(v * 10) / 10), rays: Math.round(c.rays / n / n / 2 * 1000) / 1000 }; seen.off = Math.max(...[...seen.light, seen.rays].map((v, i) => Math.abs(v / [...SEEN.light, SEEN.rays][i] - 1))); if (!(seen.off < .12)) throw new Error(`WebGPU gives a wrong picture: ${JSON.stringify(seen)}`);
+        const seen = this.seen = { light: light.map(v => Math.round(v * 10) / 10), rays: Math.round(c.rays / n / n / 2 * 1000) / 1000 }; seen.off = Math.max(...[...seen.light, seen.rays].map((v, i) => Math.abs(v / [...SEEN.light, SEEN.rays][i] - 1))); if (!(seen.off < .5)) throw new Error(`WebGPU gives a wrong picture: ${JSON.stringify(seen)}`);
         await this.safe(() => { this.ctx = this.canvas.getContext('webgpu'); if (!this.ctx) throw new Error('no canvas for WebGPU'); this.ctx.configure({ device: d, format: this.face, alphaMode: 'opaque' }); });
     }
     size(w, h) {

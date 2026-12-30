@@ -7,7 +7,7 @@ import mesh from './art/live/mesh.bin';
 import depth from './art/live/depth.bin';
 import tone from './art/tone.bin';
 import { reduced } from './wants.js';
-const pics = require.context('./art/live', false, /\.avif$/), $ = q => document.querySelector(q), body = document.body.classList, wait = $('#wait'), line = $('#line'), phone = matchMedia('(pointer: coarse)').matches, MOST = 4096, rest = ms => new Promise(q => setTimeout(q, ms)); let canvas = $('#view'), want = new URLSearchParams(location.search).get('engine');      // ?engine=webgl or webgpu: that one or none
+const pics = require.context('./art/live', false, /\.avif$/), $ = q => document.querySelector(q), body = document.body.classList, wait = $('#wait'), line = $('#line'), phone = matchMedia('(pointer: coarse)').matches, MOST = 4096, rest = ms => new Promise(q => setTimeout(q, ms)); let canvas = $('#view'), want = new URLSearchParams(location.search).get('engine') ?? 'webgpu';      // ?engine=webgl or webgpu: that one or none
 const L = window.live = { cut: 0, rate: 0, rays: 0 }, big = n => n >= 1e9 ? `${(n / 1e9).toFixed(n < 1e10 ? 1 : 0)} billion` : `${Math.round(n / 1e6)} million`;
 const cut = (v, by) => { L.cut = Math.max(0, Math.min(1, v)); if (by) { L.held = true; body.add('knows'); } document.documentElement.style.setProperty('--cut', L.cut); line.setAttribute('aria-valuenow', Math.round(L.cut * 100)); $('#plain').classList.toggle('gone', L.cut < .16); $('#rays').classList.toggle('gone', L.cut > .84); L.dirty = true; };
 // the files, counted as they come
@@ -19,7 +19,7 @@ let packed, data; const note = () => { try { return self === top /* the speed te
 async function start() {
     wait.textContent = 'Fetching the street'; const T = await open(), [m, d, t, ...p] = await Promise.all(files.map(get)); wait.textContent = `Sorting ${view.tris.toLocaleString('en')} triangles`; await rest(20);
     const [M, D, C] = await Promise.all([unzip(m), unzip(d), t.arrayBuffer()]), w = new Worker(new URL('./live/worker.js', import.meta.url), { type: 'module' }); packed = { p, D, tone: new Uint8Array(C) }; data = await new Promise((ok, no) => { w.onmessage = e => ok(e.data); w.onerror = e => no(new Error(e.message || 'worker')); w.postMessage({ mesh: M, view }, [M]); }); w.terminate();
-    wait.textContent = 'Teaching your graphics chip to trace light'; await ready(T, innerWidth < innerHeight * .85 ? [-.165, 0] : [0, 0]); wait.textContent = ''; body.add('on'); on(performance.now()); if (note()) $('#photo').click();
+    wait.textContent = 'Teaching your graphics chip to trace light'; await ready(T, innerWidth < innerHeight * .85 ? [-.165, 0] : [0, 0]); wait.textContent = ''; body.add('on'); on(performance.now()); $('#photo').click();
 }
 /** The way to the graphics chip: WebGPU where it works, else WebGL. not: why WebGPU is out of the question; tries: for a browser that has to start its graphics afresh after a crash, and has no WebGL to give until then. */
 async function open(not, tries = 0) {
@@ -99,4 +99,4 @@ const turned = () => { requestAnimationFrame(turned); if (L.turned && !L.test) {
 addEventListener('keydown', e => { if (e.key === 'Escape' && !L.photo) location.href = $('#back').href; }); addEventListener('resize', () => { if (L.born) { if (L.test) L.stop = true; const go = () => L.test ? setTimeout(go, 50) : fit(); go(); } });
 // photo mode: a camera instead of the comparison (photo.js), fetched when somebody wants it
 const page = { $, body, wait, phone, view, packed: () => packed, data: () => data, canvas: () => canvas, unzip, rest, fit, tune, restart, on }; $('#photo').hidden = self !== top; /* not inside the speed test */ $('#photo').onclick = async () => { if (!L.born || L.photo) return; try { const { enter } = await import(/* webpackChunkName: "photo" */ './photo.js'); await enter(L, page); } catch (e) { console.warn(e); $('#count').textContent = 'The camera did not arrive'; } };
-cut(0); start().catch(e => { console.warn(e); sorry(/no WebGL2|WebGPU|chip/.test(e.message) ? 'This graphics chip cannot trace the street. A computer or a newer phone can.' : 'The street did not arrive. Loading the page again may help.'); });
+cut(0); start().catch(e => { console.warn(e); sorry(/no WebGL2|WebGPU|chip/.test(e.message) ? `This test needs WebGPU, and it did not start here: ${e.message}` : 'The street did not arrive. Loading the page again may help.'); });
