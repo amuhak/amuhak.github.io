@@ -157,7 +157,7 @@ async function test() {
     part.textContent = 'Getting ready'; say(''); line.style.cssText = 'transition: none; transform: scaleX(0)'; run.device = await device(); post.quiet(); const f = new Frames(); await rest(1200); beat = f.stop().ms || 16.7; run.beat = beat; const all = parts.reduce((s, p) => s + p[2], 0); let done = 0;
     for (const [k, name, secs, words, go] of parts) {
         while (document.hidden) await rest(200); if (run.stopped) break; part.textContent = `${run.parts.length + 1} of ${parts.length} · ${name}`; say(words); meter.until(all - done, secs); done += secs; run.now = k; line.style.cssText = `transition: transform ${secs}s linear; transform: scaleX(${done / all})`; let r; const b = win?.busy, h = hides;
-        try { r = await go(); } catch (e) { r = { failed: String(e?.message || e).slice(0, 160) }; } if (num(win?.busy)) r.busy = Math.round(win.busy - (['load', 'again', 'traced'].includes(k) ? 0 : b || 0)); if (hides !== h) r.away = hides - h; run.parts.push({ k, ...r }); if (SAVE.includes(k)) post.quiet();
+        try { r = await go(); } catch (e) { r = { failed: String(e?.message || e).slice(0, 160) }; } if (num(win?.busy)) r.busy = Math.round(win.busy - (['load', 'again', 'traced'].includes(k) ? 0 : b || 0)); if (hides !== h) r.away = hides - h; run.parts.push({ k, ...r }); if (SAVE.includes(k) && k !== parts.at(-1)[0] /* that one could arrive after the last word */) post.quiet();
     }
     delete run.now; run.secs = round((performance.now() - t0) / 1000); document.removeEventListener('visibilitychange', off); lock?.release().catch(() => {}); site.src = 'about:blank'; win = null; site.hidden = $('#shield').hidden = $('#now').hidden = $('#plate').hidden = true; meter.stop(); tell(); send();
 }
