@@ -3,13 +3,15 @@ import { AROUND, Eye, distances } from './eye.js';
 export const WIDE = 8, HIGH = 4, SLOT = 256, JOBS = 32, GRID = 32, LIST = 24;      // a group of points as large as most chips take at once; LIST: the longest list of nodes still to be searched, in 300,000 rays it never held more than 9
 // The first picture on a new chip, 64 by 64 points, two passes: how bright its four quarters come out, and rays per point and pass. Measured with both tracers; tests/traced.spec.js says so when the street has changed.
 const SEEN = { light: [80.7, 95.9, 76.4, 67.6], rays: 5.522 };
-export const f3 = a => `vec3f(${a.map(v => Math.fround(v).toExponential()).join(', ')})`, SCENE = ({ grid, lo, step }) => `
+export const f3 = a => `vec3f(${a.map(v => Math.fround(v).toExponential()).join(', ')})`, SCENE = ({ grid, lo, step, street }) => `
 struct View { eye: vec3f, far: f32, F: vec3f, hg: f32, R: vec3f, cube: f32, U: vec3f, vF: vec3f, root: i32, vR: vec3f, glass: i32, vU: vec3f, own: i32, sigma: vec3f, bounces: i32, glow: vec3f, corner: vec3f, tanv: vec2f, vtan: vec2f, size: vec2f, tile: vec2f, cells: vec3i, many: i32, best: array<vec4i, 2> }
 struct Lamp { p: vec3f, kind: f32, x: vec3f, th: f32, y: vec3f, k: f32, n: vec3f, shine: f32, e: vec3f } struct Job { row: u32, rows: u32, n: u32 }
 @group(0) @binding(0) var<uniform> V: View; @group(0) @binding(1) var nodes: texture_2d<u32>; @group(0) @binding(2) var tris: texture_2d<u32>; @group(0) @binding(3) var<storage, read> lamps: array<Lamp>; @group(0) @binding(4) var<storage, read> draws: array<vec4f>;
-@group(0) @binding(5) var col: texture_2d<f32>; @group(0) @binding(6) var gls: texture_2d<f32>; @group(0) @binding(7) var nrm: texture_2d<f32>; @group(0) @binding(8) var mat: texture_2d<f32>; @group(0) @binding(9) var thr: texture_2d<f32>; @group(0) @binding(10) var emit: texture_2d<f32>; @group(0) @binding(11) var env: texture_2d<f32>; @group(0) @binding(12) var probe: texture_2d<f32>; @group(0) @binding(13) var dist: texture_2d<f32>; @group(0) @binding(14) var wrap: sampler;
+${street ? street.pictures : '@group(0) @binding(5) var col: texture_2d<f32>; @group(0) @binding(6) var gls: texture_2d<f32>; @group(0) @binding(7) var nrm: texture_2d<f32>; @group(0) @binding(10) var emit: texture_2d<f32>;'} @group(0) @binding(8) var mat: texture_2d<f32>; @group(0) @binding(9) var thr: texture_2d<f32>; @group(0) @binding(11) var env: texture_2d<f32>; @group(0) @binding(12) var probe: texture_2d<f32>; @group(0) @binding(13) var dist: texture_2d<f32>; @group(0) @binding(14) var wrap: sampler;
 @group(1) @binding(0) var<uniform> job: Job; @group(1) @binding(1) var<storage, read_write> sum: array<vec4f>;
 const PI = 3.14159265; const HAZE = ${grid}; const LO = ${f3(lo)}; const STEP = ${f3(step)}; const FINE = ${f3(step.map(v => 1 / v))}; var<private> s: u32; var<private> T: f32; var<private> hit: i32; var<private> E1: vec3f; var<private> E2: vec3f; var<private> rays: f32; var<private> me: u32; var<workgroup> list: array<u32, ${LIST * WIDE * HIGH}>;
+/** A lamp's ray stops a little short of it. */
+fn short(d: f32) -> f32 { return ${street ? 'd * .9995 - .002' : 'd * .985 - .03'}; }
 fn rnd() -> f32 { s = s * 747796405u + 2891336453u; let w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u; return f32((w >> 22u) ^ w) * 2.3283064e-10; }
 fn lum(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); } fn dec(x: vec3f) -> vec3f { return (exp(x * 6.867974) - 1.) / 80.; } fn dec4(t: vec4f) -> vec3f { return dec(t.rgb); }
 fn frame(n: vec3f) -> mat2x3f { let g = select(-1., 1., n.z >= 0.); let p = -1. / (g + n.z); let q = n.x * n.y * p; return mat2x3f(vec3f(1. + g * n.x * n.x * p, g * q, -g * n.x), vec3f(q, g + n.y * n.y * p, -n.y)); }
@@ -18,7 +20,7 @@ fn four(u: u32) -> vec4f { return vec4f((vec4u(u) >> vec4u(0u, 8u, 16u, 24u)) & 
 fn node(q: vec2u, i: u32) -> vec4u { return textureLoad(nodes, q + vec2u(i, 0u), 0); } fn tri(k: u32, i: u32) -> vec4u { return textureLoad(tris, vec2u(((k & 1023u) << 1u) + i, k >> 10u), 0); }
 /** The nearest triangle between a and b along a ray, or any at all. The ray is brought onto the street's grid, where everything is a whole number (worker.js says how it is laid out); how far along something lies is the same there. list: brothers still to be searched, the first of them and a bit for each; in the group's own memory, which is on the chip. */
 fn ray(p_: vec3f, d_: vec3f, a: f32, b: f32, root: i32, just: bool) -> bool {
-    rays += 1.; let p = (p_ - LO) * FINE; let d = d_ * FINE; let up = d >= vec3f(0.); let v = 1. / (select(vec3f(-1.), vec3f(1.), up) * max(abs(d), vec3f(1e-6))); T = b; hit = -1; var sp = 0u; var base = u32(root); var left = 1u; var pick = 0u;
+    rays += 1.; T = b; hit = -1; ${street ? street.first : 'let p = (p_ - LO) * FINE; let d = d_ * FINE;'} let up = d >= vec3f(0.); let v = 1. / (select(vec3f(-1.), vec3f(1.), up) * max(abs(d), vec3f(1e-6))); var sp = 0u; var base = u32(${street ? street.root : 'root'}); var left = 1u; var pick = 0u;
     for (var g = 0; g < 700; g++) {
         left &= ~(1u << pick); if (left != 0u) { list[sp * ${WIDE * HIGH}u + me] = (base << 8u) | left; sp++; }
         let q = vec2u(((base + pick) & 511u) << 2u, (base + pick) >> 9u); let A = node(q, 0u); let B = node(q, 1u); let C = node(q, 2u); let X = node(q, 3u).xyz; let o = (low(vec3u(A.x, A.x >> 16u, A.y)) - p) * v; let w = low(vec3u(A.y >> 16u, A.z, A.z >> 16u)) * .0078125 * v;
@@ -32,11 +34,11 @@ fn ray(p_: vec3f, d_: vec3f, a: f32, b: f32, root: i32, just: bool) -> bool {
         var i = 1u; var e = 0u; for (var z = 0; z < 48; z++) {
             if (i > e) { if (leaves == 0u) { break; } let j = first(leaves) * 4u; leaves &= leaves - 1u; let m = B.y & ((1u << j) - 1u); i = B.x + ((((m & 0x0f0f0f0fu) + ((m >> 4u) & 0x0f0f0f0fu)) * 0x01010101u) >> 24u); e = i + ((B.y >> j) & 15u) - 1u; }
             let R = tri(i, 0u); let O = low(vec3u(R.x, R.x >> 16u, R.y)); let e1 = low(vec3u(R.y >> 16u, R.z, R.z >> 16u)) - O; let e2 = low(vec3u(R.w, R.w >> 16u, tri(i, 1u).x)) - O; let h = cross(d, e2); let c = dot(e1, h); let q = 1. / c; let w = p - O; let x = dot(w, h) * q; let m = cross(w, e1); let y = dot(d, m) * q; let t = dot(e2, m) * q;
-            if ((x >= 0.) & (y >= 0.) & (x + y <= 1.) & (t > a) & (t < T) & (abs(c) >= 5e-5)) { T = t; hit = i32(i); E1 = e1; E2 = e2; if (just) { return true; } } i++;
+            if ((x >= 0.) & (y >= 0.) & (x + y <= 1.) & (t > a) & (t < T) & (abs(c) >= 5e-5)) { T = t; hit = i32(i); E1 = e1; E2 = e2;${street ? street.met : ''} if (just) { return true; } } i++;
         }
         if (left == 0u) { if (sp == 0u) { break; } sp--; let k = list[sp * ${WIDE * HIGH}u + me]; base = k >> 8u; left = k & 255u; pick = first(left); }
     }
-    if (hit >= 0) { E1 *= STEP; E2 *= STEP; } return hit >= 0;
+    ${street ? street.last : 'if (hit >= 0) { E1 *= STEP; E2 *= STEP; }'} return hit >= 0;
 }
 fn sky(d: vec3f) -> vec3f {
     let p = vec2f(.5 + atan2(-d.x, -d.y) / (2. * PI), acos(clamp(d.z, -1., 1.)) / PI); let c = dec4(textureSampleLevel(env, wrap, vec2f(p.x, min(p.y * ${AROUND.size[0] / 2 / AROUND.size[1]}, ${(AROUND.ring - .5) / AROUND.size[1]})), 0.)); let q = (p - vec2f(${AROUND.ends[0]}, ${AROUND.ends[2]})) * vec2f(${1 / (AROUND.ends[1] - AROUND.ends[0])}, ${1 / (AROUND.ends[3] - AROUND.ends[2])}); let e = min(min(q.x, 1. - q.x), min(q.y, 1. - q.y)); if (e <= 0.) { return c; }
@@ -48,7 +50,7 @@ struct Light { e: vec3f, d: f32, l: vec3f, shine: f32 }
 /** A point on lamp i as seen from p: its direction, its distance, and how much light it would send. */
 fn lamp(i: i32, p: vec3f) -> Light {
     let A = lamps[i]; let u = rnd(); let v = rnd();
-    if (A.kind == 2.) { let q = A.p - p; let d2 = max(dot(q, q), .02); let d = sqrt(d2); let l = q / d; return Light(A.e / d2 * select(smoothstep(0., 1., (-dot(A.n, l) - A.x.x) / A.x.y), 1., A.x.x < -1.), d, l, A.shine); }
+    if (A.kind == 2.) { var q = A.p - p;${street ? ' let F = frame(normalize(q)); q += (F[0] * cos(v * 2. * PI) + F[1] * sin(v * 2. * PI)) * A.x.z * sqrt(u);' : ''} let d2 = max(dot(q, q), .02); let d = sqrt(d2); let l = q / d; return Light(A.e / d2 * select(smoothstep(0., 1., (-dot(A.n, l) - A.x.x) / A.x.y), 1., A.x.x < -1.), d, l, A.shine); }
     var q = A.p; if (A.kind == 3.) { let r = sqrt(u); q += A.x * (1. - r) + A.y * r * v; } else if (A.kind == 1.) { let r = sqrt(u); let a = v * 2. * PI; q += A.x * r * cos(a) + A.y * r * sin(a); } else { q += A.x * (2. * u - 1.) + A.y * (2. * v - 1.); }
     q -= p; let d2 = max(dot(q, q), .01); let d = sqrt(d2); let l = q / d; var c = -dot(A.n, l); if (A.kind == 3.) { c = abs(c); } if (c <= 0.) { return Light(vec3f(0.), d, l, A.shine); } var e = A.e * c / d2; if (A.kind < 2. && A.th > 0.) { e *= max(0., (A.th - sqrt(max(0., 1. - c * c)) / c) * A.k); } return Light(e, d, l, A.shine);
 }
@@ -58,14 +60,14 @@ fn draw(row: i32) -> vec2f {
     let b = select(0, HAZE * 64, row >= HAZE) - 1 - i32(e.x); let p = e.y; var k = a - 1; let i = min(i32(rnd() * f32(V.many)), V.many - 1); e = draws[b + i]; let o = select(vec2f(f32(i), p * e.y), vec2f(e.w, p * e.x), rnd() >= e.z);      // one of all the others
     for (var s = 32; s > 0; s >>= 1u) { e = draws[k + s]; if (e.x == o.x) { return e.xy; } if (e.x < o.x) { k += s; } } return o;      // unless it has a name here
 }
-fn start(q: vec2u) -> vec2i { let ms = vec2f(textureDimensions(col)); let px = max(vec2f(1.), V.size / V.vtan * V.tanv / ms); let v = (vec2f(q) + .5 + (vec2f(rnd(), rnd()) - .5) * px) / V.size * 2. - 1.; at = onmap(V.vF + V.vR * v.x * V.vtan.x + V.vU * v.y * V.vtan.y); return clamp(vec2i(at * ms), vec2i(0), vec2i(ms) - 1); }
+${street ? '' : `fn start(q: vec2u) -> vec2i { let ms = vec2f(textureDimensions(col)); let px = max(vec2f(1.), V.size / V.vtan * V.tanv / ms); let v = (vec2f(q) + .5 + (vec2f(rnd(), rnd()) - .5) * px) / V.size * 2. - 1.; at = onmap(V.vF + V.vR * v.x * V.vtan.x + V.vU * v.y * V.vtan.y); return clamp(vec2i(at * ms), vec2i(0), vec2i(ms) - 1); }
 var<private> at: vec2f;      // where in the standpoint's pictures this point looks
 /** How large the standpoint's picture is. Photo mode keeps more below it. */
 fn full() -> vec2f { let w = f32(textureDimensions(col).x); return vec2f(w, round(w * V.tanv.y / V.tanv.x)); }
 fn toward(t: vec2i) -> vec3f { let w = ((vec2f(t) + .5) / full() * 2. - 1.) * vec2f(1., -1.) * V.tanv; return V.F + V.R * w.x + V.U * w.y; }
 fn bent(t: vec2i) -> vec3f { let N = textureLoad(nrm, t, 0).rgb * 2. - 1.003922; return normalize(N * abs(N)); }
-`;
-export const LIGHT = `
+`}`;
+const light = street => `
 fn D(c: f32, a: f32) -> f32 { let k = c * c * (a - 1.) + 1.; return a / (PI * k * k); }
 /** How likely a surface as rough as r sends light from l on to v (counts masking on the way in). */
 fn lobe(v: vec3f, l: vec3f, n: vec3f, r: f32) -> f32 { let a = r * r * r * r; let nv = max(dot(n, v), .02); let h = normalize(v + l); let g = 2. * nv / (nv + sqrt(a + (1. - a) * nv * nv)); return g * D(max(dot(n, h), 0.), a) / (4. * nv); }
@@ -76,8 +78,8 @@ fn around(n: vec3f) -> vec3f { let z = rnd() * 2. - 1.; let a = rnd() * 2. * PI;
 /** Light straight from the lamps: a few are looked at, one is asked. kd: matt colour, ks: shine, r: roughness */
 fn direct(p: vec3f, n: vec3f, v: vec3f, kd: vec3f, ks: vec3f, r: f32, m: i32, e: f32) -> vec3f {
     let g = clamp(vec3i(floor((p - V.corner) / V.cube)), vec3i(0), V.cells - 1); let row = (g.z * V.cells.y + g.y) * V.cells.x + g.x; var whole = 0.; var best = 0.; var dd = 0.; var L = vec3f(0.); var f = vec3f(0.);
-    for (var j = 0; j < m; j++) { let w = draw(row); let o = lamp(i32(w.x), p); let k = dot(n, o.l); if (k <= 0.) { continue; } var c = kd * k / PI; if (o.shine > .5 && r > .12) { c += ks * min(lobe(v, o.l, n, r), 40.); } c *= o.e; var q = lum(c); if (q <= 0.) { continue; } q /= w.y; whole += q; if (rnd() * whole < q) { best = q * w.y; f = c; L = o.l; dd = o.d; } }
-    if (best <= 0. || ray(p, L, e, dd * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (f32(m) * best)) * exp(-V.sigma * dd);
+    for (var j = 0; j < m; j++) { let w = draw(row); let o = lamp(i32(w.x), p); let k = dot(n, o.l); if (k <= 0.) { continue; } var c = ${street ? street.matt : 'kd'} * k / PI; if (o.shine > .5 && r > .12) { c += ks * min(lobe(v, o.l, n, r), 40.); } c *= o.e; var q = lum(c); if (q <= 0.) { continue; } q /= w.y; whole += q; if (rnd() * whole < q) { best = q * w.y; f = c; L = o.l; dd = o.d; } }
+    if (best <= 0. || ray(p, L, e, short(dd), V.root, true)) { return vec3f(0.); }${street ? street.through : ''} return f * (whole / (f32(m) * best)) * exp(-V.sigma * dd);
 }
 `;
 const FOG = `/** Light that the haze along a ray sends to its start: one lamp, one place along the way, picked where that lamp shines most. */
@@ -88,6 +90,7 @@ fn fog(p: vec3f, d: vec3f, len: f32, m: vec2f) -> vec3f {
     if (best <= 0. || ray(P, L, .02, far * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
 }
 `;
+export const LIGHT = light(), light2 = light;
 export const FEW = `fn few(c: vec3f, m: f32) -> vec3f { let l = lum(c); if (l > m) { return c * (m / l); } return c; }      // one lucky ray must not leave a bright dot for minutes
 `;
 const PATH = `fn path(q: vec2u) -> vec3f {
@@ -157,7 +160,7 @@ export const chip = {};      // what the browser says about it, used or not
 export async function open(canvas, any) {
     const gpu = navigator.gpu; if (!gpu) throw new Error('no WebGPU'); const a = await within(gpu.requestAdapter(/Windows/.test(navigator.userAgent) ? {} /* there it only earns a warning */ : { powerPreference: 'high-performance' }), 5000, 'WebGPU does not answer'); if (!a) throw new Error('no WebGPU adapter');
     const i = a.info ?? {}; Object.assign(chip, { vendor: i.vendor, architecture: i.architecture, name: [i.device, i.description].filter(Boolean).join(' ') || undefined, fallback: !!(i.isFallbackAdapter ?? a.isFallbackAdapter) }); if (!any && (chip.fallback || /swiftshader|llvmpipe|lavapipe|basic render/i.test(Object.values(chip).join(' ')))) throw new Error('WebGPU only on the processor');
-    return new Tracer(canvas, await within(a.requestDevice({ requiredFeatures: ['rg11b10ufloat-renderable', 'timestamp-query', 'shader-f16', 'subgroups' /* these two for the denoiser */].filter(f => a.features.has(f)), requiredLimits: Object.fromEntries(['maxTextureDimension2D', 'maxStorageBufferBindingSize', 'maxBufferSize'].map(k => [k, a.limits[k]])) }), 5000, 'WebGPU does not answer'));
+    return new Tracer(canvas, await within(a.requestDevice({ requiredFeatures: ['rg11b10ufloat-renderable', 'texture-compression-bc' /* the whole street in photo mode */, 'timestamp-query', 'shader-f16', 'subgroups' /* these two for the denoiser */].filter(f => a.features.has(f)), requiredLimits: Object.fromEntries(['maxTextureDimension2D', 'maxStorageBufferBindingSize', 'maxBufferSize'].map(k => [k, a.limits[k]])) }), 5000, 'WebGPU does not answer'));
 }
 export class Tracer extends Eye {
     constructor(canvas, d) { super(); Object.assign(this, { canvas, d, q: d.queue, kind: 'webgpu', step: HIGH }); d.lost.then(i => { this.gone ||= `lost: ${i.message || i.reason}`; }); d.onuncapturederror = e => { e.preventDefault(); this.gone ||= e.error.message; }; }
