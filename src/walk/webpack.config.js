@@ -1,3 +1,0 @@
-// The walking test is a page of its own and never part of the site: node node_modules/webpack-cli/bin/cli.js -c src/walk/webpack.config.js
-const path = require('path'), Html = require('html-webpack-plugin'), Css = require('mini-css-extract-plugin');
-module.exports = { mode: 'production', performance: { hints: false }, entry: './src/walk/index.js', output: { path: path.resolve(__dirname, '../../.work/dist_walk'), filename: 'walk.js', clean: { keep: /^data/ } }, module: { rules: [{ test: /\.css$/, use: [Css.loader, 'css-loader'] }, { test: /\.(avif|webp|bin|woff2)$/, type: 'asset/resource', generator: { filename: 'art/[name].[contenthash:10][ext]' } }] }, plugins: [new Css(), new Html({ template: './src/walk/index.html' })] };

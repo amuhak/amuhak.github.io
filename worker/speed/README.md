@@ -9,4 +9,4 @@
 
 1. `cd worker/speed && wrangler delete` (the Worker and its key)
 2. `wrangler d1 delete oboro-speed` (the runs)
-3. Remove `worker/speed`, `src/speed.*`, `src/art/speed`, `tests/speed.spec.js`, the three speed lines in `webpack.config.js`, and `.work/speed_key.txt`.
+3. Remove `worker/speed`, `src/speed.*`, `src/art/speed`, `tests/speed.spec.js`, `'speed'` in `rspack.config.mjs`, and `.work/speed_key.txt`.
