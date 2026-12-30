@@ -12,11 +12,13 @@ precision highp float; layout(location = 0) in uvec4 at; layout(location = 1) in
 void main() { float s = float(at.z); vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); vec2 d = (c - .5) * (s + .7), p = vec2(at.xy) + s * .5 + d; float i = max(q.x + q.y * d.x + q.z * d.y, 1e-4), z = 1. / i; vec2 n = vec2(p.x / size.x * 2. - 1., 1. - p.y / size.y * 2.);
     w = o + z * (F + R * n.x * tanv.x + U * n.y * tanv.y); gl_Position = vp * vec4(w.xy, flip < 0. ? 2. * level - w.z : w.z, 1.); vec2 m = size * .5 - vec2(at.xy) - s * .5; face = -R * q.y * size.x * .5 / tanv.x + U * q.z * size.y * .5 / tanv.y - F * (q.x + dot(q.yz, m)); /* the tile's own plane */ uvz = vec3(p / size, 1.) * z; /* the picture is flat for its own camera, not in the world */ }`;
 const P = `#version 300 es
-precision highp float; in vec3 uvz, w; layout(location = 0) out vec4 c; layout(location = 1) out vec4 far; uniform sampler2D rest, own, share0, share1, share2, share3, water, rest2, own2; uniform float sharp, gain[12], mine, edge, flip, level;
+precision highp float; in vec3 uvz, w; layout(location = 0) out vec4 c; layout(location = 1) out vec4 far; uniform sampler2D rest, own, share0, share1, share2, share3, water, rest2, own2; uniform float sharp, gain[12], mine, edge, flip, level, fine; uniform vec2 size;
 vec3 two(sampler2D a, sampler2D b, vec2 uv) { return sharp <= 0. ? texture(a, uv).rgb : sharp >= 1. ? texture(b, uv).rgb : mix(texture(a, uv).rgb, texture(b, uv).rgb, sharp); }
 vec3 dec(vec3 x) { vec3 l = (exp(x * 6.867974) - 1.) / 80.; /* the renders let neon burn brighter in water, and the great lantern at the end of the street half as bright */ return flip < 0. ? l * (w.y < -150. ? .42 : .95 + .95 * smoothstep(1., 3.5, max(l.r, max(l.g, l.b)))) : l; }
 void main() {
     if (flip < 0. && w.z < level + .02) discard; vec2 uv = uvz.xy / uvz.z, e = smoothstep(vec2(0.), vec2(edge), min(uv, 1. - uv)); float a = max(e.x * e.y, .004);
+    // a tile that spans a letter and the wall far behind it is pulled out like rubber from anywhere but its own camera: gone, and what lies behind it or in the other picture shows
+    vec2 gx = dFdx(uv) * size, gy = dFdy(uv) * size; float r = abs(gx.x * gy.y - gx.y * gy.x) / max(length(gx) + length(gy), 1e-6) * fine; if (r < .28) discard; a *= mix(.004, 1., smoothstep(.28, .5, r));
     // each sign's part of the light goes with its switch, the rest with the city's
     float c0 = gain[0], g = c0 + dot(texture(share0, uv).rgb, vec3(gain[1], gain[2], gain[3]) - c0) + dot(texture(share1, uv).rgb, vec3(gain[4], gain[5], gain[6]) - c0) + dot(texture(share2, uv).rgb, vec3(gain[7], gain[8], gain[9]) - c0) + dot(texture(share3, uv).rg, vec2(gain[10], gain[11]) - c0);
     c = vec4((g * dec(two(rest, rest2, uv)) + mine * dec(two(own, own2, uv))) * a, a);
@@ -31,12 +33,16 @@ precision highp float; in vec2 v; out vec4 o; uniform sampler2D C, W; uniform fl
 const MIX = (wet) => `#version 300 es
 precision highp float; in vec2 v; layout(location = 0) out vec4 o; layout(location = 1) out vec4 far; uniform sampler2D A, B, C, D, mir; uniform float w, t, rain, level; uniform vec4 rip[10], map; uniform vec3 cam, F, R, U; uniform vec2 tanv;
 ${wet ? WAVES : ''}
-vec4 fill(vec2 p) { vec4 s = vec4(0.); for (float l = 1.; l < 9.; l++) { s = textureLod(A, p, l) + textureLod(B, p, l); if (s.a > .25) break; } return s; }
+// what neither picture saw lies behind something: from what is round about, the far things, not the bright letters in front
+vec4 fill(vec2 p) {
+    vec4 s = vec4(0.); vec2 u = 1. / vec2(textureSize(A, 0)); for (float l = 3.; l < 50.; l *= 1.7) for (float i = 0.; i < 8.; i++) { vec2 q = p + vec2(cos(i * .785 + l), sin(i * .785 + l)) * l * u; vec4 a = texture(A, q), b = texture(B, q); if (a.a > .3) s += vec4(a.rgb / a.a, 1.) * exp(-50. * texture(C, q).g) / l; if (b.a > .3) s += vec4(b.rgb / b.a, 1.) * exp(-50. * texture(D, q).g) / l; }
+    if (s.a > 1e-12) return s / s.a; for (float l = 1.; l < 9.; l++) { s = textureLod(A, p, l) + textureLod(B, p, l); if (s.a > .25) break; } return s;
+}
 void main() {
     // close to something a picture could not see behind, lean on the other one, so no edge shows
     vec4 a = texture(A, v), b = texture(B, v), fa = texture(C, v), fb = texture(D, v); float W = w, x = a.a * (1. - W) * max(smoothstep(.45, 1., textureLod(A, v, 4.).a), .02), y = b.a * W * max(smoothstep(.45, 1., textureLod(B, v, 4.).a), .02);
     // one picture sees somebody whom the other one missed: the nearer thing is there
-    if (a.a > 0. && b.a > 0.) { y *= mix(1., .001, smoothstep(.04, .10, fa.g - fb.g * 1.25)); x *= mix(1., .001, smoothstep(.04, .10, fb.g - fa.g * 1.25)); }
+    if (a.a > 0. && b.a > 0.) { y *= mix(1., .001, smoothstep(.04, .10, fa.g - fb.g * 1.25) * smoothstep(.05, .3, a.a)); x *= mix(1., .001, smoothstep(.04, .10, fb.g - fa.g * 1.25) * smoothstep(.05, .3, b.a)); /* not where it is only stretched */ }
     far = (fa * x + fb * y) / max(x + y, 1e-4); vec4 s = (a.a > 0. ? a / a.a * x : vec4(0.)) + (b.a > 0. ? b / b.a * y : vec4(0.)); if (s.a < 1e-6) { s = a + b; if (s.a < .003) s = fill(v); } o = vec4(s.rgb / max(s.a, 1e-5), 1.);
 ${wet ? `
     if (far.a > .004) {
@@ -136,13 +142,13 @@ export class Keys {
     /** Both pictures, drawn from their tiles into the pair T: as they are, or mirrored in the road. */
     lay(T, use, flip, A = this.p[0], level = 0) {
         const { gl } = this; gl.useProgram(A.p); gl.uniform1f(A.u.flip, flip); gl.uniform1f(A.u.level, level); gl.enable(gl.DEPTH_TEST); gl.disable(gl.BLEND); gl.viewport(0, 0, T.w, T.h);
-        use.forEach((c, n) => { gl.bindFramebuffer(gl.FRAMEBUFFER, T[n].f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); for (const v of ['F', 'R', 'U']) gl.uniform3fv(A.u[v], c[v]); gl.uniform3fv(A.u.o, c.loc); gl.uniform2fv(A.u.tanv, c.tan); gl.uniform2fv(A.u.size, this.meta.size); if (A.u.mine) gl.uniform1f(A.u.mine, this.gain[SIGNS.indexOf(c.way) + 1] || 0); const b = c.big?.ok ? c.big : null, m = b ? c.fine : c.mesh; if (A.u.sharp) gl.uniform1f(A.u.sharp, b && c.sharp.length ? Math.min(1, (performance.now() - b.since) / 350) : 0);
+        use.forEach((c, n) => { gl.bindFramebuffer(gl.FRAMEBUFFER, T[n].f); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT); for (const v of ['F', 'R', 'U']) gl.uniform3fv(A.u[v], c[v]); gl.uniform3fv(A.u.o, c.loc); gl.uniform2fv(A.u.tanv, c.tan); gl.uniform2fv(A.u.size, this.meta.size); if (A.u.fine) gl.uniform1f(A.u.fine, 2 * T.w / this.cam.tan[0] / (this.cam.map?.[0] ?? 1) / this.meta.size[0] * c.tan[0]); if (A.u.mine) gl.uniform1f(A.u.mine, this.gain[SIGNS.indexOf(c.way) + 1] || 0); const b = c.big?.ok ? c.big : null, m = b ? c.fine : c.mesh; if (A.u.sharp) gl.uniform1f(A.u.sharp, b && c.sharp.length ? Math.min(1, (performance.now() - b.since) / 350) : 0);
             ALL.forEach((p, i) => { if (!(p in A.u)) return; gl.activeTexture(gl.TEXTURE0 + i); const t = p.slice(0, -1); gl.bindTexture(gl.TEXTURE_2D, i < PICS.length ? c.has.includes(p) ? c.slot[p] : this.none : b && c.sharp.includes(t) ? b[t] : this.none); }); gl.bindVertexArray(m.vao); gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, m.n); });
         gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.plain); T.forEach((q, n) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, q.t); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE2 + n); gl.bindTexture(gl.TEXTURE_2D, q.m); });
     }
     /** Draw into framebuffer `to` (linear light) as seen by `cam`. gain: the city's light, then each of SIGNS. water: { t, rain, rip, guest }; guest(framebuffer, w, h, nearness, level) adds to what the puddles show. */
     draw(to, w, h, cam, gain, water, xray = 0) {
-        const { gl } = this, [A, M, N, X] = this.p, here = [...cam.loc, ...cam.F]; this.size(w, h); this.gain = gain; const now = performance.now(), [a, b, c] = this.pool.filter(p => p.ok).map(p => [far(p.i, here, this.slack) + 5 * Math.max(0, 1 - (now - p.since) / 450), p.i]).sort((a, b) => a[0] - b[0]);      // a picture that has only just come in fades in
+        const { gl } = this, [A, M, N, X] = this.p, here = [...cam.loc, ...cam.F]; this.size(w, h); this.gain = gain; this.cam = cam; const now = performance.now(), [a, b, c] = this.pool.filter(p => p.ok).map(p => [far(p.i, here, this.slack) + 5 * Math.max(0, 1 - (now - p.since) / 450), p.i]).sort((a, b) => a[0] - b[0]);      // a picture that has only just come in fades in
         if (!a) return; this.level = Math.abs(cam.loc[0]) > 11.04 ? .15 : 0;
         // the second picture fades out before a third takes its place
         const e = 1e-4, D = c ? c[0] : (b || a)[0] * 1.6 + e, x = (1 - a[0] / (D + e)) / (a[0] + e), y = b ? Math.max(0, 1 - b[0] / (D + e)) / (b[0] + e) : 0, W = y / (x + y + 1e-9), use = [a[1], (b || a)[1]], level = this.level; this.use = use;
