@@ -7,7 +7,7 @@ const norm = a => { const l = Math.hypot(...a); return a.map(v => v / l); }, cro
 const WAIT = .32, BLEND = .35;      // seconds: the pause before the first step, and the change out of the live street, which is over by then
 export class Walk {
     /** street: a Street. meta: keys.json. ways: ways.json. fetched(name) -> the file. */
-    constructor(street, meta, { drips, ...ways }, fetched, opt = {}) { Object.assign(this, { st: street, opt, route: new Route(ways, opt.tall), keys: new Keys(street.gl, QUAD, meta, fetched, opt.phone ? 8 : 10), budget: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], look: [0, 0], aim: null, xray: 0, s: 0, slip: 0 }); this.still = new Float32Array(40); if (drips) this.drops = new Drops(street.gl, drips); this.tour = this.route.tour(); this.trip = this.tour.trip; }
+    constructor(street, meta, { drips, ...ways }, fetched, opt = {}) { Object.assign(this, { st: street, opt, route: new Route(ways, opt.tall), keys: new Keys(street.gl, QUAD, meta, fetched, opt.phone ? 8 : 10, opt.phone ? 3 : 4), budget: (opt.phone ? 2.2 : 3.8) * 1e6, most: (opt.phone ? 2.2 : 3.8) * 1e6, late: [], quick: 0, look: [0, 0], aim: null, xray: 0, s: 0, slip: 0 }); this.still = new Float32Array(40); if (drips) this.drops = new Drops(street.gl, drips); this.tour = this.route.tour(); this.trip = this.tour.trip; }
     /** The first pictures, so that whoever sets out does not wait. */
     async load() { await this.keys.near([this.trip.at(0), this.trip.at(3)]); if (this.dead || this.st.dead) return; this.warm(); this.ready = true; this.ahead(); }
     /** Where the walker is: { way, d }. */
@@ -17,7 +17,7 @@ export class Walk {
     onto(trip, s) { const a = this.pos; Object.assign(this, { trip, s }); const b = trip.at(s); this.gap = a.map((v, i) => v - b[i]); this.slip = 1; }
     /** Ask for what comes next. Whoever is led only needs what lies on the way; whoever strolls may turn round, or be drawn to a door nearby. */
     ahead() {
-        const { trip, s, leg } = this, dir = leg ? Math.sign(leg.b - leg.a) || 1 : this.speed < -.2 ? -1 : 1, p = [trip.at(s)], v = leg ? 0 : Math.abs(this.speed); this.keys.near([p[0], trip.at(s + Math.max(2.4, v * .5) * dir), trip.at(s + Math.max(5, v) * dir), trip.at(s + Math.max(7.5, v * 1.5) * dir)]).then(() => { if (Math.abs(this.speed) < 4) return this.keys.clear(leg ? [trip.at(s + 3 * dir), trip.at(s + 6 * dir)] : [this.pos, trip.at(this.s + 3 * dir)]); }).catch(() => {});      // what rushes past need not be sharp
+        const { trip, s, leg } = this, dir = leg ? Math.sign(leg.b - leg.a) || 1 : this.speed < -.2 ? -1 : 1, p = [trip.at(s)], v = leg ? 0 : Math.abs(this.speed); this.keys.near([p[0], trip.at(s + Math.max(2.4, v * .5) * dir), trip.at(s + Math.max(5, v) * dir), trip.at(s + Math.max(7.5, v * 1.5) * dir)]).then(() => { if (Math.abs(this.speed) < (this.opt.phone ? 4 : 5)) return this.keys.clear(leg ? [trip.at(s + 3 * dir), trip.at(s + 6 * dir)] : v < .5 ? [this.pos, trip.at(this.s + 3 * dir)] : [trip.at(this.s + v * .4 * dir), trip.at(this.s + (v * .4 + 2) * dir)]); }).catch(() => {});      // what rushes past need not be sharp
        
         for (let d = 2; d < (leg ? 60 : 36); d += 2) { p.push(trip.at(s + d * dir)); if (!leg && d < 9) p.push(trip.at(s - d * dir)); } const k = this.parked, w = this.route.ways[k]; if (w && k !== 'main' && Math.abs(this.speed) < 1) for (let q = w.len; q > 12; q -= 2) p.splice(4, 0, this.route.at(k, q));      // whoever stops at a shop may go in
         this.keys.plan(p);
@@ -90,6 +90,11 @@ export class Walk {
         const m = this.cam?.vp, r = [9, 9, -9, -9]; if (!m) return null;
         for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [z0, z1]) { const c = [0, 1, 3].map(i => m[i] * x + m[i + 4] * y + m[i + 8] * z + m[i + 12]); if (c[2] < .2) return null; const u = c[0] / c[2] / 2 + .5, v = c[1] / c[2] / 2 + .5; r[0] = Math.min(r[0], u); r[1] = Math.min(r[1], v); r[2] = Math.max(r[2], u); r[3] = Math.max(r[3], v); } return r;
     }
-    /** Fewer pixels when frames come late; the last pass (rain, grain, tone) always runs at the screen's own size. */
-    pace(ms) { if (this.fixed || this.time < .6) return; this.late.push(ms); if (this.late.length < 40) return; const m = this.late.sort((a, b) => a - b)[28]; this.late = []; if (m > Math.max(19, this.beat * 1.2) && this.budget > 6e5) this.budget = Math.min(this.budget, this.st.w * this.st.h) * .7; }
+    /** Fewer pixels while somebody walks and frames come late, and all of them again when they stand, when frames are quick enough after all, or after a while; the last pass (rain, grain, tone) always runs at the screen's own size. */
+    pace(ms) {
+        if (this.fixed || this.time < .6) return; const calm = !this.leg && Math.abs(this.speed) < .2; this.calm = calm ? (this.calm || 0) + ms : 0;
+        if (this.calm > 400 && this.budget < this.most) { this.budget = this.most; this.late = []; return; } this.late.push(ms); if (this.late.length < 40) return; const m = this.late.sort((a, b) => a - b)[28], all = this.st.w * this.st.h; this.late = [];
+        if (calm) { if (m > 60 && this.most > 6e5) this.budget = this.most = Math.min(this.most, all) * .7; return; }      // hardly moves even then: a chip like that is spared for good
+        if (m > Math.max(24, this.beat * 1.2)) { this.quick = 0; if (this.budget > 9e5) this.budget = this.run = Math.max(8e5, Math.min(this.run ?? 1e9, Math.min(this.budget, all) * .7)); } else if (this.run && this.run < all && m < Math.max(15, this.beat * 1.05) && ++this.quick > 5) { this.quick = -20; this.budget = this.run = this.run / .7; }
+    }
 }

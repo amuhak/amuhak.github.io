@@ -45,12 +45,22 @@ ${wet ? `
         float c = max(dot(-d, n), .01), h = sqrt(.8496 + c * c), f = (c - h) / (c + h), l = (h - 1.8496 * c) / (h + 1.8496 * c); o.rgb += texture(mir, clamp(q, vec2(.002), vec2(.998))).rgb * .5 * (f * f + l * l) * far.a;
     }` : ''}
 }`;
+/** Rows y to `to` of a picture into the texture that is bound. */
+const strip = (gl, m, w, y, to) => {
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); if (m.px) { gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, to - y, gl.RGBA, gl.UNSIGNED_BYTE, m.px, y * w * 4); return; }
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, to - y, gl.RGBA, gl.UNSIGNED_BYTE, m); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+};
 const far = (k, p, slack) => { const a = Math.acos(Math.min(1, k.F[0] * p[3] + k.F[1] * p[4] + k.F[2] * p[5])); return Math.hypot(k.loc[0] - p[0], k.loc[1] - p[1], k.loc[2] - p[2]) + 3.5 * a + 14 * Math.max(0, a - slack); };      // metres, how far one would have to turn, and how much of the view this picture would miss
 export class Keys {
     /** meta: keys.json. fetched(name) -> the file as an ArrayBuffer. room, big: how many small and how many sharp pictures fit in graphics memory. */
     constructor(gl, quad, meta, fetched, room = 8, big = 3) {
         Object.assign(this, { gl, meta, fetched, slack: .23, k: meta.keys.map(q => ({ ...q })), queue: [], busy: 0, pool: Array.from({ length: room }, () => ({ i: -1 })), bigs: Array.from({ length: big }, () => ({ i: null })) }); this.p = [program(gl, V, P), program(gl, quad, MIX(false)), program(gl, quad, MIX(true)), program(gl, V, N), program(gl, SCREEN, SHOW)]; this.p.forEach(p => p.check());
         this.none = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); const wait = this.wait = new Map(); this.unzip = new Worker(new URL('./tiles.js', import.meta.url)); this.unzip.onmessage = ({ data: d }) => { const [ok, no] = wait.get(d.id); wait.delete(d.id); d.error ? no(new Error(d.error)) : ok(d); };
+    }
+    /** A picture, ready for the graphics card: in Firefox its bare points, made by a worker. */
+    open(blob) {
+        if (!('mozInnerScreenX' in window) || this.plainly) return createImageBitmap(blob, PLAIN); const w = this.opener ??= Object.assign(new Worker(new URL('./pixels.js', import.meta.url)), { jobs: new Map(), n: 0, onmessage({ data: d }) { const [ok, no] = this.jobs.get(d.id); this.jobs.delete(d.id); d.error ? no(new Error(d.error)) : ok({ px: new Uint8Array(d.buffer), close() { this.px = null; } }); } });
+        return new Promise((ok, no) => { if (this.dead) return no(new Error('gone')); w.jobs.set(++w.n, [ok, no]); w.postMessage({ id: w.n, blob }); }).catch(e => { if (this.dead) throw e; this.plainly = true; return createImageBitmap(blob, PLAIN); });
     }
     /** The pictures nearest to a place [x, y, z, looking x, y, z], nearest first. */
     nearest(p, n = 3, of = this.k) { return of.map(k => [far(k, p, this.slack), k]).sort((a, b) => a[0] - b[0]).slice(0, n); }
@@ -84,10 +94,10 @@ export class Keys {
         try {
             if (free.i) free.i.big = null; Object.assign(free, { i: k, ok: false }); const { gl } = this;
             for (const t of k.sharp) {
-                const [w, h] = this.meta.big[t], m = await createImageBitmap(k.fine.pics[t], PLAIN), n = Math.max(1, Math.round(w * h / 1e6));
+                const [w, h] = this.meta.big[t], m = await this.open(k.fine.pics[t]), n = Math.max(1, Math.round(w * h / 1e6));
                 for (let i = 0; i < n; i++) {
                     const y = Math.round(h * i / n); await frame(); if (this.dead || free.i !== k) { m.close(); return; } gl.activeTexture(gl.TEXTURE0);
-                    if (!free[t]) { free[t] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y, w, Math.round(h * (i + 1) / n) - y, gl.RGBA, gl.UNSIGNED_BYTE, m); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);      // rows of the whole picture: Firefox hands over all of it for a cut-out one
+                    if (!free[t]) { free[t] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[t]); strip(gl, m, w, y, Math.round(h * (i + 1) / n));
                 } m.close(); await frame(); if (this.dead) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.generateMipmap(gl.TEXTURE_2D);
             }
             if (k.fine && free.i === k) { k.big = free; free.ok = true; free.since = performance.now(); } else free.i = null;
@@ -100,11 +110,11 @@ export class Keys {
         return Promise.all(want.map((k, at) => {
             if (k.slot) return k.slot.job; if (!k.loaded) return this.fetch(k).then(() => { if (!this.dead && this.wanted.includes(k)) return this.near(places); }); const free = pool.find(p => p.i < 0) || pool.find(p => !p.busy && !want.includes(p.i) && !this.use?.includes(p.i)) || want.slice(at + 1).reverse().map(q => q.slot).find(p => p && !p.busy && !this.use?.includes(p.i)); if (!free) return null;      // no place left: the picture needed last makes room, or the walk would wait for ever
             if (free.i !== -1) free.i.slot = null; Object.assign(free, { i: k, ok: false, busy: true }); k.slot = free;
-            return free.job = Promise.all(k.has.map(n => createImageBitmap(k.pics[n], PLAIN))).then(async m => {
+            return free.job = Promise.all(k.has.map(n => this.open(k.pics[n]))).then(async m => {
                 for (const [i, n] of k.has.entries()) {
                     if (this.dead) return; const [w, h] = this.meta.px[n], big = BIG.includes(n); gl.activeTexture(gl.TEXTURE0);
                     if (!free[n]) { free[n] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, big ? Math.floor(Math.log2(Math.max(w, h))) + 1 : 1, gl.RGBA8, w, h); if (big) this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[n]);
-                    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, m[i]); if (big) gl.generateMipmap(gl.TEXTURE_2D); m[i].close(); await new Promise(r => setTimeout(r, n === 'rest' ? 12 : 0));
+                    for (let y = 0, n = Math.max(1, Math.round(w * h / 1.1e6)), j = 1; j <= n; j++) { const to = Math.round(h * j / n); if (j > 1) { await frame(); if (this.dead) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, free[k.has[i]]); } strip(gl, m[i], w, y, to); y = to; } /* a strip a frame */ if (big) gl.generateMipmap(gl.TEXTURE_2D); m[i].close(); await new Promise(r => setTimeout(r, n === 'rest' ? 12 : 0));
                 } free.ok = true; free.busy = false; free.since = performance.now();
             }).catch(e => { Object.assign(free, { i: -1, busy: false }); k.slot = null; throw e; });
         }));
@@ -145,6 +155,6 @@ export class Keys {
     /** Lay the bare model over the finished picture. */
     show() { const { gl } = this, q = this.p[4]; if (!this.seen) return; gl.useProgram(q.p); gl.uniform1f(q.u.all, this.seen > .985 ? 1 : 0); [[this.xr.t, 'C'], [this.xr.m, 'W']].forEach(([t, n], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(q.u[n], i); }); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); }
     free() {
-        this.dead = true; this.unzip.terminate(); const { gl } = this; this.k.forEach(k => { if (k.mesh) this.drop(k); }); gl.deleteTexture(this.none); [...this.pool, ...this.bigs].forEach(p => PICS.forEach(n => p[n] && gl.deleteTexture(p[n]))); (this.all || []).forEach(q => { gl.deleteTexture(q.t); gl.deleteTexture(q.m); gl.deleteFramebuffer(q.f); }); (this.zs || []).forEach(z => gl.deleteRenderbuffer(z)); if (this.veil) gl.deleteTexture(this.veil); this.p.forEach(p => gl.deleteProgram(p.p));
+        this.dead = true; this.unzip.terminate(); this.opener?.terminate(); const { gl } = this; this.k.forEach(k => { if (k.mesh) this.drop(k); }); gl.deleteTexture(this.none); [...this.pool, ...this.bigs].forEach(p => PICS.forEach(n => p[n] && gl.deleteTexture(p[n]))); (this.all || []).forEach(q => { gl.deleteTexture(q.t); gl.deleteTexture(q.m); gl.deleteFramebuffer(q.f); }); (this.zs || []).forEach(z => gl.deleteRenderbuffer(z)); if (this.veil) gl.deleteTexture(this.veil); this.p.forEach(p => gl.deleteProgram(p.p));
     }
 }
