@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>Credits · Amulya Jain</title>
+        <meta name="description" content="What this site uses from other people." />
+        <meta name="theme-color" content="#070504" />
+        <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0706'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23ffd9a0'/%3E%3C/svg%3E" />
+    </head>
+    <body>
+        <picture class="street"><source type="image/avif" srcset="<%= require('./art/text/street-800.avif') %> 800w, <%= require('./art/text/street-1600.avif') %> 1600w" sizes="100vw" /><img src="<%= require('./art/text/street-1600.webp') %>" alt="" width="1600" height="304" /></picture>
+        <nav aria-label="Site"><a href="index.html">The street</a><a href="projects.html">Projects</a><a href="about.html">About</a><a href="https://github.com/amuhak" rel="me noopener">GitHub</a><a href="https://www.linkedin.com/in/amuhak" rel="me noopener">LinkedIn</a></nav>
+        <main class="credits">
+            <h1>Credits</h1>
+            <p class="lead">What this site uses from other people. Thank you.</p>
+            <article><h2>The street</h2><p>Modelled and rendered in <a href="https://www.blender.org/">Blender</a>, with some scanned surfaces and objects from <a href="https://polyhaven.com/">Poly Haven</a> (CC0).</p></article>
+            <article><h2>Sound</h2><p>Rain recorded by Joseph Sardin, <a href="https://bigsoundbank.com/">BigSoundBank</a> (CC0). The rest is made from noise.</p></article>
+            <article><h2>Type</h2><p><a href="https://github.com/rsms/inter">Inter</a>, <a href="https://github.com/notofonts/noto-cjk">Noto Sans CJK</a> and <a href="https://dejavu-fonts.github.io/">DejaVu Sans Mono</a>. The handwriting in the post office is EMS Bird by Sheldon B. Michaels and Windell H. Oskay, after <a href="https://github.com/googlefonts/bilbo">Bilbo</a>.</p></article>
+            <article><h2>Code</h2><p><a href="https://github.com/RenderKit/oidn-weights">Intel Open Image Denoise</a> takes the grain out of photos, through <a href="https://www.npmjs.com/package/oidn-webgpu">oidn-webgpu</a> by pissang.</p><p><a href="https://github.com/paulmillr/noble-post-quantum">noble-post-quantum</a> by Paul Miller signs the letters in the post office.</p></article>
+            <article><h2>Projects</h2><p>WordleSolver was built with <a href="https://github.com/ArshadRM">Arshad</a>. The cities in the counting house come from the <a href="https://github.com/gunnarmorling/1brc">One Billion Row Challenge</a> by Gunnar Morling. The ray tracer follows <a href="https://raytracing.github.io/">Ray Tracing in One Weekend</a> by Peter Shirley, Trevor David Black and Steve Hollasch.</p></article>
+            <p class="foot"><a href="licenses.txt">Full licence texts</a></p>
+        </main>
+    </body>
+</html>

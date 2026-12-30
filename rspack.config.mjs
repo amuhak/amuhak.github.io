@@ -5,10 +5,13 @@ import { createRequire } from 'node:module';
 import { rspack } from '@rspack/core';
 import { named } from './pictures.mjs';
 
-const ROOT = import.meta.dirname, HOME = 'https://www.amuhak.com/', PAGES = ['index', 'projects', 'about', 'traced', 'speed'];      // each is src/NAME.html with src/NAME.js
+const ROOT = import.meta.dirname, HOME = 'https://www.amuhak.com/', PAGES = ['index', 'projects', 'about', 'credits', 'traced', 'speed'];      // each is src/NAME.html with src/NAME.js
 
 /** The version, for the results of the speed test. */
 const version = () => { try { return (process.env.CF_PAGES_COMMIT_SHA || execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString()).trim().slice(0, 7); } catch { return ''; } };
+
+/** The licences of the code and the weights that go out with the site; they ask to be sent along. */
+const licences = () => [['oidn-webgpu', 'node_modules/oidn-webgpu/LICENSE'], ['Weights of Intel Open Image Denoise', 'src/art/live/oidn/LICENSE.txt'], ...['post-quantum', 'hashes', 'curves'].map(n => [`noble-${n}`, `node_modules/@noble/${n}/LICENSE`])].map(([name, file]) => `\n\n${'-'.repeat(60)}\n${name}\n\n${readFileSync(`${ROOT}/${file}`, 'utf8').trim()}\n`).join('');
 
 /** A page is text with JavaScript in it: <% code %>, or <%= value %>. In there, require() gives a picture's final address, or a module of the site. */
 function fill(text, require) {
@@ -61,7 +64,7 @@ export default {
     },
     plugins: [
         new rspack.DefinePlugin({ __BUILD__: JSON.stringify(version()) }),
-        new rspack.CopyRspackPlugin({ patterns: ['robots.txt', '_headers', 'src/app', 'src/404.html', 'src/fonts/licenses.txt'].map(from => ({ from, to: '.' })) }),      // without 404.html Cloudflare answers every missing file with the home page
+        new rspack.CopyRspackPlugin({ patterns: ['robots.txt', '_headers', 'src/app', 'src/404.html'].map(from => ({ from, to: '.' })).concat({ from: 'src/fonts/licenses.txt', to: '.', transform: fonts => `${fonts}${licences()}` }) }),      // without 404.html Cloudflare answers every missing file with the home page
         new Pages(),
         new rspack.NormalModuleReplacementPlugin(/[/]webnnUNet[.]js$/, `${ROOT}/src/live/no-webnn.js`),      // the noise remover's other engine, a third of its code
     ],

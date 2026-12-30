@@ -215,10 +215,11 @@ test('turning the window gives each room its other board, and the letter keeps i
 test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect(page.locator('#caption')).toHaveClass(/on/); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });
 
 test('every page says where it lives and what a link to it looks like, and scripts change their name with their content', async ({ request }) => {
-    for (const [file, url] of [['index', ''], ['projects', 'projects'], ['about', 'about'], ['traced', 'traced']]) {
-        const html = await (await request.get(`/${file}.html`)).text(); expect(html).toContain(`<link rel="canonical" href="https://www.amuhak.com/${url}">`); expect(html).toContain('content="https://www.amuhak.com/share.jpg"'); if (/projects|about/.test(file)) expect(html).not.toContain('<script'); else expect(html).toMatch(new RegExp(`<script data-cfasync="false"[^>]* src="${file}\\.[0-9a-f]{10}\\.bundle\\.js"`));
+    for (const [file, url] of [['index', ''], ['projects', 'projects'], ['about', 'about'], ['credits', 'credits'], ['traced', 'traced']]) {
+        const html = await (await request.get(`/${file}.html`)).text(); expect(html).toContain(`<link rel="canonical" href="https://www.amuhak.com/${url}">`); expect(html).toContain('content="https://www.amuhak.com/share.jpg"'); if (/projects|about|credits/.test(file)) expect(html).not.toContain('<script'); else expect(html).toMatch(new RegExp(`<script data-cfasync="false"[^>]* src="${file}\\.[0-9a-f]{10}\\.bundle\\.js"`));
     }
-    for (const f of ['share.jpg', 'licenses.txt']) expect((await request.get(`/${f}`)).status()).toBe(200);
+    expect((await request.get('/share.jpg')).status()).toBe(200); const text = await (await request.get('/licenses.txt')).text(); for (const who of ['Inter', 'pissang', 'Paul Miller', 'Apache License']) expect(text).toContain(who);
+    for (const p of ['about', 'projects']) expect(await (await request.get(`/${p}.html`)).text()).toContain('href="credits.html"');
 });
 test.describe('without JavaScript', () => {
     test.use({ javaScriptEnabled: false });
