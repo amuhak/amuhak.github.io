@@ -16,7 +16,7 @@ const HOME = 'https://www.amuhak.com/';
 class Head {
     apply(compiler) {
         compiler.hooks.compilation.tap('Head', c => HtmlWebpackPlugin.getHooks(c).afterTemplateExecution.tap('Head', d => {
-            for (const t of [...d.headTags, ...d.bodyTags]) if (t.tagName === 'script') t.attributes['data-cfasync'] = 'false';
+            for (const t of [...d.headTags, ...d.bodyTags]) if (t.tagName === 'script') t.attributes = { 'data-cfasync': 'false', ...t.attributes };      // Cloudflare only heeds it in front of src
             if (/name="robots" content="noindex/.test(d.html)) return d;
             const url = HOME + d.outputName.replace(/(index)?\.html$/, ''), title = d.html.match(/<title>([^<]+)/)[1], text = d.html.match(/name="description" content="([^"]+)/)[1], tag = (tagName, attributes) => ({ tagName, voidTag: true, attributes, meta: {} });
             const card = { 'og:type': 'website', 'og:url': url, 'og:title': title, 'og:description': text, 'og:image': `${HOME}share.jpg`, 'og:image:width': '1200', 'og:image:height': '630', 'og:image:alt': 'A rainy neon street at night. A sign over it reads Amulya Jain.' };

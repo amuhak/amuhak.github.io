@@ -216,7 +216,7 @@ test('nothing on the street can be selected as text', async ({ page }) => { awai
 
 test('every page says where it lives and what a link to it looks like, and scripts change their name with their content', async ({ request }) => {
     for (const [file, url] of [['index', ''], ['projects', 'projects'], ['about', 'about'], ['traced', 'traced']]) {
-        const html = await (await request.get(`/${file}.html`)).text(); expect(html).toContain(`<link rel="canonical" href="https://www.amuhak.com/${url}">`); expect(html).toContain('content="https://www.amuhak.com/share.jpg"'); expect(html).toMatch(new RegExp(`src="${file}\\.[0-9a-f]{10}\\.bundle\\.js" data-cfasync="false"`));
+        const html = await (await request.get(`/${file}.html`)).text(); expect(html).toContain(`<link rel="canonical" href="https://www.amuhak.com/${url}">`); expect(html).toContain('content="https://www.amuhak.com/share.jpg"'); expect(html).toMatch(new RegExp(`<script data-cfasync="false"[^>]* src="${file}\\.[0-9a-f]{10}\\.bundle\\.js"`));
     }
     for (const f of ['share.jpg', 'licenses.txt']) expect((await request.get(`/${f}`)).status()).toBe(200);
 });
