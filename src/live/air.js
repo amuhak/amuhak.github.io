@@ -9,18 +9,22 @@ function nearest(p, a, u, v) {
 export class Air {
     /** dist: the standpoint's distances (eye.js); box: as far as the camera may go, lowest and highest corner; root: where the tree starts */
     constructor(data, view, dist, box, root = data.root) { Object.assign(this, { N: data.nodes, T: data.tris, view, dist, box, root }); }
-    /** The same for a street in blocks, which knows its free air. */
-    in(W) { Object.assign(this, { N: W.nodes, T: W.tris, dist: null, box: W.box, root: W.root, may: p => W.may(p) }); }
+    /** What hangs on node i (worker.js says how it is laid out): f gets each child's box in metres, lowest and highest corner, and where it leads; below zero: -1 - eight times the first triangle, less how many. */
+    kids(i, f) {
+        const { N, view: { lo, step } } = this, o = i * 16, at = [N[o] & 65535, N[o] >>> 16, N[o + 1] & 65535], w = [N[o + 1] >>> 16, N[o + 2] & 65535, N[o + 2] >>> 16], n = N[o + 3] >>> 20; let t = N[o + 4];
+        for (let c = 0; c < 6; c++) { const k = N[o + 5] >>> c * 4 & 15, a = [0, 0, 0], b = [0, 0, 0]; if (c >= n && !k) continue; for (let e = 0; e < 3; e++) { const l = c < 4 ? N[o + 6 + e] >>> c * 8 & 255 : N[o + 12 + e] >>> (c - 4) * 8 & 255, h = c < 4 ? N[o + 9 + e] >>> c * 8 & 255 : N[o + 12 + e] >>> (c - 2) * 8 & 255; a[e] = lo[e] + (at[e] + l * w[e] / 128) * step[e]; b[e] = lo[e] + (at[e] + h * w[e] / 128) * step[e]; } f(a, b, c < n ? (N[o + 3] & 0xfffff) + c : -1 - t * 8 - k); t += k; }
+    }
+    /** Triangle i: a corner and the two sides from there. */
+    tri(i) { const { T, view: { lo, step } } = this, o = i * 8, v = [T[o] & 65535, T[o] >>> 16, T[o + 1] & 65535, T[o + 1] >>> 16, T[o + 2] & 65535, T[o + 2] >>> 16, T[o + 3] & 65535, T[o + 3] >>> 16, T[o + 4] & 65535], s = k => [0, 1, 2].map(e => (v[k * 3 + e] - v[e]) * step[e]); return [[0, 1, 2].map(e => lo[e] + v[e] * step[e]), s(1), s(2)]; }
     /** How far it is to the first triangle between a and b, else Infinity. */
     ray(p, d, a = 0, b = Infinity) {
-        const { N, T } = this, v = d.map(c => 1 / ((c >= 0 ? 1 : -1) * Math.max(Math.abs(c), 1e-8))), st = []; let k = this.root, best = b;
-        for (;;) {
-            if (k >= 0) {
-                const o = k * 16, near = q => { let n = a, f = best; for (let i = 0; i < 3; i++) { const x = (N[q + i] - p[i]) * v[i], y = (N[q + 4 + i] - p[i]) * v[i]; n = Math.max(n, Math.min(x, y)); f = Math.min(f, Math.max(x, y)); } return n <= f ? n : Infinity; }, x = near(o), y = near(o + 8), i = N[o + 3], j = N[o + 7];
-                if (x < Infinity && y < Infinity) { st.push(y < x ? i : j); k = y < x ? j : i; continue; } if (x < Infinity) { k = i; continue; } if (y < Infinity) { k = j; continue; }
-            } else for (let q = -k - 1, i = q >> 3, e = i + (q & 7); i <= e; i++) { const o = i * 12, e1 = T.subarray(o + 4, o + 7), e2 = T.subarray(o + 8, o + 11), h = cross(d, e2), c = dot(e1, h); if (Math.abs(c) < 1e-12) continue; const w = [p[0] - T[o], p[1] - T[o + 1], p[2] - T[o + 2]], x = dot(w, h) / c; if (x < 0 || x > 1) continue; const m = cross(w, e1), y = dot(d, m) / c; if (y < 0 || x + y > 1) continue; const t = dot(e2, m) / c; if (t > a && t < best) best = t; }
-            if (!st.length) return best < b ? best : Infinity; k = st.pop();
+        const v = d.map(c => 1 / ((c >= 0 ? 1 : -1) * Math.max(Math.abs(c), 1e-8))), st = [[a, this.root]]; let best = b;
+        while (st.length) {
+            const [near, k] = st.pop(); if (near > best) continue;
+            if (k >= 0) { const go = []; this.kids(k, (l, h, to) => { let n = a, f = best; for (let i = 0; i < 3; i++) { const x = (l[i] - p[i]) * v[i], y = (h[i] - p[i]) * v[i]; n = Math.max(n, Math.min(x, y)); f = Math.min(f, Math.max(x, y)); } if (n <= f) go.push([n, to]); }); st.push(...go.sort((x, y) => y[0] - x[0])); continue; }
+            for (let i = -1 - k >> 3, e = i + (-1 - k & 7); i < e; i++) { const [o, e1, e2] = this.tri(i), h = cross(d, e2), c = dot(e1, h); if (Math.abs(c) < 1e-12) continue; const w = sub(p, o), x = dot(w, h) / c; if (x < 0 || x > 1) continue; const m = cross(w, e1), y = dot(d, m) / c; if (y < 0 || x + y > 1) continue; const t = dot(e2, m) / c; if (t > a && t < best) best = t; }
         }
+        return best < b ? best : Infinity;
     }
     /** What the picture shows along a ray, as the shader's find() sees it: the standpoint's own picture first, the mesh where that one cannot see. */
     seen(o, d) {
@@ -32,17 +36,17 @@ export class Air {
     }
     /** p moved out of everything that is nearer than the camera is wide. */
     out(p) {
-        const { N, T, box: [lo, hi] } = this;
+        const { box: [lo, hi] } = this;
         for (let turn = 0; turn < 5; turn++) {
-            let best = R * R, c = null, tri = 0; const st = [this.root], gap = q => { let s = 0; for (let i = 0; i < 3; i++) { const d = Math.max(N[q + i] - p[i], 0, p[i] - N[q + 4 + i]); s += d * d; } return s < best; };
-            while (st.length) { const k = st.pop(); if (k >= 0) { const o = k * 16; if (gap(o)) st.push(N[o + 3]); if (gap(o + 8)) st.push(N[o + 7]); continue; } for (let q = -k - 1, i = q >> 3, e = i + (q & 7); i <= e; i++) { const o = i * 12, x = nearest(p, T.subarray(o, o + 3), T.subarray(o + 4, o + 7), T.subarray(o + 8, o + 11)), w = sub(p, x), s = dot(w, w); if (s < best) { best = s; c = x; tri = o; } } }
-            if (!c) break; let w = sub(p, c), l = Math.sqrt(best); if (l < 1e-4) { w = cross(T.subarray(tri + 4, tri + 7), T.subarray(tri + 8, tri + 11)); l = Math.hypot(...w) || 1; } p = on(c, w, (R + 1e-3) / l);
+            let best = R * R, c = null, on_ = null; const st = [this.root];
+            while (st.length) { const k = st.pop(); if (k >= 0) { this.kids(k, (l, h, to) => { let s = 0; for (let i = 0; i < 3; i++) { const d = Math.max(l[i] - p[i], 0, p[i] - h[i]); s += d * d; } if (s < best) st.push(to); }); continue; } for (let i = -1 - k >> 3, e = i + (-1 - k & 7); i < e; i++) { const t = this.tri(i), x = nearest(p, ...t), w = sub(p, x), s = dot(w, w); if (s < best) { best = s; c = x; on_ = t; } } }
+            if (!c) break; let w = sub(p, c), l = Math.sqrt(best); if (l < 1e-4) { w = cross(on_[1], on_[2]); l = Math.hypot(...w) || 1; } p = on(c, w, (R + 1e-3) / l);
         }
         return p.map((v, i) => Math.min(hi[i], Math.max(lo[i], v)));
     }
     /** From p by d, in steps too short to pass through anything; along a wall it slides. Where there is no room it stays. */
     go(p, d) {
         const n = Math.max(1, Math.ceil(Math.hypot(...d) / (R * .5))), s = d.map(v => v / n);
-        for (let i = 0; i < n; i++) { const q = this.out(on(p, s, 1)), w = sub(q, p), l = Math.hypot(...w); if (l > R || l > 1e-6 && this.ray(p, w.map(v => v / l), 0, l) < l || this.may && !this.may(q)) return p; p = q; } return p;
+        for (let i = 0; i < n; i++) { const q = this.out(on(p, s, 1)), w = sub(q, p), l = Math.hypot(...w); if (l > R || l > 1e-6 && this.ray(p, w.map(v => v / l), 0, l) < l) return p; p = q; } return p;
     }
 }

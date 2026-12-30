@@ -52,7 +52,7 @@ export class Walk {
         const w = this.route.ways[way], a = this.pos; let P;
         if (d === 'out') { const { trip, stops } = this.tour, q = stops.find(s => s.way === way); P = this.route.leave(way, trip, q.b + .6); } else P = this.route.path(this.here, { way, d: d === 'room' ? w.len : d }, a);
         const g = P[0].map((v, i) => i < 10 ? a[i] - v : 0), far = 3 + 2.5 * Math.hypot(...g.slice(0, 6)); let m = 0; P = P.map((p, i) => { if (i) m += Math.hypot(...[0, 1, 2].map(j => p[j] - P[i - 1][j])); const k = 1 - smooth(m / far); return k > 0 ? p.map((v, j) => v + g[j] * k) : p; });      // from where the walker is onto that line, over the first metres
-        this.trip = new Trip(P, 1.5); this.s = 0; this.slip = 0; const l = this.trip.len; this.leg = { a: 0, b: l, p: 0, to: d === 'room' ? 'room' : way === 'main' && !d ? 'street' : 'stay', way, secs: Math.max(1.4, Math.min(12, l / pace)) }; this.skip = false; this.ahead(); return this;
+        this.trip = new Trip(P, 1.5); this.s = 0; this.slip = 0; const l = this.trip.len; this.leg = { a: 0, b: l, p: 0, to: d === 'room' ? 'room' : way === 'main' && !d ? 'street' : 'stay', way, secs: Math.max(1.4, Math.min(12, l / pace)) }; this.skip = false; this.arrived = 0; this.end = null; this.ahead(); return this;      // whoever turns round while the next view is already fading in is walking again
     }
     /** Stand here; from now on the visitor does the walking (push, step): on down the street, or back to the opening view. */
     stay() {

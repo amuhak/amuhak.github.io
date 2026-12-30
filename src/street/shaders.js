@@ -70,35 +70,70 @@ vec2 aside(vec2 p) {
 void main() {
     vec2 p0 = v * map.xy + map.zw, p = aside(p0); vec4 A = texture(aux, p); float dry = A.b, road = veil > 0. ? 0. : max(A.r, .10 * dry), Z = exp2((A.g - .2) * 10.);
     vec2 g = p;
+#ifndef SOFT
     if (road > .01) {
         vec3 d = ray(p); float k = cam.z / max(-d.z, 1e-4); vec2 w = cam.xy + d.xy * k; vec2 s = slope(w, k) * wet;
         // beyond a few metres single waves are smaller than a pixel: what is left is a restless vertical smear
         float far = smoothstep(2., 14., k); s.y += (noise(vec2(p.x * 260., p.y * 900. - t * 1.6)) - .5) * .0025 * far * wet;
         vec3 n = normalize(vec3(-s, 1.)), r = reflect(d, n); r.z = max(r.z, 2e-3); g = mix(p, unray(vec3(r.xy, -r.z)), road); g = clamp(g, vec2(.002), vec2(.998));
     }
-    vec3 c = texture(scene, g).rgb; if (texture(aux, g).b < .5 * dry) c = texture(scene, p).rgb;
+#endif
+    vec3 c = texture(scene, g).rgb;
+#ifndef SOFT
+    if (texture(aux, g).b < .5 * dry) c = texture(scene, p).rgb;
     if (dry > .5 && rain > 0.) c += splash(p, veil > 0. ? A.a : A.r, veil > 0. && dry < .9 ? .15 : 0.) * (texture(wide, p).rgb * .9 + .004);
+#endif
     vec3 b = texture(glow, p).rgb, W = texture(wide, p).rgb;
     c += b * .045 + W * .010;
     float mist = noise(vec2(p.x * 3. - t * .05, p.y * 6. + t * .02)) * noise(vec2(p.x * 7. + t * .07, p.y * 11.)); c += W * mist * (veil > 0. ? A.r : smoothstep(8., 60., Z) * (1. - dry)) * .11;
+#ifndef SOFT
     if (rain > 0.) { vec2 q = vec2(p0.x * tanv.x / tanv.y, p0.y); vec3 L = W * .55 + b * .35 + .0015; c += L * (streaks(q, 1.6, 3.) * .5 + streaks(q, 3.2, 5.) * .8 + streaks(q, 6., 9.) + (streaks(q, 11., 11.) + streaks(q, 11., 23.)) * .8); }
+#endif
     vec2 e = v - .5; c *= 1. - dot(e, e) * .8;
     vec3 x = clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.); x = texture(tone, x * (16. / 17.) + .5 / 17.).rgb;
     if (map.y + map.w > 1.) x *= smoothstep(1., .93, p0.y);
+#ifdef SOFT
+    o = vec4(x, 1.);
+#else
     float n = h1(gl_FragCoord.xy + fract(t * 7.13) * 911.) + h1(gl_FragCoord.xy + fract(t * 5.31) * 577. + 31.) - 1.;
     o = vec4((x + n * (.0035 + grain * sqrt(x) * (1. - x * .5))) * fade, 1.);
+#endif
 }`;
 
+const DECODE = `vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; }
+vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+`;
 // A room: its own light, plus the light of a plain white screen (rendered apart) times whatever the screen shows now. Paper is lit by the room instead.
 export const ROOM = `#version 300 es
-precision highp float; in vec2 v; out vec4 o; uniform sampler2D base, live, s0, s1, s2, s3; uniform mat3 h0, h1, h2, h3; uniform vec4 kind; uniform float gain, spill;
-vec3 dec(vec3 x) { return (exp(x * 6.867974) - 1.) / 80.; }
-vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
-void main() {
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D base, live, s0, s1, s2, s3; uniform mat3 h0, h1, h2, h3; uniform vec4 kind; uniform float gain, spill, part;
+${DECODE}void main() {
     vec3 b = dec(texture(base, v).rgb), l = dec(texture(live, v).rgb) * gain, tint = vec3(0.); float sum = 1e-5, hit = 0.; vec3 on = vec3(0.), ink = vec3(1.);
-#define SURFACE(S, M, K) if (K > 0.) { vec3 q = M * vec3(v, 1.); vec2 u = q.xy / q.z, c = clamp(u, 0., 1.), dx = dFdx(u), dy = dFdy(u); float d = distance(u, c); \\
+#define SURFACE(S, M, K) if (K > 0.) { vec3 q = M * vec3(v, 1.); vec2 u = q.xy / q.z, c = clamp(u, 0., 1.), dx = dFdx(u) * part, dy = dFdy(u) * part; float d = distance(u, c); \\
         if (d == 0.) { vec3 x = lin(textureGrad(S, u, dx, dy).rgb); if (K > 1.5) { b *= x; ink = x; } else { hit = 1.; on = l * x; } } \\
         else if (K < 1.5) { float w = 1. / (.03 + d * d); tint += lin(textureLod(S, mix(c, vec2(.5), .25), 6.5).rgb) * w; sum += w; } }
     SURFACE(s0, h0, kind.x) SURFACE(s1, h1, kind.y) SURFACE(s2, h2, kind.z) SURFACE(s3, h3, kind.w)
     o = vec4(b + (hit > 0. ? on : l * tint / sum * spill * ink), 1.);
+}`;
+// A room on a device that cannot keep up. SOFT is the last pass of any other room, without rain, road and grain, drawn small. WORDS draws what is there to be read into it, at the screen's own size, straight from its canvas and only where it lies, so that it loses nothing (1.1: at full size it goes through one more picture on its way, which is a little softer). GRAIN brings that to the screen; most frames are nothing else.
+export const SOFT = FRAME.replace('precision', '#define SOFT\nprecision');
+export const GRAIN = `#version 300 es
+precision highp float; in vec2 v; out vec4 o; uniform sampler2D page; uniform float t, grain, fade;
+float h1(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+void main() { vec3 x = texture(page, v).rgb; float n = h1(gl_FragCoord.xy + fract(t * 7.13) * 911.) + h1(gl_FragCoord.xy + fract(t * 5.31) * 577. + 31.) - 1.; o = vec4((x + n * (.0035 + grain * sqrt(x) * (1. - x * .5))) * fade, 1.); }`;
+export const WORDS_V = `#version 300 es
+precision highp float; out vec2 v; out vec4 q, q0, q1, q2, q3; uniform vec4 box[2]; uniform mat3 h, h0, h1, h2, h3; uniform vec3 z;
+void main() { int i = gl_VertexID ^ (gl_VertexID >> 1); v = (i & 1) == 0 ? box[i >> 1].xy : box[i >> 1].zw; gl_Position = vec4(v * 2. - 1., 0., 1.); vec3 p = vec3(v, 1.); q = vec4(h * p, dot(z, p)); q0.xyz = h0 * p; q1.xyz = h1 * p; q2.xyz = h2 * p; q3.xyz = h3 * p; }`;
+export const WORDS = `#version 300 es
+precision highp float; precision highp sampler3D;
+in vec2 v; in vec4 q, q0, q1, q2, q3; out vec4 o; uniform sampler2D soft, own, base, live, glow, wide, s0, s1, s2, s3; uniform sampler3D tone; uniform vec4 map, kind; uniform vec2 aside; uniform float gain, spill, paper, k;
+${DECODE}void main() {
+    vec2 u = q.xy / q.z, dx = dFdx(u), dy = dFdy(u), m = min(u, 1. - u) / (abs(dx) + abs(dy)), p0 = v * map.xy + map.zw, p = p0 + aside * q.w, e = v - .5;
+    vec3 i = lin(textureGrad(own, u, dx * 1.1, dy * 1.1).rgb), l = dec(texture(live, p).rgb) * gain, c = dec(texture(base, p).rgb);
+    if (paper > 0.) {      // lit by the screens around it, as in ROOM
+        vec3 tint = vec3(0.); float sum = 1e-5;
+#define SCREEN(Q, S, K) if (K > 0. && K < 1.5) { vec2 u = Q.xy / Q.z, c = clamp(u, 0., 1.); float d = distance(u, c), w = 1. / (.03 + d * d); tint += lin(textureLod(S, mix(c, vec2(.5), .25), 6.5).rgb) * w; sum += w; }
+        SCREEN(q0, s0, kind.x) SCREEN(q1, s1, kind.y) SCREEN(q2, s2, kind.z) SCREEN(q3, s3, kind.w) c = (c + l * tint / sum * spill) * i;
+    } else c += l * i;
+    c = (c + texture(glow, p).rgb * .045 + texture(wide, p).rgb * .010) * (1. - dot(e, e) * .8); c = texture(tone, clamp(log(1. + max(c, 0.) * 80.) / 6.867974, 0., 1.) * (16. / 17.) + .5 / 17.).rgb;
+    if (map.y + map.w > 1.) c *= smoothstep(1., .93, p0.y); o = vec4(mix(texture(soft, v).rgb, c, clamp(min(m.x, m.y) * k, 0., 1.)), 1.);      // its edge goes over into the surroundings
 }`;

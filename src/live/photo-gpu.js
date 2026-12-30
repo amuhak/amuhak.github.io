@@ -1,11 +1,10 @@
 // Photo mode through WebGPU: the page's paths, started from a lens that can stand anywhere near the standpoint. photo-gl.js says the same in WebGL.
-import { FEW, HIGH, LIGHT, MIX, QUAD, SCENE, SHOW, SLOT, WIDE, bound } from './gpu.js';
+import { FEW, HIGH, LIGHT, MIX, QUAD, SHOW, WIDE, bound } from './gpu.js';
 import { camera } from './cam.js';
-// street: the street in blocks (blocks.js), whose triangles know their own textures; else today's pictures from one standpoint.
-const START = street => `
+const START = `
 struct Shot { stand: vec3f, lens: f32, focus: f32, dark: f32, wide: u32, spare: u32, part: vec2u }
 @group(0) @binding(15) var<uniform> S: Shot;
-fn bytes(v: f32) -> vec3f { return vec3f((vec3u(u32(v)) >> vec3u(16u, 8u, 0u)) & vec3u(255u)) / 255.; }
+fn bytes(v: u32) -> vec3f { return vec3f((vec3u(v) >> vec3u(16u, 8u, 0u)) & vec3u(255u)) / 255.; }
 struct Skin { kd: vec3f, ks: vec3f, N: vec3f, M: vec3f, e: vec3f }      // colour, gloss, normal, (roughness, varnish, its roughness), glow
 fn cubed(p: vec3f) -> i32 { let g = clamp(vec3i(floor((p - V.corner) / V.cube)), vec3i(0), V.cells - 1); return (g.z * V.cells.y + g.y) * V.cells.x + g.x; }
 /** Light that the haze along a ray sends to its start, from anywhere: the ray in stretches of four metres, each with the lamps of the cube it passes through. Four are looked at, one lamp is asked. */
@@ -15,14 +14,7 @@ fn mist(p: vec3f, d: vec3f, len: f32) -> vec3f {
     let x = p + d * t; let o = lamp(i, x); if (lum(o.e) <= 0.) { continue; } let c = dot(o.l, d); let e = o.e * V.sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * c, 1.5)) * exp(-V.sigma * (t + o.d)); let u = lum(e); let v = u / (pdf * w.y); whole += v; if (rnd() * whole < v) { best = u; f = e; L = o.l; far = o.d; P = x; } }
     if (best <= 0. || ray(P, L, .02, far * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
 }
-${street ? `@group(0) @binding(16) var pa: texture_2d_array<f32>; @group(0) @binding(17) var pb: texture_2d_array<f32>; @group(0) @binding(18) var pc: texture_2d_array<f32>; @group(0) @binding(19) var pd: texture_2d_array<f32>;
-fn find(o: vec3f, d: vec3f) -> vec3i { return vec3i(0, 0, select(2, 1, ray(o, d, .02, 400., V.root, false))); }
-/** What a triangle is made of at p: its chart lies flat behind the triangles and says where in the pages that is. A texel around it by chance, over many paths that is a smooth picture. */
-fn skin(R: Tri, p: vec3f, N: vec3f) -> Skin {
-    let C = tris[i32(-R.v.w) - 1]; let q = vec2f(dot(C.v.xyz, p) + C.v.w, dot(C.e1.xyz, p) + C.e1.w) + vec2f(rnd(), rnd()) - .5; let t = clamp(vec2i(floor(q)), vec2i(0), vec2i(textureDimensions(pa)) - 1); let k = i32(C.e2.x); var a = textureLoad(pa, t, k, 0).rgb; a *= a; let b = textureLoad(pb, t, k, 0).rgb; let c = textureLoad(pc, t / 2, k, 0).rgb;
-    let f = b.xy * 2. - 1.; var n = vec3f(f, 1. - abs(f.x) - abs(f.y)); if (n.z < 0.) { n = vec3f((1. - abs(f.yx)) * select(vec2f(-1.), vec2f(1.), f >= vec2f(0.)), n.z); } n = normalize(n); if (dot(n, N) < 0.) { n = -n; }
-    var e = vec3f(0.); if (C.e2.y >= 0. && !(S.dark > 0. && ((u32(R.e2.w) >> 9u) & 1u) == 1u)) { e = dec(textureLoad(pd, t, i32(C.e2.y), 0).rgb); } return Skin(a * (1. - c.r), mix(vec3f(.04), a, c.r), n, vec3f(b.b, c.g, c.b), e);
-}` : `@group(0) @binding(16) var mask: texture_2d<f32>;
+@group(0) @binding(16) var mask: texture_2d<f32>;
 fn nigh(t: vec2i) -> f32 { let z = textureLoad(dist, t, 0).r; return select(0., 1. / z, z > 0.); }
 /** What a ray meets first: x, y a point of the standpoint's picture and z = 0; z = 1: the mesh (then hit, T, E1 and E2 say where); z = 2: nothing. It walks along the ray through that picture, which knows the street far better than the mesh, and asks the mesh only where the picture cannot see. */
 fn find(o: vec3f, d: vec3f) -> vec3i {
@@ -41,21 +33,21 @@ fn find(o: vec3f, d: vec3f) -> vec3i {
 /** What a point of the standpoint's picture sends out by itself, unless it is a sign and they are off. */
 fn shine(t: vec2i) -> vec3f { if (S.dark > 0. && textureLoad(mask, t / 2, 0).r > .5) { return vec3f(0.); } return dec4(textureLoad(emit, t, 0)); }
 /** What a triangle is made of. */
-fn skin(R: Tri, p: vec3f, N: vec3f) -> Skin { let a = bytes(R.v.w); return Skin(a * a, vec3f(0.), N, vec3f(1., 0., 1.), dec(bytes(R.e1.w))); }`}
+fn skin(R: vec4u, N: vec3f) -> Skin { let a = bytes(R.y); return Skin(a * a, vec3f(0.), N, vec3f(1., 0., 1.), dec(bytes(R.z))); }
 `;
-const PATH = street => `fn path(q: vec2u) -> vec3f {
+const PATH = `fn path(q: vec2u) -> vec3f {
     s = (q.x * 1973u + q.y * 9277u + job.n * 26699u) | 1u; rnd(); s ^= q.y * 2654435769u + q.x * 3812015801u + job.n * 1597334677u; rnd(); var sum = vec3f(0.); var k = vec3f(1.); let sigma = V.sigma;
-    ${street ? 'let px = 1.;' : 'let ms = vec2f(textureDimensions(col)); let px = max(vec2f(1.), V.size / V.vtan * V.tanv / ms);'} let v = (vec2f(q) + .5 + (vec2f(rnd(), rnd()) - .5) * px) / V.size * 2. - 1.; var d = V.vF + V.vR * v.x * V.vtan.x + V.vU * v.y * V.vtan.y; var o = S.stand;
+    let ms = vec2f(textureDimensions(col)); let px = max(vec2f(1.), V.size / V.vtan * V.tanv / ms); let v = (vec2f(q) + .5 + (vec2f(rnd(), rnd()) - .5) * px) / V.size * 2. - 1.; var d = V.vF + V.vR * v.x * V.vtan.x + V.vU * v.y * V.vtan.y; var o = S.stand;
     if (S.lens > 0.) { let r = S.lens * sqrt(rnd()); let a = 2. * PI * rnd(); let l = V.vR * r * cos(a) + V.vU * r * sin(a); o += l; d = d * S.focus - l; } d = normalize(d);      // a thin lens: whatever lies in the plane of focus stays where it is
-    let w = find(o, d); let t = w.xy; let mesh = w.z == 1; var N = vec3f(0., 0., 1.); var R = tris[0]; var len = V.far; if (mesh) { N = normalize(cross(E1, E2)); R = tris[hit]; len = T; } ${street ? '' : 'else if (w.z == 0) { d = V.eye + toward(t) * textureLoad(dist, t, 0).r - o; len = length(d); d /= len; }'} let gone = w.z == 2${street ? '' : ' || distance(o + d * len, V.eye) > V.far'}; if (gone) { len = V.far; }
+    let w = find(o, d); let t = w.xy; let mesh = w.z == 1; var N = vec3f(0., 0., 1.); var R = vec4u(0u); var len = V.far; if (mesh) { N = normalize(cross(E1, E2)); R = tri(u32(hit), 1u); len = T; } else if (w.z == 0) { d = V.eye + toward(t) * textureLoad(dist, t, 0).r - o; len = length(d); d /= len; } let gone = w.z == 2 || distance(o + d * len, V.eye) > V.far; if (gone) { len = V.far; }
     // shop windows: a pane in front of what is behind it
     var pane = false; var p = o;
     if (V.glass >= 0 && ray(o, d, .05, len - .01, V.glass, false)) { let g = normalize(cross(E1, E2)); let c = abs(dot(g, d)); var f = .04 + .96 * pow(1. - c, 5.); f = min(1., 2. * f / (1. + f)); let pick = clamp(f * 3., .25, .9); if (rnd() < pick) { pane = true; k *= f / pick; len = T; p = o + d * T; d = reflect(d, g); p += d * .01; } else { k *= (1. - f) / (1. - pick); } }
     var d0 = d; if (pane) { d0 = normalize(p - o); } sum += k * few(mist(o, d0, len), 6.); if (!pane) { sum += k * V.glow / sigma * (1. - exp(-sigma * len)); } k *= exp(-sigma * len); var sharp = pane; var e = .01;
     if (!pane) {
         if (gone) { return sum + k * sky(d); } var kd: vec3f; var ks = vec3f(0.); var M = vec3f(1., 0., 1.);
-        if (dot(N, d) > 0. && mesh) { N = -N; } if (mesh) { let q = skin(R, o + d * len, N); kd = q.kd; ks = q.ks; N = q.N; M = q.M; if (dot(N, d) > 0.) { N = normalize(N - 1.02 * dot(N, d) * d); } sum += k * q.e; }
-        ${street ? '' : `else { kd = textureLoad(col, t, 0).rgb; ks = textureLoad(gls, t, 0).rgb; N = bent(t); M = textureLoad(mat, t, 0).rgb; kd *= kd; ks *= ks; if (dot(N, d) > 0.) { N = normalize(N - 1.02 * dot(N, d) * d); } sum += k * shine(t); var K = textureLoad(thr, vec2i((vec2f(t) + .5) / ms * vec2f(textureDimensions(thr))), 0).rgb; K *= K; let thin = lum(K); if (thin > .004) { let a = thin / (thin + lum(kd) + lum(ks)); if (rnd() < a) { N = -N; kd = K / a; ks = vec3f(0.); } else { kd /= 1. - a; ks /= 1. - a; } } }`}      // an umbrella lets light through
+        if (dot(N, d) > 0. && mesh) { N = -N; } if (mesh) { let q = skin(R, N); kd = q.kd; ks = q.ks; N = q.N; M = q.M; if (dot(N, d) > 0.) { N = normalize(N - 1.02 * dot(N, d) * d); } sum += k * q.e; }
+        else { kd = textureLoad(col, t, 0).rgb; ks = textureLoad(gls, t, 0).rgb; N = bent(t); M = textureLoad(mat, t, 0).rgb; kd *= kd; ks *= ks; if (dot(N, d) > 0.) { N = normalize(N - 1.02 * dot(N, d) * d); } sum += k * shine(t); var K = textureLoad(thr, vec2i((vec2f(t) + .5) / ms * vec2f(textureDimensions(thr))), 0).rgb; K *= K; let thin = lum(K); if (thin > .004) { let a = thin / (thin + lum(kd) + lum(ks)); if (rnd() < a) { N = -N; kd = K / a; ks = vec3f(0.); } else { kd /= 1. - a; ks /= 1. - a; } } }      // an umbrella lets light through
         p = o + d * len; e = .01 + .0022 * len; p += N * e; let r = clamp(M.r, .02, 1.); let cr = clamp(M.b, .02, 1.); let F1 = M.g * (.04 + .96 * pow(1. - max(-dot(N, d), 0.), 5.)); let kc = min(vec3f(F1), ks); let kb = ks - kc;
         sum += k * few(direct(p, N, -d, kd, kb, r, 6, e), 30.);
         let a = lum(kd) + .01; let b = lum(kb) * 1.5; let c = lum(kc) * 1.5; let u = rnd() * (a + b + c);
@@ -63,15 +55,15 @@ const PATH = street => `fn path(q: vec2u) -> vec3f {
     }
     for (var i = 0; i < V.bounces; i++) {
         if (!ray(p, d, e, 400., V.root, false)) { sum += k * few(sky(d), 20.); break; }
-        let l = T; var N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) { N = -N; } let x = p + d * l; let R = tris[hit]; let q = skin(R, x, N); var kd = q.kd + q.ks * .8; var g = q.e; let listed = ((u32(R.e2.w) >> 8u) & 1u) == 1u;
-        ${street ? '' : `if (i == 0) { let y = x - V.eye; let m = onmap(y); if (m.x > 0. && m.y > 0. && m.x < 1. && m.y < 1.) { let c = vec2i(m * ms); let f = dot(y, V.F); if (abs(textureLoad(dist, c, 0).r - f) < .04 + .012 * f) { let a = textureLoad(col, c, 0).rgb; let b = textureLoad(gls, c, 0).rgb; kd = min(a * a + b * b * .8, vec3f(.92)); g = shine(c); } } }`}      // the standpoint's own pictures know it better
+        let l = T; var N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) { N = -N; } let x = p + d * l; let R = tri(u32(hit), 1u); let q = skin(R, N); var kd = q.kd + q.ks * .8; var g = q.e; let listed = (R.x >> 31u) == 1u;
+        if (i == 0) { let y = x - V.eye; let m = onmap(y); if (m.x > 0. && m.y > 0. && m.x < 1. && m.y < 1.) { let c = vec2i(m * ms); let f = dot(y, V.F); if (abs(textureLoad(dist, c, 0).r - f) < .04 + .012 * f) { let a = textureLoad(col, c, 0).rgb; let b = textureLoad(gls, c, 0).rgb; kd = min(a * a + b * b * .8, vec3f(.92)); g = shine(c); } } }      // the standpoint's own pictures know it better
         let k0 = k; k *= exp(-sigma * l); sum += k0 * V.glow / sigma * (1. - exp(-sigma * l)); if (sharp && i == 0) { sum += k0 * few(mist(p, d, l), 4.); }
         if (sharp || !listed) { sum += few(k * g, select(6., 60., sharp)); } p = x + N * (.004 + .0004 * l); e = .004; sum += few(k * direct(p, N, -d, kd, vec3f(0.), 1., 3, e), 12.); k *= kd; sharp = false; let a = min(.95, max(k.r, max(k.g, k.b)) * 2.); if (i > 0) { if (rnd() > a) { break; } k /= a; } d = around(N);
     }
     return sum;
 }
-@compute @workgroup_size(${WIDE}, ${HIGH}) fn shoot(@builtin(global_invocation_id) g: vec3u) {
-    if (g.x >= S.wide || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); rays = 0.; var o = path(q + S.part); if (any((bitcast<vec3u>(o) & vec3u(0x7f800000u)) == vec3u(0x7f800000u)) || lum(o) > 1e4) { o = vec3f(0.); } let i = q.y * S.wide + q.x; sum[i] = sum[i] + vec4f(o, rays);
+@compute @workgroup_size(${WIDE}, ${HIGH}) fn shoot(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) at_: u32) {
+    me = at_; if (g.x >= S.wide || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); rays = 0.; var o = path(q + S.part); if (any((bitcast<vec3u>(o) & vec3u(0x7f800000u)) == vec3u(0x7f800000u)) || lum(o) > 1e4) { o = vec3f(0.); } let i = q.y * S.wide + q.x; sum[i] = sum[i] + vec4f(o, rays);
 }`;
 // A large picture is made in tiles. What is known of a tile rests in the page's memory, four bytes a point: three numbers of nine bits and the power of two they share. fold: the paths just traced go into it; peek: the tile, made smaller, into the picture on the screen; develop: glow, brightness and film curve, as they reach the file. Rows count from the bottom, only the file's from the top.
 const TONE = 'x = clamp(log(1. + max(c, vec3f(0.)) * 80.) / 6.867974, vec3f(0.), vec3f(1.)); x = textureSampleLevel(tone, soft, x * (16. / 17.) + .5 / 17., 0.).rgb;';
@@ -92,23 +84,16 @@ fn unpack(u: u32) -> vec3f { return vec3f(vec3u(u, u >> 9u, u >> 18u) & vec3u(51
     if (any(g.xy >= P.size)) { return; } let q = (vec2f(g.xy) + P.at + .5) / P.full; var c = unpack(tile[g.y * P.size.x + g.x]) + textureSampleLevel(near, soft, q, 0.).rgb * .045 + textureSampleLevel(wide, soft, q, 0.).rgb * .010; let e = q - .5; c *= P.gain * (1. - dot(e, e) * .8); var x: vec3f; ${TONE} file[(P.size.y - 1u - g.y) * P.size.x + g.x] = pack4x8unorm(vec4f(x + (dice(g.xy + vec2u(P.at)) - .5) / 255., 1.));
 }`;
 export async function photo(T, mask) {
-    const { d, q, data } = T, B = GPUBufferUsage, S = GPUShaderStage, shot = T.buf(48, B.UNIFORM | B.COPY_DST), put = a => { const b = T.buf(a.byteLength, B.STORAGE | B.COPY_DST); q.writeBuffer(b, 0, a); return b; }, C = S.COMPUTE, read = { visibility: C, buffer: { type: 'read-only-storage' } }, tex = { visibility: C, texture: {} };
+    const { d, q } = T, B = GPUBufferUsage, S = GPUShaderStage, shot = T.buf(48, B.UNIFORM | B.COPY_DST), put = a => { const b = T.buf(a.byteLength, B.STORAGE | B.COPY_DST); q.writeBuffer(b, 0, a); return b; }, C = S.COMPUTE, read = { visibility: C, buffer: { type: 'read-only-storage' } }, tex = { visibility: C, texture: {} }, whole = { visibility: C, texture: { sampleType: 'uint' } };
     const veil = d.createTexture({ size: mask.size, format: 'r8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST }); q.writeTexture({ texture: veil }, mask.px, { bytesPerRow: mask.size[0] }, mask.size);
-    const layout = d.createBindGroupLayout({ entries: [{ visibility: C, buffer: { hasDynamicOffset: true } }, read, read, read, read, ...Array(8).fill(tex), { visibility: C, texture: { sampleType: 'unfilterable-float' } }, { visibility: C, sampler: {} }, { visibility: C, buffer: {} }, tex].map((e, binding) => ({ binding, ...e })) }), group = parts => d.createBindGroup({ layout, entries: bound([...parts, shot, veil.createView()]) });
-    const code = (deep, street) => SCENE({ deep, grid: 0 }) + LIGHT + FEW + START(street) + PATH(street), make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, targets: [{ format }] } }); };
+    const layout = d.createBindGroupLayout({ entries: [{ visibility: C, buffer: { hasDynamicOffset: true } }, whole, whole, read, read, ...Array(8).fill(tex), { visibility: C, texture: { sampleType: 'unfilterable-float' } }, { visibility: C, sampler: {} }, { visibility: C, buffer: {} }, tex].map((e, binding) => ({ binding, ...e })) }), group = parts => d.createBindGroup({ layout, entries: bound([...parts, shot, veil.createView()]) });
+    const make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, targets: [{ format }] } }); };
     const P = camera(T, {
         plain: null, sum: null, T: null, strong: T.strongest(), scene: group(T.parts),
         tell(slot, bounces) { T.tell.call(this, slot, bounces); const b = new ArrayBuffer(48), f = new Float32Array(b), u = new Uint32Array(b); f.set([...this.stand, this.lens, this.focus, this.dark ? 1 : 0]); u.set([this.w, 0, ...this.at], 6); q.writeBuffer(shot, 0, b); },
         show(...a) { q.writeBuffer(this.now, 24, new Float32Array([this.gain])); T.show.apply(this, a); },
-        /** The street in blocks instead of the page's; what comes back takes its pieces. */
-        async street(W, { lamps, grid }) {
-            const pic = (n, s) => d.createTexture({ size: [s, s, Math.max(1, n)], format: 'rgba8unorm', usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT }), s = W.list.page, room = a => T.buf(a.byteLength, B.STORAGE | B.COPY_DST), own = await T.safe(() => [room(W.nodes), room(W.tris), put(lamps), put(grid), pic(W.pages, s), pic(W.pages, s), pic(W.pages, s / 2), pic(W.glows, s)]), [nodes, tris] = own, maps = { a: own[4], b: own[5], c: own[6], d: own[7] };
-            const kinds = { 0: { buffer: { hasDynamicOffset: true } }, 1: read, 2: read, 3: read, 4: read, 11: tex, 14: { sampler: {} }, 15: { buffer: {} }, ...Object.fromEntries([16, 17, 18, 19].map(i => [i, { texture: { viewDimension: '2d-array' } }])) }, layout = d.createBindGroupLayout({ entries: Object.entries(kinds).map(([i, k]) => ({ ...k, binding: +i, visibility: C })) }), group = () => d.createBindGroup({ layout, entries: Object.entries({ 0: T.parts[0], 1: own[0], 2: own[1], 3: own[2], 4: own[3], 11: T.parts[11], 14: T.parts[14], 15: shot, ...Object.fromEntries([4, 5, 6, 7].map(i => [i + 12, own[i].createView({ dimension: '2d-array' })])) }).map(([i, r]) => ({ binding: +i, resource: r instanceof GPUBuffer ? { buffer: r } : r })) });
-            const trace = await T.safe(() => d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(code(48, true)), entryPoint: 'shoot' } })); this.p = { ...this.p, trace }; this.scene = group(); this.into(W);
-            return { nodes: (at, a) => q.writeBuffer(nodes, at * 64, a), tris: (at, a) => q.writeBuffer(tris, at * 48, a), page: (k, at, b) => q.copyExternalImageToTexture({ source: b }, { texture: maps[k], origin: [0, 0, at] }, [b.width, b.height]), lights: ({ lamps, grid }, dark) => { [own[2], own[3]].forEach(b => b.destroy()); own[2] = put(lamps); own[3] = put(grid); this.scene = group(); this.dark = dark; }, free: () => own.forEach(b => b.destroy()) };
-        },
         /** Other lamps, and triangles that do or do not glow. */
-        lights({ tris, lamps, grid }, dark) { q.writeBuffer(T.parts[2], 0, tris); this.dark = dark; const p = [...T.parts]; if (dark) { p[3] = this.own3 ??= put(lamps); p[4] = this.own4 ??= put(grid); } this.scene = group(p); },
+        lights({ tris, lamps, grid, count, own }, dark) { this.dark = dark; this.lit = { count, own }; const p = [...T.parts]; if (dark) { p[2] = this.own2 ??= T.table(tris); p[3] = this.own3 ??= put(lamps); p[4] = this.own4 ??= put(grid); } this.scene = group(p); },
         /** The same camera for a picture of full[0] by full[1] points, made in tiles of no more than most[0] by most[1]. */
         async tiles(full, most) {
             const P = this, n = most[0] * most[1], [sum, tile, file] = await T.safe(() => [16, 4, 4].map(k => T.buf(n * k, B.STORAGE | B.COPY_DST | B.COPY_SRC))), part = T.buf(48, B.UNIFORM | B.COPY_DST), own = d.createBindGroup({ layout: T.sums, entries: [{ binding: 0, resource: { buffer: T.jobs, size: 16 } }, { binding: 1, resource: { buffer: sum } }] });
@@ -128,8 +113,8 @@ export async function photo(T, mask) {
             });
         },
         /** Everything of its own goes; the page's tracer makes its pictures anew. */
-        leave() { if (this.dark) q.writeBuffer(T.parts[2], 0, data.tris); [this.plain, this.sum, ...this.T ?? [], veil, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; },
+        leave() { [this.plain, this.sum, ...this.T ?? [], veil, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; },
     });
-    q.writeBuffer(T.parts[2], T.view.tris * 48, data.tris, T.view.tris * 12, 48); q.writeBuffer(T.parts[1], data.boxes * 64, data.nodes, data.boxes * 16, 16); [T.plain, T.sum, ...T.T ?? []].forEach(x => x?.destroy());
-    P.p = { ...T.p, ...await T.safe(async () => { const [trace, mix, show] = await Promise.all([d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(code(data.deep + 1)), entryPoint: 'shoot' } }), draw(MIX(true), 'mixed', T.light), draw(SHOW(true), 'show', T.face)]); return { trace, mix, show }; }) }; return P;
+    [T.plain, T.sum, ...T.T ?? []].forEach(x => x?.destroy());
+    P.p = { ...T.p, ...await T.safe(async () => { const [trace, mix, show] = await Promise.all([d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(T.head + LIGHT + FEW + START + PATH), entryPoint: 'shoot' } }), draw(MIX(true), 'mixed', T.light), draw(SHOW(true), 'show', T.face)]); return { trace, mix, show }; }) }; return P;
 }

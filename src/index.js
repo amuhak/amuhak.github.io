@@ -70,7 +70,7 @@ async function enter(k) {
         const [{ m, t, get, v, mod }] = await Promise.all([roomArt(k), ...['Oboro', 'Oboro JP', 'Oboro Mono'].map(f => document.fonts.load(`16px "${f}"`, 'A朧').catch(() => {}))]); if (id !== going) return;
         const phone = matchMedia('(pointer: coarse)').matches, ctx = { phone, tall: v === 'port', reduced, sound(n) { voice?.play(n); }, say(x) { said.textContent = x; }, visit(u) { open(u, '_blank', 'noopener'); }, signal: stop.signal }, shop = await mod.open(ctx);
         const r = new Room(s, m, t, shop, { reduced, bar: bar.offsetHeight, items: () => [...bar.querySelectorAll('a, button')].filter(e => e.offsetWidth).map(e => { const r = e.getBoundingClientRect(); return { left: r.left / innerWidth, right: r.right / innerWidth, top: r.top / innerHeight, bottom: r.bottom / innerHeight }; }) }); Object.assign(r, { stop, k, v, ctx }); if (foot && stroll?.opening) { r.resize(); stroll.room = r; } await r.load(n => picture(get(n))); const left = 1.3 - (s.t - t0); if (foot) { if (id === going && stroll) await new Promise(q => { stroll.done = q; }); if (id === going) { s.zoom = { at, k: 2.5 }; s.fade = 0; } } else if (left > 0) await new Promise(q => setTimeout(q, left * 1000));
-        if (id !== going || street !== s) { stop.abort(); r.free(); return; } room = window.room = r; walk = null; if (shop.controls) hands.append(shop.controls); const f = $('#further'); f.hidden = !shop.further; if (shop.further) [f.href, f.textContent] = shop.further; under.replaceChildren(...Object.values(shop.canvas)); out.focus({ preventScroll: true }); mark('room');
+        if (id !== going || street !== s) { stop.abort(); r.free(); return; } room = window.room = r; walk = grip = null; if (shop.controls) hands.append(shop.controls); const f = $('#further'); f.hidden = !shop.further; if (shop.further) [f.href, f.textContent] = shop.further; under.replaceChildren(...Object.values(shop.canvas)); out.focus({ preventScroll: true }); mark('room');
     } catch (e) { stop.abort(); if (id !== going) return; console.warn('This shop could not open.', e); history.replaceState(null, '', location.pathname + location.search); leave(); location.href = `projects.html#${k}`; }
 }
 let walk = null, back = null;
@@ -88,7 +88,7 @@ $('#skip').onclick = () => { if (stroll) stroll.way.skip = true; };
 /** Start walking, out of the opening view or out of a shop (r). */
 function setOut(from, r = null) { way.begin(from === 'room' ? r.k : null, beat()); stroll = { way, room: r, old: r }; document.body.classList.add('inside', 'strolling'); caption.classList.remove('on'); hint(false); }
 /** The opening view again. */
-function home() { const { old, done } = stroll; stroll = null; if (old) shut(old); street.fade = 1; street.zoom = null; street.dirty = true; hold(false); feet(); document.body.classList.remove('inside', 'ending'); credits.inert = true; if (location.hash === '#about') history.replaceState(null, '', location.pathname + location.search); place(); done?.(); back?.focus({ preventScroll: true }); back = null; }
+function home() { const { old, done } = stroll; stroll = null; if (old) shut(old); street.fade = 1; street.zoom = null; street.dirty = true; hold(false); feet(); document.body.classList.remove('inside', 'ending'); credits.inert = true; if (location.hash === '#about') history.replaceState(null, '', location.pathname + location.search); came = false; document.title = 'Amulya Jain'; place(); done?.(); back?.focus({ preventScroll: true }); back = null; }
 // where things are on the street, in metres: the shops' fronts, and the signs of the sideways and the upright street
 const FRONTS = { post: [17.7, -33.1, -26.6], arcade: [-16.4, -42, -34.2], station: [17.2, -51.1, -45.1], workshop: [-17.4, -55.1, -48.6], school: [16.2, -65.1, -57.1], jobs: [-17.5, -77.1, -71.1], raytracing: [17.5, -40.6, -36.1], onebrc: [17.5, -45.1, -40.6], soon: [15.4, -86, -79.1] }, BOXES = {
     land: { arcade: [-17, -36.8, 5.7, -13.9, -36.2, 14.5], post: [13.9, -36.1, 5.2, 16.9, -32.9, 13.7], station: [13.9, -49.1, 5.6, 17.6, -45.9, 17.6], workshop: [-17.5, -53.6, 6, -14.1, -50.4, 18.3], school: [13.5, -65.6, 6.1, 16.9, -62.4, 18.3], jobs: [-16.5, -73.6, 5.4, -13.5, -70.4, 18.5], bridge: [-14.7, -34.5, 4.2, -14.3, -28.5, 5.4], ghostwriter: [-14.7, -48, 4.3, -14.3, -42.8, 5.25], onebrc: [14.4, -45.3, 4.2, 14.7, -39.3, 5.4], raytracing: [14.4, -39.1, 4, 14.7, -33.1, 5.1] },
@@ -112,9 +112,11 @@ const canWalk = () => way?.ready && way.v === shape() && !room && !walk && !stro
 /** The visitor walks on by m metres; the first step leaves the opening view. */
 function stride(m) { if (!stroll) { if (m <= 0 || !canWalk()) return; setOut('street'); feet(); } caption.classList.remove('on'); stroll.way.push(m); }
 function goIn(k) { onFoot = true; if (location.hash === `#${k}`) go(); else location.hash = k; }
+/** Whoever is on the way into a shop turns round. */
+function halt() { going++; const { done } = stroll; stroll.done = null; if (stroll.opening) { stroll.opening = false; stroll.room = null; document.title = 'Amulya Jain'; } done?.(); }
 function leave(quiet) {
     $('#further').hidden = true;
-    if (stroll && !quiet) { going++; if (way.leg?.to === 'street') { way.skip = true; return; } const { done } = stroll; stroll.done = null; if (stroll.opening) { stroll.opening = false; stroll.room = null; document.title = 'Amulya Jain'; } way.go('main', 0, 12); done?.(); return; }      // home; asked twice, at once
+    if (stroll && !quiet) { halt(); if (way.leg?.to === 'street') way.skip = true; else way.go('main', 0, 12); return; }      // home; asked twice, at once
     if (stroll) { street.fade = 0; if (stroll.old) shut(stroll.old); const { done } = stroll; stroll = null; done?.(); } hold(false); feet();
     if (room && !quiet && way?.ready && way.v === room.v && way.v === shape()) {      // out onto the street
         going++; const r = room; room = window.room = null; setOut('room', r); way.go(r.k, 'out', 5); feet(); hands.replaceChildren(); under.replaceChildren(); document.title = 'Amulya Jain'; said.textContent = ''; canvas.style.cursor = ''; return;
@@ -129,7 +131,7 @@ addEventListener('hashchange', go);
 const credits = $('#credits'), POSES = { land: { at: [0, -121, 8.8], from: [-62, 17.6, .24], to: [-121, 8.9, .39], yaw: 2, pitch: 0, bank: .35, bend: .4, scale: .41, round: { a: 18, k: 1.2, near: .6, low: .8, high: 2.6, secs: 20 } }, port: { at: [0, -122, 14], from: [-122, 51.4, .43], to: [-122, 13.9, .3], yaw: 2.6, pitch: 0, bank: .3, bend: .35, scale: .41, round: { a: 20, k: .75, near: .5, low: .6, high: 1.5, secs: 20 } } }; let fish = null, asked = false;
 const all = () => OPEN.every(k => lit.has(k));
 /** The fish, asleep: fetched and made ready before it is needed. */
-function rouse() { const s = street; if (s && !s.koi) fish ??= (async () => { const [{ Koi, unpack }, r] = await Promise.all([import('./street/koi.js'), again(async i => { const r = await fetch(koiUrl, { priority: 'low', ...(i ? { cache: 'reload' } : {}) }); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} koi`); return r; })]), data = await unpack(r); if (street === s) s.koi = new Koi(s.gl, data, POSES[view === 'port' ? 'port' : 'land']); })().catch(e => { console.warn('No koi this time.', e); fish = null; }); }
+function rouse() { const s = street; if (s && !s.koi) fish ??= (async () => { const [Koi, data] = await again(async i => { const { Koi, unpack } = await import('./street/koi.js'), r = await fetch(koiUrl, { priority: 'low', ...(i ? { cache: 'reload' } : {}) }); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} koi`); return [Koi, await unpack(r)]; }); if (street === s) s.koi = new Koi(s.gl, data, POSES[view === 'port' ? 'port' : 'land']); })().catch(e => { console.warn('No koi this time.', e); setTimeout(() => { fish = null; }, 60000); }); }      // this is asked every frame, so after a failure it waits a minute
 /** Every frame outside the shops. */
 function ending(t) {
     const s = street, k = s.koi; if (k) { const p = POSES[view === 'port' ? 'port' : 'land'], x = Math.min(1, Math.max(0, stroll && way?.here ? -way.pos[1] / 60 : 0)), u = x * x * (3 - 2 * x); p.from.forEach((v, i) => { const q = v + (p.to[i] - v) * u; if (i < 2) k.pose.at[i + 1] = q; else k.pose.scale = q; }); }      // seen from the start of the street it swims clear above the name; whoever walks is led by it, down to the end
@@ -138,11 +140,11 @@ function ending(t) {
     const on = !!(k.born !== null && t - k.born > 1.2 && at && at.way === 'main' && at.d > end - 5 && way.parked !== 'soon'); if (on !== document.body.classList.contains('ending')) { document.body.classList.toggle('ending', on); credits.inert = !on; if (on) hint(false); }
 }
 /** Down to the end of the street. Without the walk, About is a page. */
-function about() { if (!way?.ready || way.v !== shape() || reduced) { location.replace('about.html'); return; } if (room) leave(); if (!stroll) { if (document.body.classList.contains('inside')) return; setOut('street'); } asked = true; rouse(); document.title = 'About · Amulya Jain'; way.go('main', way.route.end, 13).leg.tour = true; feet(); }
+function about() { if (!way?.ready || way.v !== shape() || reduced) { location.replace('about.html'); return; } if (room) leave(); if (!stroll) { if (document.body.classList.contains('inside')) return; setOut('street'); } halt(); asked = true; rouse(); document.title = 'About · Amulya Jain'; way.go('main', way.route.end, 13).leg.tour = true; feet(); }
 $('#bar a[href="about.html"]').onclick = e => { if (e.ctrlKey || e.metaKey || e.shiftKey || !way?.ready || way.v !== shape() || !stroll && !canWalk()) return; e.preventDefault(); if (location.hash === '#about') about(); else location.hash = 'about'; };
 // "Back to the street" undoes the step that led in, so the browser's own Back is never sent in again
 let came = false; addEventListener('hashchange', e => { came = !new URL(e.oldURL).hash && !!location.hash; }, true);
-out.onclick = e => { e.preventDefault(); if (came) history.back(); else { history.replaceState(null, '', location.pathname + location.search); go(); } };
+out.onclick = e => { e.preventDefault(); if (came) { came = false; history.back(); } else { history.replaceState(null, '', location.pathname + location.search); go(); } };
 addEventListener('keydown', e => { if (!document.body.classList.contains('inside')) return; if (e.key === 'Escape') { out.click(); return; } if (e.target.closest?.('input, textarea, button, a') && !(e.ctrlKey || e.metaKey) && (e.key === 'Enter' || e.key === ' ' || e.target.matches('input, textarea'))) return; if (room?.shop.key?.(e)) { room.hold(); e.preventDefault(); if (document.activeElement === out) out.blur(); } });      // or the next Enter would follow the link and leave
 hands.addEventListener('input', () => room?.hold());
 let grip = null; const spot = e => [e.clientX / innerWidth, e.clientY / innerHeight];
@@ -163,18 +165,18 @@ canvas.addEventListener('click', e => { const k = doorAt(e); if (k) goIn(k); });
     const g = $('#goin'), stay = () => { if (way && !way.leg && !way.rest) { way.rest = true; way.want = way.s; } }; let at = ''; g.addEventListener('pointermove', e => { const q = `${e.clientX},${e.clientY}`; if (at && at !== q) stay(); at = q; }); for (const n of ['pointerdown', 'focus']) g.addEventListener(n, stay); for (const n of ['pointerleave', 'blur']) g.addEventListener(n, () => { at = ''; if (way) way.rest = false; }); addEventListener('pointermove', e => { if (e.target !== g) at = `${e.clientX},${e.clientY}`; }, { passive: true, capture: true });
 }
 $('#goin').onclick = e => goIn(e.currentTarget.dataset.k);
-canvas.addEventListener('pointerdown', e => { const q = room?.at(...spot(e)); if (!q) return; grip = [q[0], e.pointerId]; room.hold(Infinity); canvas.setPointerCapture(e.pointerId); room.shop.pointer?.(q[0], 'down', q[1], q[2]); });
+canvas.addEventListener('pointerdown', e => { if (grip && !e.isPrimary) return; const q = room?.at(...spot(e)); if (!q) return; canvas.setPointerCapture(e.pointerId); grip = [q[0], e.pointerId]; room.hold(Infinity); room.shop.pointer?.(q[0], 'down', q[1], q[2]); });
 // the browser takes the focus back at the end of a tap on a picture, and the phone's keyboard would go with it
 canvas.addEventListener('mousedown', e => { const q = document.activeElement?.matches('textarea, input') && room?.at(...spot(e)); if (q && room.shop.cursor?.(...q)) e.preventDefault(); });
 canvas.addEventListener('pointermove', e => { if (!room) return; if (grip) { if (grip[1] === e.pointerId) room.shop.pointer?.(...((q) => [q[0], 'move', q[1], q[2]])(room.on(grip[0], ...spot(e)))); return; } const q = room.at(...spot(e)); canvas.style.cursor = (q && room.shop.cursor?.(...q)) || ''; if (q && e.pointerType === 'mouse') room.shop.pointer?.(q[0], 'move', q[1], q[2]); });
-for (const type of ['up', 'cancel']) canvas.addEventListener('pointer' + type, e => { if (!grip || grip[1] !== e.pointerId) return; if (room) { room.hold(); const q = room.on(grip[0], ...spot(e)); room.shop.pointer?.(q[0], type, q[1], q[2]); } grip = null; });
+for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(type, e => { if (!grip || grip[1] !== e.pointerId) return; if (room) { room.hold(); const q = room.on(grip[0], ...spot(e)); room.shop.pointer?.(q[0], type === 'pointerup' ? 'up' : 'cancel', q[1], q[2]); } grip = null; });
 
 // focus always moves for screen readers; the ring shows only to people using a keyboard
 addEventListener('keydown', () => document.body.classList.add('keys'), true); 
 
 // ---- sound: off until somebody turns it on, and fetched only then
-let voice = null; const soundOn = $('#sound'), press = on => { soundOn.setAttribute('aria-pressed', on); };
-soundOn.onclick = async () => { const on = soundOn.getAttribute('aria-pressed') !== 'true'; press(on); try { if (!on) { voice?.off(); return; } if (!voice) { const { Sound } = await import('./sound.js'); voice = window.voice = new Sound(u => again(async i => { const r = await fetch(u, i ? { cache: 'reload' } : {}); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); return r; })); } if (soundOn.getAttribute('aria-pressed') === 'true') { await voice.on(); if (soundOn.getAttribute('aria-pressed') !== 'true') voice.off(); } } catch (e) { console.warn('No sound this time.', e); press(false); } };
+let voice = null, air = null; const soundOn = $('#sound'), press = on => { soundOn.setAttribute('aria-pressed', on); };
+soundOn.onclick = async () => { const on = soundOn.getAttribute('aria-pressed') !== 'true'; press(on); try { if (!on) { voice ? voice.off() : air?.suspend(); return; } air ??= new (window.AudioContext || window.webkitAudioContext)({ latencyHint: 'interactive' }); air.resume(); /* Safari lets sound in only here, within the click itself */ if (!voice) { const { Sound } = await import('./sound.js'); voice ??= window.voice = new Sound(air, u => again(async i => { const r = await fetch(u, i ? { cache: 'reload' } : {}); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); return r; })); } if (soundOn.getAttribute('aria-pressed') === 'true') { await voice.on(); if (soundOn.getAttribute('aria-pressed') !== 'true') voice.off(); } } catch (e) { console.warn('No sound this time.', e); press(false); air?.suspend(); } };
 document.addEventListener('visibilitychange', () => { if (soundOn.getAttribute('aria-pressed') === 'true') document.hidden ? voice?.off() : voice?.on(); });
 /** What is to be heard from here: rain, walls, and the signs that are lit nearby. */
 function listen() {
@@ -193,8 +195,8 @@ if (document.fullscreenEnabled && matchMedia('(pointer: coarse)').matches && !ma
 const wanted = () => { const a = innerWidth / innerHeight; return a <= 1.02 ? 'port' : a < 1.5 ? 'mid' : 'land'; }, FRAMES = { port, mid, land }; let ready = false, turning = 0, timer = 0, wide = innerWidth, plain = false;
 async function turn() {
     if (plain) return litUp(); if (stroll && !stroll.opening && way.v !== shape()) { street.fade = 0; home(); } const s = street, inside = document.body.classList.contains('inside'), typing = document.activeElement?.matches('input, textarea') && innerWidth === wide; if (!s || !ready || typing) return;      // a phone's keyboard also shrinks the window
-    const v = wanted(), rv = shape(), m = FRAMES[v]; let t = fit(m); if (v === view && t[0] <= s.tier[0]) { if (!room || room.v === rv) return; t = m.tiers.find(q => q[0] === s.tier[0]); } if (walk || (inside && !room)) { timer = setTimeout(turn, 300); return; }
-    const id = ++turning, old = room, get = n => picture(files(`./${v}-${t[0]}/${n}.${type}`)), names = ['depth', 'signs', 'name', 'city', ...SMALL, ...OPEN]; wide = innerWidth; if (v !== view && !old) canvas.classList.remove('on');
+    const v = wanted(), rv = shape(), m = FRAMES[v]; let t = fit(m); if (v === view && t[0] <= s.tier[0]) { if (!room || room.v === rv) { if (!way) setTimeout(pave, 400); return; } t = m.tiers.find(q => q[0] === s.tier[0]); } if (walk || (inside && !room)) { timer = setTimeout(turn, 300); return; }
+    let lost = false; const id = ++turning, old = room, get = n => picture(files(`./${v}-${t[0]}/${n}.${type}`)), names = ['depth', 'signs', 'name', 'city', ...SMALL, ...OPEN]; wide = innerWidth; if (v !== view && !old) canvas.classList.remove('on');
     try {
         const other = old && old.v !== rv && 'tall' in old.shop;      // this shop draws its boards differently for a tall screen: open it again
         const [A, B] = await Promise.all([Promise.all(names.map(get)), old && roomArt(old.k, rv).then(async a => ({ ...a, img: Object.fromEntries(await Promise.all(['base', 'live', 'depth'].map(async n => [n, await picture(a.get(n))]))) }))]);
@@ -204,8 +206,8 @@ async function turn() {
             const ctx = { ...old.ctx, tall: rv === 'port', keep: old.shop.keep?.() }, shop = other ? await B.mod.open(ctx) : old.shop, r = new Room(s, B.m, B.t, shop, old.opt); Object.assign(r, { k: old.k, v: rv, stop: old.stop, ctx, fade: 1 }); await r.load(n => B.img[n]);
             if (room === old) { room = window.room = r; grip = null; if (other) { hands.replaceChildren(...[shop.controls].filter(Boolean)); under.replaceChildren(...Object.values(shop.canvas)); } old.free(!other); } else r.free(!other);
         }
-    } catch (e) { console.warn('Kept the earlier frame.', e); }
-    if (street === s) { canvas.classList.add('on'); if (id === turning) { turn(); pave(); } }
+    } catch (e) { lost = true; console.warn('Kept the earlier frame.', e); }
+    if (street === s) { canvas.classList.add('on'); if (id === turning && !lost) { turn(); pave(); } }      // what does not load now is asked for again when the window next changes
 }
 addEventListener('resize', () => { place(); clearTimeout(timer); timer = setTimeout(turn, 150); });
 function litUp() {      // no WebGL: the finished picture with every sign on
@@ -213,6 +215,13 @@ function litUp() {      // no WebGL: the finished picture with every sign on
     const lit = new Image(); lit.onload = () => { still.parentNode.querySelectorAll('source').forEach(s => s.remove()); still.src = u; }; lit.src = u;
 }
 
+/** The graphics chip gave up: a driver starts over, or a phone wants its memory back. Everything closes, and the finished picture shows. */
+function lose(e) {
+    e.preventDefault(); const r = room, w = way, { old, done } = stroll || {}; gone = plain = true; going++; room = window.room = stroll = way = walk = street = grip = null; canvas.classList.remove('on'); hold(false); feet(); hint(false); document.body.classList.remove('inside', 'ending'); credits.inert = true; $('#further').hidden = true; hands.replaceChildren(); under.replaceChildren(); said.textContent = ''; document.title = 'Amulya Jain'; litUp();
+    done?.(); w?.free(); for (const q of [r, old]) if (q) shut(q);
+}
+/** The chip is back: the page starts over, in the same shop. Once a visit, so that it can never go round in a circle. */
+function relight() { try { if (sessionStorage.relit) return; sessionStorage.relit = 1; } catch { return; } location.reload(); }
 /** There will be no live street here: a shop's address leads to the projects page instead. */
 function none() { gone = true; const k = location.hash.slice(1); if (ROOMS[k]) location.replace(`projects.html#${k}`); }
 async function start() {
@@ -221,13 +230,12 @@ async function start() {
     type = /\.webp(\?|$)/.test(still.currentSrc) ? 'webp' : /\.avif/.test(still.currentSrc) ? 'avif' : null; if (!type) return none();
     const tier = fit(meta), load = n => picture(files(`./${view}-${tier[0]}/${n}.${type}`));
     const tone = await again(async i => { const r = await fetch(toneUrl, i ? { cache: 'reload' } : {}); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} tone`); return new Uint8Array(await r.arrayBuffer()); }); let s;
-    s = new Street(canvas, meta, tier, load, tone, { reduced }); await Promise.all(['depth', 'signs', 'name', 'city', ...SMALL].map(n => s.add(n))); mark('live'); street = s; window.street = s; s.set('name', 1, true); for (const k of ['city', ...SMALL]) s.set(k, city(), true); place();
-    canvas.addEventListener('webglcontextlost', e => { e.preventDefault(); canvas.classList.remove('on'); room = null; stroll = null; way = null; street = null; gone = true; document.body.classList.remove('inside', 'strolling', 'led', 'near', 'ending'); });
-    let last = performance.now(), shown = false; const loop = n => { if (street !== s) return; requestAnimationFrame(loop); if (document.hidden) { last = n; return; } const dt = Math.min(.1, (n - last) / 1000); last = n; if (!room) ending(n / 1000); listen(); if (stroll) { const q = stroll, end = q.way.frame(n / 1000, dt, q.room, q.old ?? q.room); if (q.old && q.way.time > .6) { shut(q.old); q.old = null; } if (!q.opening && !q.way.leg) q.room = null; if (end === 'room') { stroll = null; hold(false); feet(); q.done?.(); } else if (end) home(); else feet(); } else if (room) room.frame(n / 1000, dt); else { walk?.(s.t ?? n / 1000); s.frame(n / 1000, dt); beats.push(dt * 1000); if (beats.length > 60) beats.shift(); } if (!shown) { shown = true; canvas.classList.add('on'); } }; requestAnimationFrame(loop);
+    s = new Street(canvas, meta, tier, load, tone, { reduced }); canvas.addEventListener('webglcontextlost', lose); canvas.addEventListener('webglcontextrestored', relight); await Promise.all(['depth', 'signs', 'name', 'city', ...SMALL].map(n => s.add(n))); if (gone) return; mark('live'); street = s; window.street = s; s.set('name', 1, true); for (const k of ['city', ...SMALL]) s.set(k, city(), true); place();
+    let last = performance.now(), shown = false; const loop = n => { if (street !== s) return; requestAnimationFrame(loop); if (document.hidden) { last = n; return; } const dt = Math.min(.1, (n - last) / 1000); last = n; if (!room) ending(n / 1000); listen(); if (stroll) { const q = stroll, end = q.way.frame(n / 1000, dt, q.room, q.old ?? q.room); if (q.old && q.way.time > .6) { shut(q.old); q.old = null; } if (!q.opening && !q.way.leg) q.room = null; if (end === 'room') { stroll = null; hold(false); feet(); q.done?.(); } else if (end) home(); else feet(); } else if (room) { if (room.pace(n)) room.frame(n / 1000, dt); } else { walk?.(s.t ?? n / 1000); s.frame(n / 1000, dt); beats.push(dt * 1000); if (beats.length > 60) beats.shift(); } if (!shown) { shown = true; canvas.classList.add('on'); } }; requestAnimationFrame(loop);
     let px = 0, py = 0; addEventListener('pointermove', e => { const x = e.clientX / innerWidth, y = e.clientY / innerHeight; if (e.pointerType === 'mouse') s.mouse = [x * 2 - 1, 1 - y * 2]; if (!room && Math.hypot(e.clientX - px, e.clientY - py) > 34 && (stroll?.way || s).ripple(x, y, .28)) { px = e.clientX; py = e.clientY; } }, { passive: true });
     addEventListener('pointerdown', e => room || (stroll?.way || s).ripple(e.clientX / innerWidth, e.clientY / innerHeight, .8), { passive: true });
     for (const k of OPEN) { await s.add(k); s.level[k] = 0; reduced ? s.set(k, base(k)) : s.strike(k, base(k), s.t); mark(k); }
-    mark('all'); ready = true; await turn(); setTimeout(pave, 400); if (!document.body.classList.contains('inside')) go();
+    mark('all'); ready = true; await turn(); if (!document.body.classList.contains('inside')) go();
 }
 document.fonts.ready.then(place);
 start().catch(e => { console.warn('Live street unavailable, showing the picture.', e); canvas.classList.remove('on'); if (type && meta) { plain = true; litUp(); } none(); });

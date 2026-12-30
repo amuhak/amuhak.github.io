@@ -1,6 +1,6 @@
 // The two ends of the line. Secret keys never leave this worker; the page, playing the office, only gets what is posted.
 import { makeDevice, makeSender, seal, open } from './seal.js';
-const devices = new Map(), me = makeSender();
+postMessage({}); const devices = new Map(), me = makeSender();
 onmessage = async ({ data: { id, op, ...a } }) => {
     try {
         let r;

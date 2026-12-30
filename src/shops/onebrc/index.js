@@ -1,12 +1,14 @@
 // Billion Rows Bank: this visitor's own processor counts a billion rows, one line per core, against the 5.9 seconds of the project's Main.java.
 import CITIES from './cities.js';
+import { here } from '../here.js';
 export const surfaces = { board: { w: 1280, h: 800 }, machine: { w: 1024, h: 640 }, receipt: { w: 480, h: 720 } };
 export const sounds = ['count', 'stamp', 'feed'];
 const GOAL = 1e9, JAVA = 5.886, CAP = 20, AMBER = '#ffa84b', TEAL = '#3fffcd', COOL = '#9fdcff', HOT = '#ff8f78', DIM = 'rgba(255,214,170,.55)', F = "'Oboro', 'Oboro JP', sans-serif", M = "'Oboro Mono', 'Oboro JP', monospace", make = (w, h) => Object.assign(document.createElement('canvas'), { width: w, height: h });
 
 export async function open(ctx) {
     const { tall, reduced, sound, say, visit, signal } = ctx, cores = Math.max(1, Math.min(32, navigator.hardwareConcurrency || 4)), [BW, BH] = tall ? [960, 720] : [1280, 800], board = make(BW, BH), machine = make(1024, 640), receipt = make(480, 720), b = board.getContext('2d', { alpha: false }), m = machine.getContext('2d', { alpha: false }), r = receipt.getContext('2d', { alpha: false });
-    const names = CITIES.map(c => c[0]), cols = 2, rows = tall ? 12 : 14, page = cols * rows, pages = Math.ceil(names.length / page), sum = new Map(); let team = [], state = 'idle', start = 0, time = 0, total = 0, closed = false, ready = 0, turn = 0, at = 0, dirty = { board: true, machine: true, receipt: true }, over = false, down = false, left = 0, print = 0, last = null, runs = 0;
+    const names = CITIES.map(c => c[0]), cols = 2, rows = tall ? 12 : 14, page = cols * rows, pages = Math.ceil(names.length / page), sum = new Map(); let team = [], state = 'idle', start = 0, time = 0, total = 0, closed = false, ready = 0, turn = 0, at = 0, dirty = { board: true, machine: true, receipt: true }, over = false, down = false, left = 0, print = 0, last = null, runs = 0; const me = {};
+    if (ctx.keep) ({ team, state, start, time, total, ready, left, print, last, runs } = ctx.keep);      // the phone was turned: the counters go on, for another board
     const text = (g, s, x, y, size, color, o = {}) => { g.font = `${o.w || 400} ${size}px ${o.f || F}`; g.fillStyle = color; g.textAlign = o.a || 'left'; g.letterSpacing = (o.gap || 0) + 'px'; g.fillText(s, x, y); g.letterSpacing = '0px'; }, deg = v => (v / 10).toFixed(1).replace('-', '−');
     function drawBoard() {
         b.fillStyle = '#040505'; b.fillRect(0, 0, BW, BH); const w = (BW - 60) / cols, h = (BH - 78) / rows, S = tall ? 26 : Math.min(h * .66, 34), X = tall ? [w * .60, w * .77, w * .94] : [w * .60, w * .775, w * .95];
@@ -31,20 +33,24 @@ export async function open(ctx) {
         text(g, 'github.com/amuhak/1brc', 240, 684, 23, ink, { a: 'center' }); g.restore();
     }
     const merge = () => { sum.clear(); for (const w of team) for (const [n, c, lo, hi, s] of w.table || []) { const q = sum.get(n); if (q) { q[0] += c; q[1] = Math.min(q[1], lo); q[2] = Math.max(q[2], hi); q[3] += s; } else sum.set(n, [c, lo, hi, s]); } dirty.board = true; };
+    /** Nobody saw this one: the page was hidden, and a phone may have stood still meanwhile. */
+    const drop = () => { if (document.hidden && state === 'run' && team[0].of === me) { runs--; last = null; finish(); } };
     function finish() { state = 'stopping'; left = cores; team.forEach(w => w.w.postMessage({ stop: true })); }
-    function run() { if (state === 'run' || state === 'stopping' || ready < cores || closed) return; state = 'run'; runs++; total = time = 0; print = 0; last = null; team.forEach(w => { w.rows = 0; w.table = null; }); sum.clear(); dirty = { board: true, machine: true, receipt: true }; start = performance.now(); team.forEach(w => w.w.postMessage({ run: 3600 })); go.disabled = true; sound('count'); say('Counting a billion rows.'); }
-    for (let i = 0; i < cores; i++) {
-        const w = new Worker(new URL('./count.js', import.meta.url), { type: 'module' }), me = { w, rows: 0, table: null }; team.push(me); w.onerror = e => { console.warn('A counter failed.', e.message); };
+    function run() { if (state === 'run' || state === 'stopping' || ready < cores || closed || team[0].of !== me) return; state = 'run'; runs++; total = time = 0; print = 0; last = null; team.forEach(w => { w.rows = 0; w.table = null; }); sum.clear(); dirty = { board: true, machine: true, receipt: true }; start = performance.now(); team.forEach(w => w.w.postMessage({ run: 3600 })); go.disabled = true; sound('count'); say('Counting a billion rows.'); }
+    if (!ctx.keep) for (let i = 0; i < cores; i++) { const w = new Worker(new URL('./count.js', import.meta.url), { type: 'module' }); team.push({ w, rows: 0, table: null }); w.postMessage({ make: 4 << 20, seed: 1 + i * 7919 }); }
+    for (const q of team) {
+        const { w } = q; q.of = me; w.onerror = e => { console.warn('A counter failed.', e.message); };
         w.onmessage = ({ data: d }) => {
             if (closed) return; if (d.ready) { if (++ready === cores) { go.disabled = false; dirty.machine = true; } return; }
-            if (d.stopped) { me.table = d.table; if (!--left) { state = 'done'; merge(); sound('feed'); go.disabled = false; say(last.all ? `Done: a billion rows in ${last.s.toFixed(1)} seconds on ${cores} cores. Main.java took 5.9.` : `A billion rows would take ${last.whole.toFixed(0)} seconds here. Main.java took 5.9.`); } return; }
-            if (state !== 'run') return; me.rows = d.rows; if (d.table) me.table = d.table; total = team.reduce((s, q) => s + q.rows, 0); time = (performance.now() - start) / 1000; dirty.machine = true; if (total >= GOAL || time > CAP) { last = { n: total, s: time, all: total >= GOAL, whole: time * GOAL / total }; finish(); }
-        }; w.postMessage({ make: 4 << 20, seed: 1 + i * 7919 });
+            if (d.stopped) { q.table = d.table; if (!--left) { go.disabled = false; if (!last) { state = 'idle'; total = time = 0; for (const q of team) { q.rows = 0; q.table = null; } merge(); dirty.machine = true; say('The count was dropped, because the page was hidden.'); return; } state = 'done'; merge(); sound('feed'); say(last.all ? `Done: a billion rows in ${last.s.toFixed(1)} seconds on ${cores} cores. Main.java took 5.9.` : `A billion rows would take ${last.whole.toFixed(0)} seconds here. Main.java took 5.9.`); } return; }
+            if (state !== 'run') return; q.rows = d.rows; if (d.table) q.table = d.table; total = team.reduce((s, q) => s + q.rows, 0); time = (performance.now() - start) / 1000; dirty.machine = true; if (total >= GOAL || time > CAP) { last = { n: total, s: time, all: total >= GOAL, whole: time * GOAL / total }; finish(); }
+        };
     }
-    const controls = document.createElement('div'), go = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Count a billion rows', onclick: run, disabled: true }); controls.className = 'onebrc-controls'; controls.append(go); let fresh = 0;
-    const stop = () => { closed = true; team.forEach(w => w.w.terminate()); }; signal?.addEventListener('abort', stop, { once: true });
+    const controls = document.createElement('div'), go = Object.assign(document.createElement('button'), { type: 'button', textContent: 'Count a billion rows', onclick: run, disabled: ready < cores || state === 'run' || state === 'stopping' }); controls.className = 'onebrc-controls'; controls.append(go); let fresh = 0;
+    const stop = () => { closed = true; document.removeEventListener('visibilitychange', drop); team.forEach(q => q.of === me && q.w.terminate()); }; signal?.addEventListener('abort', stop, { once: true }); document.addEventListener('visibilitychange', drop);
+    if (ctx.keep) merge(); else await Promise.all(team.map(q => here(q.w, signal)));
     return {
-        canvas: { board, machine, receipt }, tall: !!tall, controls,
+        canvas: { board, machine, receipt }, tall: !!tall, keep: () => ({ team, state, start, time, total, ready, left, print, last, runs }), controls,
         tick(t, dt) {
             if (closed) return []; if (state === 'run') { time = (performance.now() - start) / 1000; dirty.machine = true; if ((fresh += dt) > .4) { fresh = 0; merge(); } }
             if (sum.size && (turn += dt) > (reduced ? 9 : 4.5)) { turn = 0; at = (at + 1) % pages; dirty.board = true; }

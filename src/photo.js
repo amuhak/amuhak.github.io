@@ -3,12 +3,10 @@ import './photo.css';
 import signs from './art/live/signs.bin';
 import mesh from './art/live/mesh.bin';
 import { Air } from './live/air.js';
-import { pave } from './live/cam.js';
-import { Blocks } from './live/blocks.js';
 import { distances } from './live/eye.js';
 import { Shoot } from './live/shoot.js';
 // How far today's pictures hold up from where they were taken (metres, lowest and highest corner), and how far one can zoom into them. Goes when the whole street is recorded.
-const ROOM = [[-15.1, -33.3, .4], [-11.1, -26.3, 3.4]]; let LONGEST = 2.1;
+const ROOM = [[-15.1, -33.3, .4], [-11.1, -26.3, 3.4]], LONGEST = 2.1;
 const STOPS = [0, 22, 16, 11, 8, 5.6, 4, 2.8, 2, 1.4, 1, .7], NEAR = .4, FAR = 100, SHAPES = [['Window', 0], ['3 : 2', 1.5], ['4 : 3', 4 / 3], ['16 : 9', 16 / 9], ['Film, 2.39 : 1', 2.39], ['Square', 1], ['4 : 5', .8], ['2 : 3', 2 / 3], ['9 : 16', .5625]], SIZES = [[1920, 'Full HD'], [2560, '2.5K'], [3840, '4K'], [5760, '6K'], [7680, '8K']];
 const HTML = `<div id="pad" role="group" aria-label="Move the camera"><button type="button" data-go="0 0 -1" aria-label="Down">↓</button><button type="button" data-go="1 0 0" aria-label="Forward">▲</button><button type="button" data-go="0 0 1" aria-label="Up">↑</button><button type="button" data-go="0 -1 0" aria-label="Left">◀</button><button type="button" data-go="-1 0 0" aria-label="Back">▼</button><button type="button" data-go="0 1 0" aria-label="Right">▶</button></div>
 <p id="said" role="status"></p><i id="dot"></i><button id="show" type="button">Show the controls</button>
@@ -47,19 +45,16 @@ export async function enter(L, page) {
         /** The picture's place: its shape, as large as fits above the controls, or beside them on a phone held sideways. */
         frame() { const k = q(job ? '#making' : '#knobs'), bare = body.contains('bare'), beside = k.offsetWidth < innerWidth, low = bare || beside ? 0 : k.offsetHeight, W = innerWidth - (beside && !bare ? k.offsetWidth : 0), H = Math.max(80, innerHeight - low), a = SHAPES[cam.shape][1] || W / H, [w, h] = (a > W / H ? [W, W / a] : [H * a, H]).map(Math.round), x = W - w >> 1; Object.assign(page.canvas().style, { width: `${w}px`, height: `${h}px`, left: `${x}px`, top: `${H - h >> 1}px` }); box.style.setProperty('--low', `${low}px`); box.style.setProperty('--side', `${x}px`); return [w, h]; },
         /** The page has found another way to the chip after one was lost: the camera goes on there, and so does the picture being made. */
-        async back() { P = await wrap(L.T); was.cost = L.cost; L.T = P; if (world) await settle(); else if (P.dark === cam.signs && dark) P.lights(dark, true); listen(); await page.tune(P); apply(); if (job) { await job.use(P); say(`The graphics chip gave up. The picture is still here and goes on after ${passes(job.n)}.`, 0); } },
-        /** The street in blocks, from its list at url (blocks.js). Nothing on the site calls this yet: it waits for the recording of the whole street, and until then a small stand-in proves it (scene/blocks.py, tests/photo.spec.js). much: { tris, pages, glows } to hold at once. */
-        async street(url, much) { const W = new Blocks(new URL(url, location.href).href, much ?? (page.phone ? { tris: 4e5, pages: 10, glows: 5 } : { tris: 1.1e6, pages: 40, glows: 20 })); await W.open(); world = W; await settle(); LONGEST = 8; air.in(W); first.stand = [...W.list.start]; cam.stand = [...first.stand]; apply(); return W; },
+        async back() { P = await wrap(L.T); was.cost = L.cost; L.T = P; if (P.dark === cam.signs && dark) P.lights(dark, true); listen(); await page.tune(P); apply(); if (job) { await job.use(P); say(`The graphics chip gave up. The picture is still here and goes on after ${passes(job.n)}.`, 0); } },
         lost: () => job ? 'The graphics chip gave up and took the picture with it. Loading the page again starts afresh.' : undefined,
     };
-    const settle = async () => { await world.give(await P.street(world, world.lit[0])); if (!cam.signs) world.sink.lights(await world.signs(false), true); }, fine = () => 2 * P.wide(P.w / P.h) / Math.max(P.w, job?.full[0] ?? 0); let asked = 0;      // the angle of one point of the picture
     // moving: keys and buttons push, the camera follows softly, walls stop it
     const held = new Set(), turning = new Set(), touch = new Map(), KEYS = { KeyW: [1, 0, 0], KeyS: [-1, 0, 0], KeyA: [0, -1, 0], KeyD: [0, 1, 0], KeyE: [0, 0, 1], KeyQ: [0, 0, -1] }, LOOK = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, 1], ArrowDown: [0, -1] }; let speed = [0, 0, 0], then = 0, fast = false;
     /** d: metres forward, right and up. false: something stands there. */
     function push(d) { const { F, R } = P.toward(.5, .5), v = [0, 1, 2].map(i => F[i] * d[0] + R[i] * d[1] + (i === 2 ? d[2] : 0)), to = air.go(cam.stand, v), gone = Math.hypot(...to.map((x, i) => x - cam.stand[i])); if (gone > 1e-5) { cam.stand = to; apply(); } return gone > Math.hypot(...v) * .2; }
     const stuck = () => { const edge = cam.stand.some((v, i) => v <= air.box[0][i] + 1e-3 || v >= air.box[1][i] - 1e-3); say(edge ? 'As far as the camera goes for now.' : 'Something is in the way.', 2500); };
     const walk = now => {
-        if (!alive) return; requestAnimationFrame(walk); const dt = Math.min(.25, (now - then) / 1000 || 0), way = [0, 0, 0]; then = now; if (job || !L.born) return; if (world && now - asked > 500) { asked = now; world.step(cam.stand, fine()).then(v => { if (v) { air.root = world.root; L.turned = true; } }); } for (const h of held) (KEYS[h] ?? h).forEach((v, i) => { way[i] += v; }); const soft = 1 - Math.exp(-dt * 9), k = fast ? 3.5 : 1.2; speed = speed.map((v, i) => { const s = v + (way[i] * k - v) * soft; return Math.abs(s) < .01 && !way[i] ? 0 : s; });
+        if (!alive) return; requestAnimationFrame(walk); const dt = Math.min(.25, (now - then) / 1000 || 0), way = [0, 0, 0]; then = now; if (job || !L.born) return; for (const h of held) (KEYS[h] ?? h).forEach((v, i) => { way[i] += v; }); const soft = 1 - Math.exp(-dt * 9), k = fast ? 3.5 : 1.2; speed = speed.map((v, i) => { const s = v + (way[i] * k - v) * soft; return Math.abs(s) < .01 && !way[i] ? 0 : s; });
         const goes = speed.some(v => v); if (goes && !push(speed.map(v => v * dt)) && way.some(v => v) && dt) { speed = [0, 0, 0]; stuck(); } if (turning.size) { const s = dt * .5 / cam.zoom; for (const k of turning) cam.turn = cam.turn.map((v, i) => v + LOOK[k][i] * s); apply(); } L.turning = goes || turning.size > 0 || touch.size > 0 && L.turning;
     };
     const zoom = z => { cam.zoom = clamp(z, 1, LONGEST); apply(); };
@@ -84,9 +79,9 @@ export async function enter(L, page) {
     knob('zoom', v => { cam.zoom = LONGEST ** (v / 100); }); knob('blur', v => { cam.stop = v; }); knob('focus', v => { cam.focus = NEAR * (FAR / NEAR) ** (v / 100); }); knob('light', v => { cam.light = v; }, false); q('#shape').onchange = e => { cam.shape = +e.target.value; refit(); }; q('#knobs').onsubmit = e => e.preventDefault(); q('#hide').onclick = () => bare(true); q('#show').onclick = () => bare(false);
     /** Without its signs the street has other lamps: the same worker sorts it once more, with the signs' glow and lamps left out. */
     async function light(on) {
-        cam.signs = on; if (world) { world.sink.lights(await world.signs(on), !on); L.turned = true; return; } if (!on && !dark) {
+        cam.signs = on; if (!on && !dark) {
             say('The signs go out', 0); const m = await (await fetch(mesh)).blob().then(page.unzip), b = new Uint8Array(m), n = view.tris, o = 6 * view.points + 12 * n; for (let i = 0; i < n; i++) if (bit(i)) b[o + i] = b[o + n + i] = b[o + 2 * n + i] = 0; const w = new Worker(new URL('./live/worker.js', import.meta.url), { type: 'module' });
-            dark = await new Promise((ok, no) => { w.onmessage = e => ok(e.data); w.onerror = e => no(new Error(e.message || 'worker')); w.postMessage({ mesh: m, view: { ...view, lamps: view.lamps.filter((_, i) => !flags[lamps + i]) } }, [m]); }).finally(() => w.terminate()); pave(dark, view); say('');
+            dark = await new Promise((ok, no) => { w.onmessage = e => ok(e.data); w.onerror = e => no(new Error(e.message || 'worker')); w.postMessage({ mesh: m, view: { ...view, lamps: view.lamps.filter((_, i) => !flags[lamps + i]) } }, [m]); }).finally(() => w.terminate()); say('');
         } if (alive && P.dark === cam.signs) { P.lights(cam.signs ? page.data() : dark, !cam.signs); L.turned = true; }
     }
     const sign = on => light(on).catch(e => { console.warn(e); cam.signs = true; apply(); say('The signs stay on: the street did not arrive a second time.'); }); q('#signs').onchange = e => sign(e.target.checked); q('#reset').onclick = () => { Object.assign(cam, first, { stand: [...first.stand], turn: [...first.turn] }); refit(); sign(true); };
@@ -94,7 +89,7 @@ export async function enter(L, page) {
     let lock = null, unsaved = false, saving = false; const awake = async on => { try { if (on) lock = await navigator.wakeLock?.request('screen'); else { await lock?.release(); lock = null; } } catch { /* a wish, not a need */ } };
     const tell = () => { if (!job) return; const n = job.n; q('#far b').textContent = `${job.full.join(' × ')}, ${n ? passes(n) : 'first pass'}, ${time(job.ms)}`; q('progress').value = job.part; q('#save').disabled = saving || !n; q('#stop').textContent = job.on ? 'Stop' : 'Go on'; };
     async function start() {
-        still(); L.turning = false; while (L.turned) await page.rest(20); const k = q('#size').selectedIndex; job = new Shoot(L, sized(SIZES[k][0], P.w / P.h), () => { unsaved = true; tell(); }); q('#knobs').hidden = true; q('#making').hidden = false; body.add('making'); page.fit(); if (world) { say('Fetching the street as sharp as this picture needs it', 0); await world.settle(cam.stand, fine()); air.root = world.root; }      // from here on nothing is swapped
+        still(); L.turning = false; while (L.turned) await page.rest(20); const k = q('#size').selectedIndex; job = new Shoot(L, sized(SIZES[k][0], P.w / P.h), () => { unsaved = true; tell(); }); q('#knobs').hidden = true; q('#making').hidden = false; body.add('making'); page.fit();
         const j = job; if (!j) return; try { await j.use(P); if (j !== job) return; L.job = job; store.set({ cam, size: k }); awake(true); tell(); q('#stop').focus(); say('The picture clears up while you watch. Save it whenever you like it.'); } catch (e) { console.warn(e); finish(true); say('There is not enough memory for a picture of this size. A smaller one may work.', 0); }
     }
     function finish(sure) { if (saving || !job || !sure && unsaved && job.n > 8 && !confirm('Leave without saving the picture?')) return; const j = job; L.job = job = null; j.free(); unsaved = false; store.set(null); awake(false); body.remove('making'); q('#knobs').hidden = false; q('#making').hidden = true; say(''); refit(); q('#make').focus(); }
@@ -106,7 +101,7 @@ export async function enter(L, page) {
     q('#make').onclick = start; q('#save').onclick = () => save(); q('#cam2').onclick = () => finish(); q('#stop').onclick = () => { job.on = !job.on; job.at = undefined; awake(job.on); tell(); };
     const seen = () => { if (document.hidden) { still(); if (job?.on) say('Paused: a page out of sight cannot draw.', 0); } else if (job?.on) { job.at = undefined; awake(true); say(`Paused while the page was out of sight. It goes on after ${passes(job.n)}.`); } }, stay = e => { if (job && unsaved) e.preventDefault(); }, sizes = () => requestAnimationFrame(() => { if (alive && L.born) apply(!job); });
     function leave(sure) {
-        if (!alive || !sure && !L.born) return; alive = false; still(); clearTimeout(talk); L.born = 0; world?.shut(); P.leave(); L.T = Object.getPrototypeOf(P); L.photo = null; L.turning = L.turned = false; for (const [n, f] of HEAR) removeEventListener(n, f); document.removeEventListener('visibilitychange', seen); box.remove(); body.remove('photo', 'bare', 'making');
+        if (!alive || !sure && !L.born) return; alive = false; still(); clearTimeout(talk); L.born = 0; P.leave(); L.T = Object.getPrototypeOf(P); L.photo = null; L.turning = L.turned = false; for (const [n, f] of HEAR) removeEventListener(n, f); document.removeEventListener('visibilitychange', seen); box.remove(); body.remove('photo', 'bare', 'making');
         const c = page.canvas(); c.removeAttribute('style'); c.removeAttribute('tabindex'); c.onpointermove = c.onwheel = null; Object.assign(c, hands); c.setAttribute('aria-label', label); Object.assign(L, was); L.T.turn = [...first.turn]; page.fit(); page.on(born); $('#photo').focus();
     }
     const c = page.canvas(), label = c.getAttribute('aria-label'), hands = { onpointerdown: c.onpointerdown, onpointerup: c.onpointerup, onpointercancel: c.onpointercancel }, HEAR = [['keydown', press], ['keyup', release], ['blur', still], ['beforeunload', stay], ['pagehide', () => store.set(null)], ['resize', sizes]]; for (const [n, f] of HEAR) addEventListener(n, f); document.addEventListener('visibilitychange', seen); q('#done').onclick = () => leave();
