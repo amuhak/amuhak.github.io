@@ -14,6 +14,7 @@ export class Street {
         Object.assign(this, { canvas, meta, tier, load, opt }); this.layers = {}; this.level = {}; this.goal = {}; this.flick = {}; this.mouse = [0, 0]; this.sway = [0, 0]; this.rips = []; this.fade = 1; this.dirty = true; this.t = performance.now() / 1000;      // same clock as the frames: signs can strike before the first one
         const gl = this.gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false, stencil: false, powerPreference: 'high-performance' });
         if (!gl || !gl.getExtension('EXT_color_buffer_float')) throw new Error('no float render targets');
+        if (gl.getParameter(gl.MAX_TEXTURE_SIZE) < 4096) throw new Error('only small pictures');      // browsers that hide which chip they have (Tor, Mullvad, Firefox with resistFingerprinting) take no more than 2048 and would draw black
         // compile everything first, then check: drivers do it in parallel
         this.pg = Object.fromEntries(Object.entries({ layer: [LAYER_V, LAYER_F], down: [QUAD, DOWN], up: [QUAD, UP], frame: [SCREEN, FRAME], room: [QUAD, ROOM] }).map(([k, a]) => [k, program(gl, ...a)])); Object.values(this.pg).forEach(p => p.check());
         gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1); this.tone = gl.createTexture(); gl.bindTexture(gl.TEXTURE_3D, this.tone);

@@ -125,7 +125,7 @@ const PARTS = [
 ];
 
 /** The graphics chip the browser has picked. On Windows a page cannot pick: Chrome and its relatives stay on the one the system gives them, on laptops often the small one. */
-const CHIP = (() => { try { const g = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' }), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)).slice(0, 160); g.getExtension('WEBGL_lose_context')?.loseContext(); return n; } catch { return null; } })();
+const CHIP = (() => { try { const g = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' }), e = g.getExtension('WEBGL_debug_renderer_info'), n = String(g.getParameter(e ? e.UNMASKED_RENDERER_WEBGL : g.RENDERER)).slice(0, 160), few = g.getParameter(g.MAX_TEXTURE_SIZE) < 4096; g.getExtension('WEBGL_lose_context')?.loseContext(); return few ? null : n; } catch { return null; } })();
 const chip = (CHIP?.match(/Vulkan [\d.]+ \((.+?)(?: \(0x|\)\))/)?.[1] || CHIP?.match(/^ANGLE \([^,]*, (.*?)(?: \(0x[^)]*\)| Direct3D| \(|, )/)?.[1] || CHIP || 'none that a page can use').replace(/ ?\((?:R|TM)\)| Direct3D.*/g, '').replace(/^ANGLE Metal Renderer: |, or similar$/g, ''), small = /Windows/.test(navigator.userAgent) && /Intel(?!.*\bArc.*\b[AB]\d{3})|Radeon Graphics|Radeon \d{3}M\b|Vega \d+ Graphics/i.test(chip);
 async function device() {
     const n = navigator, c = n.connection, o = { ua: n.userAgent, cores: n.hardwareConcurrency, memory: n.deviceMemory, screen: [screen.width, screen.height], view: [innerWidth, innerHeight], ratio: round(devicePixelRatio, 2), touch: matchMedia('(pointer: coarse)').matches, reduced: matchMedia('(prefers-reduced-motion: reduce)').matches, net: c ? { type: c.type, kind: c.effectiveType, mbps: c.downlink, rtt: c.rtt, saver: c.saveData } : null };
@@ -197,5 +197,5 @@ async function byHand() {
     $('#hand').hidden = false; $('#hand h1').focus(); scrollTo(0, 0);
 }
 $('#hand form').onsubmit = async e => { e.preventDefault(); Object.assign(run.hand, Object.fromEntries([...new FormData(e.target)].filter(([, v]) => v))); $('#hand').hidden = true; $('#end').hidden = false; $('#byhand').hidden = true; scrollTo(0, 0); await send(); $('#sent').scrollIntoView({ block: 'center' }); }; $('#more').onclick = byHand;
-$('#chip').textContent = `Your browser draws with: ${chip}.`; $('#small').hidden = !small;
+$('#chip').textContent = CHIP ? `Your browser draws with: ${chip}.` : 'This browser cannot draw in 3D here, because it has WebGL switched off or limited, as browsers made for privacy do. The street stays a still picture, so there is nothing to measure. Chrome, Edge and an ordinary Firefox work.'; $('#go').hidden = !CHIP; $('#small').hidden = !small;
 window.speed = { get run() { return run; } }; $('#go').onclick = $('#again').onclick = test; $('#resend').onclick = send;
