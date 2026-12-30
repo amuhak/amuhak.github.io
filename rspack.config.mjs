@@ -1,10 +1,9 @@
 // The site's build. `npm run build` puts everything into dist/; Cloudflare Pages runs `npm run publish`, which is the same.
 import { execSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { basename, extname } from 'node:path';
 import { rspack } from '@rspack/core';
+import { named } from './pictures.mjs';
 
 const ROOT = import.meta.dirname, HOME = 'https://www.amuhak.com/', PAGES = ['index', 'projects', 'about', 'traced', 'speed'];      // each is src/NAME.html with src/NAME.js
 
@@ -33,7 +32,7 @@ class Pages {
         compiler.hooks.thisCompilation.tap('Pages', c => c.hooks.processAssets.tap({ name: 'Pages', stage: rspack.Compilation.PROCESS_ASSETS_STAGE_REPORT }, () => {
             const known = new Map(c.getAssets().filter(a => a.info.sourceFilename).map(a => [a.info.sourceFilename.replaceAll('\\', '/'), a.name])), styles = new Set();
             const picture = file => {
-                if (known.has(file)) return known.get(file); const data = readFileSync(`${ROOT}/${file}`), type = extname(file), name = `art/${basename(file, type)}.${createHash('sha256').update(data).digest('hex').slice(0, 10)}${type}`;      // only a page shows this one
+                if (known.has(file)) return known.get(file); const data = readFileSync(`${ROOT}/${file}`), name = `art/${named(file, data)}`;      // only a page shows this one
                 known.set(file, name); c.fileDependencies.add(`${ROOT}/${file}`); c.emitAsset(name, new RawSource(data)); return name;
             };
             for (const p of PAGES) {
@@ -55,6 +54,7 @@ export default {
     output: { path: `${ROOT}/dist`, filename: '[name].[contenthash:10].bundle.js', cssFilename: '[name].[contenthash:10].bundle.css', assetModuleFilename: 'art/[name].[contenthash:10][ext]', clean: true },      // browsers keep these for a year (_headers), so whatever changes needs a new name
     module: {
         rules: [
+            { test: /[\\/]src[\\/].*\.js$/, use: `${ROOT}/pictures.mjs` },
             { test: /\.css$/, type: 'css/auto' },
             { test: /\.(avif|webp|jpg|bin|tza|woff2|ogg|m4a)$/, type: 'asset/resource' },
         ],
