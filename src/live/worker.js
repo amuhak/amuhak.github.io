@@ -67,7 +67,7 @@ onmessage = ({ data: { mesh, view: V } }) => {
     };
     const grid = lists(GX * GY * GZ, 12, c => (c % GX >> 3) + ((c / GX | 0) % GY >> 3) * 2, c => {
         const x = X0 + (c % GX + .5) * S, y = Y0 + ((c / GX | 0) % GY + .5) * S, z = ((c / GX / GY | 0) + .5) * S - .5;
-        for (let i = 0; i < n; i++) { const dx = x - cx[i], dy = y - cy[i], dz = z - cz[i], d2 = dx * dx + dy * dy + dz * dz, v = W[i] / Math.max(d2, 5); if (!kind[i]) { w[i] = v; continue; } const d = Math.sqrt(d2) + .01, k = (dx * nx[i] + dy * ny[i] + dz * nz[i]) / d, soft = Math.min(1, 3 / d), f = kind[i] === 2 ? Math.abs(k) : k; w[i] = kind[i] === 1 && f < tight[i] - soft ? 0 : v * Math.min(1, Math.max(.05, f) + soft); }
+        for (let i = 0; i < n; i++) { const dx = x - cx[i], dy = y - cy[i], dz = z - cz[i], d2 = dx * dx + dy * dy + dz * dz, v = W[i] / Math.max(d2, 5); if (!kind[i]) { w[i] = v; continue; } const d = Math.sqrt(d2) + .01, k = (dx * nx[i] + dy * ny[i] + dz * nz[i]) / d, soft = Math.min(1, 3 / d), f = kind[i] === 2 ? Math.abs(k) : k; w[i] = kind[i] === 1 && Math.cos(Math.max(0, Math.acos(Math.max(-1, Math.min(1, f))) - Math.asin(Math.min(1, 3.47 / d)))) < tight[i] /* no corner of the cube is in its light */ ? 0 : v * Math.min(1, Math.max(.05, f) + soft); }
     });
     const HX = 32, HY = 20, { eye, F, R, U, tan } = V, haze = lists(HX * HY, 4, c => (c % HX >> 4) + (c < HX * HY / 2 ? 0 : 2), c => {
         const a = ((c % HX + .5) / HX * 2 - 1) * tan[0], b = (1 - ((c / HX | 0) + .5) / HY * 2) * tan[1], d = F.map((f, k) => f + R[k] * a + U[k] * b), l = Math.hypot(...d); for (let k = 0; k < 3; k++) d[k] /= l;
