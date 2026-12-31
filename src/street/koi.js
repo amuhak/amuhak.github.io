@@ -31,8 +31,8 @@ float L(float x, float a, float b, float c, float d) { return mix(c, d, clamp((x
 float S(float x, float a, float b, float c, float d) { float k = clamp((x - a) / (b - a), 0., 1.); return mix(c, d, k * k * (3. - 2. * k)); }
 const vec3 CYAN = vec3(.16, .66, 1.), VERM = vec3(1., .085, .012);
 void main() {
-    float dist = 1. / gl_FragCoord.w; if (behind(dist)) discard; bool fin = K == 2; vec3 n = fin ? normalize(cross(dFdx(W), dFdy(W))) : normalize(N), v = normalize(eye - W);
-    float nv = dot(n, v), back = !fin && (K == 1 ? nv > 0. : nv < 0.) ? 1. : 0. /* the scales' faces point inwards */; if (nv < 0.) n = -n; float face = 1. - pow(abs(nv), .7), z = W.z / scale, key = pow(L(dot(n, normalize(vec3(.25, .3, .92) * .75 + v)) /* the film looks at it from its own height, we from below */, -.55, 1., 0., 1.), 1.6), s = 32. - R.y, hi = H.x, seed = H.y;
+    float dist = 1. / gl_FragCoord.w; if (behind(dist)) discard; bool fin = K == 2; vec3 n = fin ? cross(dFdx(W), dFdy(W)) : N, v = normalize(eye - W); float len = dot(n, n); n = len > 1e-20 ? n / sqrt(len) : v; /* a fin seen exactly from its edge faces nowhere */
+    float nv = dot(n, v), back = !fin && (K == 1 ? nv > 0. : nv < 0.) ? 1. : 0. /* the scales' faces point inwards */; if (nv < 0.) n = -n; float face = 1. - pow(min(abs(nv), 1.), .7) /* above 1 by a hair, the powers of this below would be no number, and the glow spreads that over half the screen */, z = W.z / scale, key = pow(L(dot(n, normalize(vec3(.25, .3, .92) * .75 + v)) /* the film looks at it from its own height, we from below */, -.55, 1., 0., 1.), 1.6), s = 32. - R.y, hi = H.x, seed = H.y;
     float px = fwidth(z), scan = (.88 + .12 * sin(z * TAU / .42 + 5. * t) * smoothstep(.2, .1, px) + .35 * pow(.5 + .5 * sin(z * TAU / 19. - 1.9 * t), 10.)) * L(h1(vec3(floor(t * 24.), 5.5, 1.)), 0., 1., .94, 1.03), fade = K > 1 ? 1. : S(s - 2.2 * (1. - R.z * R.z / 8.) + (K == 1 ? (seed - .5) * 2.4 : 0.), 47., 52.2, 1., 0.); if (K == 1) fade *= H.w * mix(S(U.y, .15, .75, 0., 1.), 1., S(H.w, .75, 1., 0., 1.)); if (fade < .004 || back > .5 && s > 47.4) discard;      // the body thins out over the rays of the tail, scale by scale, and the first scales come out of the head's skin
     float shim = L(fb(R * vec3(.16, .07, .16) + vec3(t * .2, 0., t * .13)), .36, .66, .45, 1.45) + 1.1 * pow(.5 + .5 * sin(s * TAU / 41. - 2.3 * t), 12.), st; vec3 col, tr;
     if (K == 0) {      // skin: plates of light on the head, an ember under the scales
@@ -57,7 +57,7 @@ void main() {
         float a = U.x, iris = S(a, .47, .53, 0., 1.) * S(a, .70, .90, 1., .05), ring = S(abs(a - .53), 0., .035, 1.1, 0.), hl = S(dot(n, normalize(vec3(0., .35, .9))), .93, .97, 0., 2.2);
         st = (iris * L(vn(vec3(U.y * 9., a * 1.4, 0.) * 3.), .3, .7, .45, 1.25) * .42 + ring + hl) * 1.6; col = mix(vec3(1., .55, .16), vec3(.8, .95, 1.), min(hl, 1.)); tr = vec3(.03, .03, .05);
     }
-    float haze = exp(-dist / 170.); o = vec4(col * st * fade * scan * intensity * gain * haze, mix(1., dot(tr, vec3(.3, .5, .2)), intensity * fade * haze));
+    float haze = exp(-dist / 170.); o = vec4(col * st * fade * scan * intensity * gain * haze, mix(1., dot(tr, vec3(.3, .5, .2)), intensity * fade * haze)); if (any(isnan(o)) || any(isinf(o))) discard;
 }`;
 const DUST_V = `#version 300 es
 precision highp float; layout(location = 0) in vec3 pos; layout(location = 1) in vec3 fdir; layout(location = 2) in vec2 fin; layout(location = 3) in vec3 puv; layout(location = 4) in float seed;
@@ -99,6 +99,7 @@ export class Koi {
             ['sort', () => { this.fins = this.split(weave(V, nv, 18), T); }],
             ['body', () => { this.body = vao(this.fins.V, 18, [[3, 0], [3, 3], [3, 6], [2, 9], [3, 11], [3, 14], [1, 17]]); gl.bindVertexArray(null); delete this.fins.V; }],
             ['faces', () => { gl.bindVertexArray(this.body); const e = gl.createBuffer(); gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, e); gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.fins.T, gl.STATIC_DRAW); gl.bindVertexArray(null); delete this.fins.T; }],
+            ['way', () => { if (pose.round) this.way = this.round(); }],
             ['scales', () => { this.dust = vao(weave(S, ns, 12), 12, [[3, 0], [3, 3], [2, 6], [3, 8], [1, 11]]); gl.bindVertexArray(null); this.plain = gl.createVertexArray(); }],
             ...[[BODY_V, BODY_F], [DUST_V, DUST_F], [QUAD, LIGHT], [QUAD, LAY], [SAT_V, DUST_F]].map((q, i) => [`shader ${i}`, () => { this.p[i] = program(gl, ...q); }, () => { if (x && !gl.getProgramParameter(this.p[i].p, x.COMPLETION_STATUS_KHR)) return false; this.p[i].check(); return true; }]),
         ];
@@ -119,12 +120,13 @@ export class Koi {
     get cold() { return this.ready() && !!this.left[0].length; }
     /** Start it up at time t (seconds); early: it was already there. */
     boot(t, early) { if (this.born !== null) return; this.born = early ? t - 60 : t; this.calm = !!early; this.next = t + 6; }
-    /** The figure of eight as points an equal step apart: [x, y, z, heading, turn per metre, climb], from where it rests and back there. */
+    /** The figure of eight as points an equal time apart: [x, y, z, heading, turn per metre, climb], from where it rests and back there. A body this long turns as a whole: its heading is that of the stretch of the way it fills, and it slows down where the way bends. */
     round() {
-        const { pose } = this, { a, k, low, high, near = .74 } = pose.round, N = 720, P = Array.from({ length: N + 1 }, (_, i) => { const v = Math.PI / 2 + i / N * 2 * Math.PI, c = Math.cos(v), s = Math.sin(v), q = 1 + s * s, l = a * c / q; return [k * l * s, l > 0 ? l * near : l, l > 0 ? -low * ss(0, a, l) : high * ss(0, a, -l)]; });
-        const m = [0]; for (let i = 1; i <= N; i++) m.push(m[i - 1] + Math.hypot(...P[i].map((v, j) => v - P[i - 1][j]))); const len = m[N], M = 240, E = []; let j = 0; for (let i = 0; i <= M; i++) { const s = i / M * len; while (j < N - 1 && m[j + 1] < s) j++; const f = (s - m[j]) / (m[j + 1] - m[j]); E.push(P[j].map((v, n) => v + (P[j + 1][n] - v) * f)); }
-        const at = i => E[(i + M) % M], h = E.map((_, i) => { const p = at(i - 1), q = at(i + 1); return [Math.atan2(p[0] - q[0], q[1] - p[1]), Math.atan2(q[2] - p[2], Math.hypot(q[0] - p[0], q[1] - p[1]))]; }); for (let i = 1; i <= M; i++) h[i][0] -= 2 * Math.PI * Math.round((h[i][0] - h[i - 1][0]) / 2 / Math.PI);
-        return E.map((p, i) => { const b = Math.min(M, i + 6), c = Math.max(0, i - 6); return [...p, h[i][0], (h[b][0] - h[c][0]) / ((b - c) / M * len), h[i][1]]; });
+        const { pose } = this, { a, k, low, high, near = .74 } = pose.round, N = 2880, P = Array.from({ length: N + 1 }, (_, i) => { const v = Math.PI / 2 + i / N * 2 * Math.PI, c = Math.cos(v), s = Math.sin(v), q = 1 + s * s, l = a * c / q; return [k * l * s, l * (1 - (1 - near) * ss(-.6 * a, .6 * a, l)), l > 0 ? -low * ss(0, a, l) : high * ss(0, a, -l)]; });      // the near half is shorter, without a kink in the middle
+        const even = (P, m, M) => { const len = m[m.length - 1], E = []; let j = 0; for (let i = 0; i <= M; i++) { const s = i / M * len; while (j < m.length - 2 && m[j + 1] < s) j++; const f = (s - m[j]) / (m[j + 1] - m[j]); E.push(P[j].map((v, n) => v + (P[j + 1][n] - v) * f)); } return E; }, sum = (n, f) => { const m = [0]; for (let i = 1; i <= n; i++) m.push(m[i - 1] + f(i)); return m; };
+        const M = 720, far = sum(N, i => Math.hypot(...P[i].map((v, j) => v - P[i - 1][j]))), step = far[N] / M, E = even(P, far, M), at = i => E[(i % M + M) % M], h = E.map((_, i) => { const p = at(i - 1), q = at(i + 1); return [Math.atan2(p[0] - q[0], q[1] - p[1]), Math.atan2(q[2] - p[2], Math.hypot(q[0] - p[0], q[1] - p[1]))]; }); for (let i = 1; i <= M; i++) h[i][0] -= 2 * Math.PI * Math.round((h[i][0] - h[i - 1][0]) / 2 / Math.PI);
+        const all = h[M][0] - h[0][0], wide = Math.round(4.2 / step), hat = Array.from({ length: 6 * wide + 1 }, (_, i) => Math.exp(-(((i / wide - 3) ** 2) / 2))), w = hat.reduce((x, y) => x + y), calm = c => h.map((_, i) => hat.reduce((x, g, j) => { const n = i + j - 3 * wide, r = Math.floor(n / M); return x + g * (h[n - r * M][c] + (c ? 0 : r * all)); }, 0) / w), yaw = calm(0), up = calm(1), turn = yaw.map((_, i) => { const b = Math.min(M, i + 1), c = Math.max(0, i - 1); return (yaw[b] - yaw[c]) / (b - c) / step; });
+        return even(E.map((p, i) => [...p, yaw[i], turn[i], up[i]]), sum(M, i => Math.hypot(1, turn[i] * 9)), M);
     }
     /** How it lies in the air now: at rest under the wires, and every so often once round. */
     lie(time) {
