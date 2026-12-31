@@ -37,7 +37,7 @@ export class Street {
     }
     set(name, v, now) { this.goal[name] = v; if (now) this.level[name] = v; this.dirty = true; }
     /** Neon striking: a few false starts, then it holds. */
-    strike(name, v, t) { this.goal[name] = v; const n = []; let q = t; for (let i = 0; i < 3 + Math.random() * 3; i++) { const on = .03 + Math.random() * .09; n.push([q, q + on, .35 + Math.random() * .75]); q += on + .04 + Math.random() * .22; } this.flick[name] = { n, end: q }; }
+    strike(name, v, t) { this.goal[name] = v; const n = []; let q = t; for (let i = 0; i < 3 + Math.random() * 3; i++) { const on = .03 + Math.random() * .09; n.push([q, q + on, .35 + Math.random() * .75]); q += on + .04 + Math.random() * .22; } return this.flick[name] = { n, end: q }; }
     ripple(x, y, k = 1) { const w = this.ground(x, y); if (w) { this.rips.unshift([w[0], w[1], this.t, k]); this.rips.length = Math.min(this.rips.length, 10); } return !!w; }
     toPicture(x, y) { const m = this.map; return [x * m[0] + m[2], y * m[1] + m[3]]; }
     ground(x, y) {          // screen 0..1 -> metres on the road, or null

@@ -1,6 +1,6 @@
-"""The site's sounds: a bed of recorded rain (CC0, BigSoundBank: 1289 rain on concrete, 1019 rain on a terrace, 1290 rain on a puddle, 1078 ring road) and everything else made here from noise and struck things. No tones.
+"""The site's sounds: the street from recordings (street_sound.py), the small things in the shops from noise and struck things. No beeps.
 .work/venv/Scripts/python scripts/sound.py [folder with the recordings]   -> src/art/sound/{rain,hum,bits}.{ogg,m4a}, bits.json (where each sound lies); wavs to listen to in .work/sound/out"""
-import sys, os, json, wave, subprocess, numpy as np
+import sys, os, json, wave, subprocess, numpy as np; import street_sound
 R = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'); SRC = sys.argv[1] if len(sys.argv) > 1 else f'{R}/.work/sound/src'; OUT = f'{R}/src/art/sound'; W = f'{R}/.work/sound/out'; SR = 48000; TAU = 2 * np.pi; os.makedirs(W, exist_ok=True); g = np.random.default_rng(5)
 def band(x, lo=0, hi=0, o=2):
     n = x.shape[-1]; F = np.fft.rfftfreq(n * 2, 1 / SR); G = np.ones_like(F)
@@ -84,11 +84,8 @@ def save(n, x, kbps):      # x: (channels, samples)
 def read(n, a, s):
     with wave.open(f'{SRC}/{n}.wav') as w: w.setpos(N(a)); d = np.frombuffer(w.readframes(N(s)), '<i2').reshape(-1, w.getnchannels()).T / 32768; return d
 if __name__ == '__main__':
-    os.makedirs(OUT, exist_ok=True); at, y = {}, []; p = 0
+    street_sound.SRC = [SRC, f'{SRC}/../new']; os.makedirs(OUT, exist_ok=True); at, y = {}, []; p = 0; [S.pop(k) for k in ('strike', 'breaker', 'relay', 'koi', 'train')]; S.update(street_sound.short())
     for k, (db, x) in S.items():
         loud = max(rms(x[i:i + N(.05)]) for i in range(0, max(1, len(x) - N(.05)), N(.0125))); x = x * 10 ** (db / 20) * 2.6 / loud; x = np.tanh(x * 1.0); save(k, x, 0); at[k] = [round(p / SR, 4), round(len(x) / SR, 4)]; y += [x, np.zeros(N(.12))]; p += len(x) + N(.12)
     save('bits', np.concatenate(y), 72); json.dump(at, open(f'{OUT}/bits.json', 'w'), separators=(',', ':'))
-    L = 26; bed = 0      # the browser lays the bed's last two seconds over its first two, so any player can loop it
-    for n, a, lo, hi, l in (('1289', 12, 90, 5200, .42), ('1019', 40, 110, 7500, 1.0), ('1290', 8, 160, 4200, .35), ('1078', 60, 40, 420, .55)): x = band(read(n, a, L), lo, hi); bed = bed + x / rms(x) * l
-    bed /= rms(bed); bed = np.tanh(bed / 3.2) * 3.2      # a drop that hit the microphone itself
-    save('rain', bed * 10 ** (-27 / 20), 72); save('hum', np.stack([buzz(8, 100, 2400), buzz(8, 100, 2400)]) * 10 ** (-33 / 20), 64)
+    for k, (db, kbps, x) in street_sound.beds().items(): save(k, x * 10 ** (db / 20), kbps)

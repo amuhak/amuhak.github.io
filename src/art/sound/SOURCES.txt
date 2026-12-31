@@ -1,2 +1,4 @@
-rain.*  mixed from recordings by Joseph Sardin, BigSoundBank (https://bigsoundbank.com), CC0: 1289 rain on concrete, 1019 rain on a terrace, 1290 rain on a puddle, 1078 ring road.
-hum.* and bits.*  made from noise in scripts/sound.py.
+All recordings are CC0 (public domain).
+BigSoundBank, Joseph Sardin (https://bigsoundbank.com): rain 1289, 1019; night after rain 0621, Paris by night 0680, ring road 1078; transformers 2118, 2119, 2120, 2437; circuit breaker 1092; industrial switches 3061, 3062, 3063; drops of water 1384, 1386; metro 3041.
+Freesound (https://freesound.org/s/<number>/): neon tube flickering 500693 by bolkmar; large breaker switch 131599 by EchoCinematics; cello section 372828 to 372840 by sgossner; singing bowl 553049 by itinerantmonk108; bowed cymbal 532741 by benjohansen; Japanese temple bell 397352 by Vurca.
+strike, tink, drip, breaker, relay, train, rain, city, hum, pad, glow and koi are cut and mixed from these in scripts/street_sound.py; the rest of bits.* is made from noise in scripts/sound.py.

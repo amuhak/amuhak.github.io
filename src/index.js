@@ -39,7 +39,7 @@ for (const [k, s] of Object.entries(ALL)) {      // real links, laid over the si
 /** The caption stands under its sign, or above it where the bar is in the way. */
 function beside(a) { const r = a.getBoundingClientRect(), w = caption.offsetWidth / 2 + 12, h = caption.offsetHeight, y = r.bottom + h > innerHeight - bar.offsetHeight - 8 ? Math.max(8, r.top - h) : r.bottom; Object.assign(caption.style, { left: `${Math.max(w, Math.min(innerWidth - w, (r.left + r.right) / 2))}px`, top: `${y}px` }); }
 const city = () => .24 + .76 * Math.pow(lit.size / OPEN.length, 1.3), base = k => !SHOPS[k] ? city() : lit.has(k) ? 1 : .10, level = () => { for (const k of ['city', ...SMALL]) street.set(k, city()); };      // the small signs burn with the street until someone looks at them
-function power(k) { if (!street) return; const t = street.t; if (lit.has(k) && !reduced) { street.strike(k, base(k), t); voice?.play('lever', { gain: .7 }); voice?.play('strike', { wait: .12, pan: FRONTS[k][0] > 0 ? -.5 : .5 }); } else street.set(k, base(k)); level(); }
+function power(k) { if (!street) return; const t = street.t; if (lit.has(k) && !reduced) { const f = street.strike(k, base(k), t); voice?.light(f.n.map(q => [q[0] - t, q[2]]), f.end - t, { pan: FRONTS[k][0] > 0 ? -.5 : .5 }); } else street.set(k, base(k)); level(); }
 function glow(k, on) { if (street?.layers[k]) street.set(k, on ? Math.max(SHOPS[k] ? .42 : .75, base(k) * 1.45) : base(k)); }
 function place() {
     const w = innerWidth, h = innerHeight; street?.resize(w, h, Math.min(devicePixelRatio || 1, 3), 3840); if (room) { room.opt.bar = bar.offsetHeight; room.resize(); } if (stroll?.room && !stroll.room.dead) stroll.room.resize(); if (!meta) return;
@@ -138,7 +138,7 @@ function ending(t) {
     const s = street, k = s.koi; if (k) { const p = POSES[view === 'port' ? 'port' : 'land'], x = Math.min(1, Math.max(0, stroll && way?.here ? -way.pos[1] / 60 : 0)), u = x * x * (3 - 2 * x); p.from.forEach((v, i) => { const q = v + (p.to[i] - v) * u; if (i < 2) k.pose.at[i + 1] = q; else k.pose.scale = q; }); }      // seen from the start of the street it swims clear above the name; whoever walks is led by it, down to the end
     if (!k) { if (way?.ready) rouse(); return; }
     const here = stroll && !stroll.opening && way.here, near = here && here.way === 'main' && here.d > way.route.end - 55; k.soon = near || OPEN.filter(n => !lit.has(n)).length < 2; k.step(t, here && !k.soon && Math.abs(way.speed) > .5);
-    const free = stroll && !stroll.opening, at = free && way.here, end = way?.route?.end; if (k.born === null && (all() && (!stroll || free && !stood) || at && at.way === 'main' && at.d > end - 30)) { k.boot(t, reduced); if (!reduced) for (const [n, wait] of [['breaker', 0], ['relay', .32], ['relay', .48], ['koi', .45]]) setTimeout(() => voice?.play(n), wait * 1000); if (!asked) { said.textContent = 'The koi is back over the end of the street.'; hint(true, 'The koi is back'); setTimeout(() => { if (!stood) hint(false); }, 6000); } }
+    const free = stroll && !stroll.opening, at = free && way.here, end = way?.route?.end; if (k.born === null && (all() && (!stroll || free && !stood) || at && at.way === 'main' && at.d > end - 30)) { k.boot(t, reduced); if (!reduced) voice?.wake(); if (!asked) { said.textContent = 'The koi is back over the end of the street.'; hint(true, 'The koi is back'); setTimeout(() => { if (!stood) hint(false); }, 6000); } }
     const on = !!(k.born !== null && t - k.born > 1.2 && at && at.way === 'main' && at.d > end - 5 && way.parked !== 'soon'); if (on !== document.body.classList.contains('ending')) { document.body.classList.toggle('ending', on); credits.inert = !on; if (on) hint(false); }
 }
 /** Down to the end of the street. Without the walk, About is a page. */
@@ -182,8 +182,9 @@ soundOn.onclick = async () => { const on = soundOn.getAttribute('aria-pressed') 
 document.addEventListener('visibilitychange', () => { if (soundOn.getAttribute('aria-pressed') === 'true') document.hidden ? voice?.off() : voice?.on(); });
 /** What is to be heard from here: rain, walls, and the signs that are lit nearby. */
 function listen() {
-    if (!voice?.want) return; if (room && !stroll) return voice.scene({ rain: 1, inside: 1, hum: .5 }); const q = stroll ? way.pos : [0, 1, 1.6, 0, 0, 0, 0, 0, 0, 1]; let hum = .25; for (const k of OPEN) if (lit.has(k)) hum += 1.2 / (1 + (Math.hypot(FRONTS[k][0] * .85 - q[0], (FRONTS[k][1] + FRONTS[k][2]) / 2 - q[1]) / 5) ** 2);
-    voice.scene({ rain: q[9], inside: stroll ? q[7] : 0, hum: Math.min(hum, 1.3) });
+    if (!voice?.want) return; if (room && !stroll) return voice.scene({ rain: 1, inside: 1, hum: .5, lit: lit.size / OPEN.length }); const q = stroll ? way.pos : [0, 1, 1.6, 0, 0, 0, 0, 0, 0, 1]; let hum = .25; for (const k of OPEN) if (lit.has(k)) hum += 1.2 / (1 + (Math.hypot(FRONTS[k][0] * .85 - q[0], (FRONTS[k][1] + FRONTS[k][2]) / 2 - q[1]) / 5) ** 2);
+    const b = street.koi?.born, woke = b != null && street.t - b > .9, d = stroll && !stroll.opening && way.here?.way === 'main' ? way.route.end - way.here.d : 99, near = Math.min(1, Math.max(0, 1.1 - d / 60));
+    voice.scene({ rain: q[9], inside: stroll ? q[7] : 0, hum: Math.min(hum, 1.3), lit: lit.size / OPEN.length, koi: woke ? .4 + .6 * near : 0 });
 }
 
 // ---- full screen: phones only, only when asked, and not when opened from the home screen (already without bars)
