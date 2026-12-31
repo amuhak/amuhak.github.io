@@ -1,0 +1,49 @@
+<!DOCTYPE html>
+<html lang="en">
+    <head>
+        <meta charset="UTF-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>Speed test · Amulya Jain</title>
+        <meta name="robots" content="noindex, nofollow" />
+        <meta name="theme-color" content="#050404" />
+        <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0706'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23ffd9a0'/%3E%3C/svg%3E" />
+    </head>
+    <body>
+        <main id="start">
+            <h1>How well does the street run here?</h1>
+            <p>The test takes about nine minutes, and there is something to see all the way. It walks down the street, visits all eight shops and traces the light in the street ray by ray, all by itself. That is hard work for a phone, so it may get warm. You will hear rain for a few seconds. Keep this page open and leave the screen alone until it is done.</p>
+            <p id="data">It loads up to 100 MB, so use Wi-Fi.</p>
+            <p id="chip"></p>
+            <p id="small" hidden>That is a built-in chip. If this computer also has a bigger one, Windows decides which of them the browser gets: Settings, System, Display, Graphics, add your browser, choose High performance, then restart the browser.</p>
+            <p id="moves" hidden>Your system asks for less motion. The test shows all of it anyway, with a fast walk down the street and flickering signs, because that is what it measures.</p>
+            <button id="go" type="button">Start</button>
+            <p class="small">While it runs and at the end, the page sends the times it measured to the maker of this site, with your device model, browser and system version, screen size, graphics chip, number of cores, memory, kind of connection, whether you asked for less motion or less data, and any errors the page ran into. A few questions at the end are up to you; your answers are sent too. It does not send your name or location, and it sets no cookies.</p>
+        </main>
+        <iframe id="site" title="The street, being tested" tabindex="-1" hidden></iframe>
+        <div id="shield" hidden></div>
+        <img id="plate" alt="" hidden />
+        <div id="now" hidden><b></b><time></time><p role="status"></p><div><canvas width="180" height="44" aria-hidden="true"></canvas><output aria-live="off"></output></div><button type="button">Stop</button><i></i></div>
+        <main id="end" hidden>
+            <h1 tabindex="-1"></h1>
+            <p id="sum"></p>
+            <dl></dl>
+            <p id="sent" role="status"></p>
+            <div id="byhand"><h2>Got another minute?</h2><p>Some things only you can tell: how it looked, how it sounded, and on a phone the keyboard and turning the screen.</p><button id="more" type="button">Go on</button></div>
+            <p id="after"><button id="resend" type="button" hidden>Send again</button><button id="again" type="button">Test again</button><a href="index.html">Visit the street</a></p>
+        </main>
+        <div id="step" hidden><p role="status"></p><div></div></div>
+        <main id="hand" hidden>
+            <h1 tabindex="-1">How was it?</h1>
+            <form>
+                <fieldset><legend>Did you hear the rain?</legend><label><input type="radio" name="heard" value="yes" />Yes</label><label><input type="radio" name="heard" value="no" />No</label><label><input type="radio" name="heard" value="muted" />My sound is off</label></fieldset>
+                <fieldset><legend>Could you read the small writing in the shops?</legend><label><input type="radio" name="read" value="all" />All of it</label><label><input type="radio" name="read" value="most" />Most of it</label><label><input type="radio" name="read" value="hardly" />Hardly any</label></fieldset>
+                <fieldset><legend>Was any part too dark to make out?</legend><label><input type="radio" name="dark" value="no" />No</label><label><input type="radio" name="dark" value="some" />A little</label><label><input type="radio" name="dark" value="yes" />Yes</label></fieldset>
+                <fieldset><legend>Did anything flicker, go black or look broken?</legend><label><input type="radio" name="broken" value="no" />No</label><label><input type="radio" name="broken" value="yes" />Yes</label></fieldset>
+                <fieldset><legend>Did the walk feel right?</legend><label><input type="radio" name="smooth" value="yes" />Yes</label><label><input type="radio" name="smooth" value="fast" />Too fast</label><label><input type="radio" name="smooth" value="slow" />Too slow</label><label><input type="radio" name="smooth" value="dizzy" />It made me dizzy</label></fieldset>
+                <label id="note">Anything else? <textarea name="note" rows="3" maxlength="400"></textarea></label>
+                <button type="submit">Send my answers</button>
+            </form>
+        </main>
+        <noscript><p>The speed test needs JavaScript.</p></noscript>
+    </body>
+</html>

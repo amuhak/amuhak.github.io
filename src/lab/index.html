@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Shop lab</title>
+<link rel="stylesheet" href="../fonts/fonts.css" />
+<style>
+    body { margin: 0; padding: 16px; background: #1b1d22; color: #ccc; font: 14px 'Oboro', sans-serif; }
+    #surfaces { display: flex; flex-wrap: wrap; gap: 16px; }
+    canvas { max-width: 100%; max-height: 78vh; touch-action: none; }
+</style>
+<div id="surfaces"></div>
+<div id="controls"></div>
+<pre id="log"></pre>
+<script type="module">
+    const q = new URLSearchParams(location.search), id = q.get('shop'), log = m => { document.getElementById('log').textContent = m; };
+    const mod = await import(`../shops/${id}/index.js`), stop = new AbortController();
+    await Promise.all(['Oboro', 'Oboro JP', 'Oboro Mono'].map(f => document.fonts.load(`16px "${f}"`, 'A朧')));
+    const shop = window.shop = await mod.open({ phone: q.has('phone'), tall: q.has('phone'), reduced: q.has('reduced') || matchMedia('(prefers-reduced-motion: reduce)').matches, sound: n => log('sound: ' + n), say: s => log('say: ' + s), visit: u => log('visit: ' + u), signal: stop.signal });
+    for (const [name, c] of Object.entries(shop.canvas)) {
+        document.getElementById('surfaces').append(c); let down = false;
+        const at = e => { const r = c.getBoundingClientRect(); return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height]; };
+        c.onpointerdown = e => { down = true; c.setPointerCapture(e.pointerId); shop.pointer?.(name, 'down', ...at(e)); };
+        c.onpointermove = e => { c.style.cursor = shop.cursor?.(name, ...at(e)) || ''; if (down || e.pointerType === 'mouse') shop.pointer?.(name, 'move', ...at(e)); };
+        c.onpointerup = e => { down = false; shop.pointer?.(name, 'up', ...at(e)); }; c.onpointercancel = e => { down = false; shop.pointer?.(name, 'cancel', ...at(e)); };
+    }
+    if (shop.controls) document.getElementById('controls').append(shop.controls);
+    addEventListener('keydown', e => { if (e.target.closest?.('input,textarea')) return; if (shop.key?.(e)) e.preventDefault(); });
+    let last = performance.now(); window.frames_ms = []; (function loop(n) { const a = performance.now(); shop.tick(n / 1000, Math.min(.1, (n - last) / 1000)); window.frames_ms.push(performance.now() - a); last = n; requestAnimationFrame(loop); })(last);
+    window.closeShop = () => { stop.abort(); shop.close(); };
+</script>
+</html>

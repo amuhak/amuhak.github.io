@@ -1,0 +1,7 @@
+# The image version must match @playwright/test in package.json.
+FROM mcr.microsoft.com/playwright:v1.66.1-noble
+WORKDIR /t
+COPY package.json ./
+RUN npm install --no-audit --no-fund
+COPY . .
+CMD ["npx", "playwright", "test"]

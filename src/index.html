@@ -1,59 +1,72 @@
 <!DOCTYPE html>
 <html lang="en">
     <head>
-        <link rel="shortcut icon" href="#" />
         <meta charset="UTF-8" />
-        <link rel="preconnect" href="https://fonts.gstatic.com/" crossorigin />
-        <link rel="preconnect" href="https://cdn.jsdelivr.net/" crossorigin />
-        <link
-            rel="preconnect"
-            href="https://fonts.googleapis.com/"
-            crossorigin
-        />
-        <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-        <title>amuhak</title>
-        <meta
-            name="description"
-            content="Welcome to Amulya's personal website"
-        />
-        <link rel="stylesheet" href="index.css" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <title>Amulya Jain</title>
+        <meta name="description" content="Amulya Jain, computer engineering at Georgia Tech. A street of working projects." />
+        <meta name="theme-color" content="#050404" />
+        <link rel="manifest" href="app.webmanifest" />
+        <link rel="apple-touch-icon" href="apple-touch-icon.png" />
+        <meta name="mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-capable" content="yes" />
+        <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+        <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%230b0706'/%3E%3Ccircle cx='16' cy='16' r='10' fill='%23ffd9a0'/%3E%3C/svg%3E" />
     </head>
-
     <body>
-        <div class="container">
-            <div class="dynamic-background"></div>
-            <div class="content">
-                <h1 class="title">Hi, I'm Amulya!</h1>
-                <div class="navigation">
-                    <a href="projects.html">Projects</a>
-                    <a href="about.html">About Me</a>
-                </div>
-                <div class="Icons">
-                    <div class="Icon">
-                        <a href="https://github.com/amuhak" target="_blank">
-                            <img
-                                src="https://cdn.jsdelivr.net/npm/simple-icons@v5.0.0/icons/github.svg"
-                                alt="GitHub logo"
-                                width="32"
-                                height="32"
-                                class="github-icon"
-                            />
-                        </a>
-                        <a
-                            href="https://www.linkedin.com/in/amuhak"
-                            target="_blank"
-                        >
-                            <img
-                                src="https://cdn.jsdelivr.net/npm/simple-icons@v5.0.0/icons/linkedin.svg"
-                                alt="LinkedIn logo"
-                                width="32"
-                                height="32"
-                                class="linkedin-icon"
-                            />
-                        </a>
-                    </div>
-                </div>
-            </div>
-        </div>
+        <main id="street">
+            <picture id="still">
+                <% for (const [view, media, tiers] of [['port', '(max-aspect-ratio: 51/50)', [1134, 1512]], ['mid', '(max-aspect-ratio: 1499/1000)', [1512, 2268]], ['land', '(min-aspect-ratio: 3/2)', [2016, 2688]]]) for (const type of ['avif', 'webp']) { %>
+                <source media="<%= media %>" type="image/<%= type %>" sizes="<%= { port: 'max(100vw, 46.2vh)', mid: 'max(100vw, 133.4vh)', land: 'max(100vw, 177.8vh)' }[view] %>" srcset="<%= tiers.map(w => require('./art/street/' + view + '-' + w + '/dark.' + type) + ' ' + Math.round(w / 1.05) + 'w').join(', ') %>" />
+                <% } %>
+                <img src="<%= require('./art/street/land-2016/lit.jpg') %>" alt="A rainy neon street at night during a blackout. One sign is lit: Amulya Jain." fetchpriority="high" decoding="async" />
+            </picture>
+            <canvas id="live" aria-hidden="true"></canvas>
+            <h1><span>Amulya Jain</span></h1>
+            <nav id="signs" aria-label="Projects"></nav>
+            <p id="caption" aria-hidden="true"></p>
+            <p id="hint" aria-hidden="true"></p>
+            <section id="credits" aria-label="About" inert>
+                <h2>Amulya Jain</h2>
+                <p>Computer engineering at Georgia&nbsp;Tech, class of 2028. I build things from scratch and then make them fast.</p>
+                <dl>
+                    <div><dt>Director of Technology</dt><dd>The Hive, Georgia Tech</dd></div>
+                    <div><dt>Software team lead</dt><dd>AI Makerspace Nexus, Georgia Tech</dd></div>
+                    <div><dt>Teaching assistant</dt><dd>ECE 2035, Georgia Tech</dd></div>
+                    <div><dt>Flight software</dt><dd>Small Satellite Research Laboratory, UGA</dd></div>
+                </dl>
+                <p><a href="https://github.com/amuhak" rel="me noopener" target="_blank">GitHub</a><a href="https://www.linkedin.com/in/amuhak" rel="me noopener" target="_blank">LinkedIn</a></p>
+            </section>
+            <div id="hands"></div>
+            <div id="under"></div>
+            <p id="said" role="status"></p>
+            <p id="lost" role="status">No connection. The street will carry on when it is back.</p>
+        </main>
+        <nav id="bar" aria-label="Site">
+            <a id="out" href="#">Back to the street</a>
+            <button id="skip" type="button">Skip</button>
+            <button id="goin" type="button">Go in</button>
+            <a id="further" hidden></a>
+            <button id="sound" type="button" aria-pressed="false" aria-label="Sound"><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5v5h3l4.500 4v-13l-4.500 4z" /><path class="waves" d="M13.500 7.200a4 4 0 0 1 0 5.600M15.700 5a7 7 0 0 1 0 10" /><path class="mute" d="M13.500 7.800l4.400 4.400M17.900 7.800l-4.400 4.400" /></svg><span>Sound</span></button>
+            <a href="projects.html">Projects</a>
+            <a href="about.html">About</a>
+            <a href="https://github.com/amuhak" rel="me noopener" target="_blank">GitHub</a>
+            <a href="https://www.linkedin.com/in/amuhak" rel="me noopener" target="_blank">LinkedIn</a>
+            <button id="full" type="button" aria-label="Full screen" hidden><svg viewBox="0 0 20 20" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4" /></svg></button>
+        </nav>
+        <noscript>
+            <style>
+                #still, #sound { display: none; }
+                h1 { position: absolute; clip-path: inset(50%); }
+                #bar { z-index: 1; }
+                #lit img { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+            </style>
+            <picture id="lit">
+                <source media="(max-aspect-ratio: 51/50)" type="image/avif" srcset="<%= require('./art/street/port-1134/lit.avif') %>" />
+                <source media="(max-aspect-ratio: 51/50)" type="image/webp" srcset="<%= require('./art/street/port-1134/lit.webp') %>" />
+                <source type="image/avif" srcset="<%= require('./art/street/land-2016/lit.avif') %>" />
+                <img src="<%= require('./art/street/land-2016/lit.jpg') %>" alt="A rainy neon street at night. A sign over it reads Amulya Jain." />
+            </picture>
+        </noscript>
     </body>
 </html>
