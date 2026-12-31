@@ -3,15 +3,16 @@ import near from '../art/street/near.json';
 import far from '../art/street/far.json';
 import near1 from '../art/street/blocks.near.json';
 import far1 from '../art/street/blocks.far.json';
+import set from '../art/street/set.json';      // where the pictures and meshes lie: too many for the repository
 import { Air } from './air.js';
 import { chip } from './gpu.js';
 import { LEVELS, SIDE, pool } from './street-gpu.js';
-const files = require.context('../art/street', false, /\.(avif|bin)$/), PICS = ['base', 'mat', 'nrm', 'emit'], LAST = LEVELS - 1, rest = ms => new Promise(q => setTimeout(q, ms));
+const PICS = ['base', 'mat', 'nrm', 'emit'], LAST = LEVELS - 1, rest = ms => new Promise(q => setTimeout(q, ms));
 /** Good places to stand: where, and which way to look (free). */
 export const PLACES = { 'Where the walk begins': [-12.7, -27.3, 0.85, 1.361, 0.057], 'Outside the arcade': [-12.6, -35.2, 1.65, 2.653, -0.028], 'Inside the arcade': [-18.3, -35.4, 1.6, 2.367, -0.066], 'The post office': [7.5, -36.5, 1.6, -0.686, 0.000], 'The station': [6, -49, 1.7, 0.100, 0.010], 'The bookshop': [-6, -49, 1.7, 3.042, 0.010], 'Middle of the road': [-3, -62, 1.7, -1.547, 0.055], 'Above the roofs': [-9, -24, 14, 1.196, -0.380] };
 export const ROOM = [[-26, -84, .35], [26, 0, 32]];      // as far as the camera may go
 const blocks = [...near1, ...far1], charts = blocks.reduce((n, b) => n + b.n, 0), first = Math.ceil((near.tris + far.tris) / 1024) * 1024;
-async function get(name, count) { const u = files(`./${name}`), r = await fetch(u); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); const d = r.body.getReader(), parts = [], type = r.headers.get('content-type'); for (;;) { const { done, value } = await d.read(); if (done) break; parts.push(value); count?.(value.length); } return new Blob(parts, { type }); }
+async function get(name, count) { const u = (__STREET__ || set.at) + name, r = await fetch(u); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} ${u}`); const d = r.body.getReader(), parts = [], type = r.headers.get('content-type'); for (;;) { const { done, value } = await d.read(); if (done) break; parts.push(value); count?.(value.length); } return new Blob(parts, { type }); }
 const open = (blobs) => new Response(new Blob(blobs).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer(), two = (b, n, k) => { const o = new Uint16Array(n); for (let i = 0; i < n; i++) o[i] = b[k * n + i] | b[(k + 1) * n + i] << 8; return o; };
 /** A block's flat pieces: which way each one lies, packed in 15 bytes (six for the direction, one for how large its points are, eight for where it starts), as two times four numbers without their place in the picture; blocks.py in reverse. */
 function flat(b, info) {
