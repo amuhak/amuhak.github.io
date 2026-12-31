@@ -8,9 +8,9 @@ const PICS = ['rest', 'own', 'share0', 'share1', 'share2', 'share3', 'water'], B
 /** A file of several: how many, how long each is, then one after the other. */
 const cut = a => { const d = new DataView(a), n = d.getUint32(0, true); let o = 4 + 4 * n; return Array.from({ length: n }, (_, i) => { const l = d.getUint32(4 + 4 * i, true); o += l; return a.slice(o - l, o); }); }, blob = b => new Blob([b], { type: 'image/avif' });
 const V = `#version 300 es
-precision highp float; layout(location = 0) in uvec4 at; layout(location = 1) in vec3 q; uniform mat4 vp; uniform vec3 o, F, R, U; uniform vec2 tanv, size; uniform float flip, level; out vec3 uvz, w; flat out vec3 face;
+precision highp float; layout(location = 0) in uvec4 at; layout(location = 1) in vec3 q; uniform mat4 vp; uniform vec3 o, F, R, U; uniform vec2 tanv, size; uniform float flip, level; out vec3 uvz, w;
 void main() { float s = float(at.z); vec2 c = vec2(gl_VertexID & 1, gl_VertexID >> 1); vec2 d = (c - .5) * (s + .7), p = vec2(at.xy) + s * .5 + d; float i = max(q.x + q.y * d.x + q.z * d.y, 1e-4), z = 1. / i; vec2 n = vec2(p.x / size.x * 2. - 1., 1. - p.y / size.y * 2.);
-    w = o + z * (F + R * n.x * tanv.x + U * n.y * tanv.y); gl_Position = vp * vec4(w.xy, flip < 0. ? 2. * level - w.z : w.z, 1.); vec2 m = size * .5 - vec2(at.xy) - s * .5; face = -R * q.y * size.x * .5 / tanv.x + U * q.z * size.y * .5 / tanv.y - F * (q.x + dot(q.yz, m)); /* the tile's own plane */ uvz = vec3(p / size, 1.) * z; /* the picture is flat for its own camera, not in the world */ }`;
+    w = o + z * (F + R * n.x * tanv.x + U * n.y * tanv.y); gl_Position = vp * vec4(w.xy, flip < 0. ? 2. * level - w.z : w.z, 1.); uvz = vec3(p / size, 1.) * z; /* the picture is flat for its own camera, not in the world */ }`;
 const P = `#version 300 es
 precision highp float; in vec3 uvz, w; layout(location = 0) out vec4 c; layout(location = 1) out vec4 far; uniform sampler2D rest, own, share0, share1, share2, share3, water, rest2, own2; uniform float sharp, gain[12], mine, edge, flip, level, fine, low; uniform vec2 size;
 vec3 two(sampler2D a, sampler2D b, vec2 uv) { return sharp <= 0. ? texture(a, uv).rgb : sharp >= 1. ? texture(b, uv).rgb : mix(texture(a, uv).rgb, texture(b, uv).rgb, sharp); }
@@ -24,12 +24,6 @@ void main() {
     c = vec4((g * dec(two(rest, rest2, uv)) + mine * dec(two(own, own2, uv))) * a, a);
     float z = 1. / gl_FragCoord.w, wet = texture(water, uv).g; far = vec4(smoothstep(8., 60., z) * smoothstep(.1, .3 + z * .01, w.z) /* mist hangs far away and off the road, as in the still */, w.z > .12 ? min(1., 2. / z) : 0., abs(w.x) < 11.04 ? (w.z < .06 ? 1. : 0.) : w.z > .1 && w.z < .2 && abs(w.x) < 18. ? .75 : 0. /* splashes: on the road, and a step higher on the pavement */, wet);
 }`;
-// Seen through: the bare model, coloured by which way it faces. A wave of it runs down the street.
-const N = `#version 300 es
-precision highp float; in vec3 uvz, w; flat in vec3 face; layout(location = 0) out vec4 c; layout(location = 1) out vec4 far; uniform float edge, xray, low;
-void main() { vec2 uv = uvz.xy / uvz.z, e = smoothstep(vec2(0.), vec2(edge), min(uv, 1. - uv)); float a = low < 1. ? low : max(e.x * e.y, .004), z = 1. / gl_FragCoord.w; c = vec4((z > 900. ? vec3(.035, .035, .06) : normalize(face * face * face / pow(max(dot(face, face), 1e-12), 1.5) + 1e-9 /* a wall's tiles agree better this way: small tilts shrink */).xzy * .5 + .5) * a, a); far = vec4(0., min(1., 2. / z), 0., smoothstep(0., .1, xray * 1.12 - 1. + exp(-z / 45.))); }`;
-const SHOW = `#version 300 es
-precision highp float; in vec2 v; out vec4 o; uniform sampler2D C, W; uniform float all; void main() { float k = max(texture(W, v).a, all); o = vec4(texture(C, v).rgb * .85 + vec3(.35, .75, .9) * k * (1. - k) * 2.5, k); }`;
 const MIX = (wet) => `#version 300 es
 precision highp float; in vec2 v; layout(location = 0) out vec4 o; layout(location = 1) out vec4 far; uniform sampler2D A, B, C, D, mir; uniform float w, t, rain, level; uniform vec4 rip[10], map; uniform vec3 cam, F, R, U; uniform vec2 tanv;
 ${wet ? WAVES : ''}
@@ -67,7 +61,7 @@ const out = (k, pts) => pts.map(q => { const x = q[0] - k.loc[0], y = q[1] - k.l
 export class Keys {
     /** meta: keys.json. fetched(name) -> the file as an ArrayBuffer. room, big: how many small and how many sharp pictures fit in graphics memory. */
     constructor(gl, quad, meta, fetched, room = 8, big = 3) {
-        Object.assign(this, { gl, meta, fetched, slack: .23, k: meta.keys.map(q => ({ ...q })), queue: [], busy: 0, pool: Array.from({ length: room }, () => ({ i: -1 })), bigs: Array.from({ length: big }, () => ({ i: null })) }); this.p = [program(gl, V, P), program(gl, quad, MIX(false)), program(gl, quad, MIX(true)), program(gl, V, N), program(gl, SCREEN, SHOW)]; this.p.forEach(p => p.check());
+        Object.assign(this, { gl, meta, fetched, slack: .23, k: meta.keys.map(q => ({ ...q })), queue: [], busy: 0, pool: Array.from({ length: room }, () => ({ i: -1 })), bigs: Array.from({ length: big }, () => ({ i: null })) }); this.p = [program(gl, V, P), program(gl, quad, MIX(false)), program(gl, quad, MIX(true))]; this.p.forEach(p => p.check());
         this.none = texture(gl, gl.NEAREST); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4)); const wait = this.wait = new Map(); this.unzip = new Worker(new URL('./tiles.js', import.meta.url)); this.unzip.onmessage = ({ data: d }) => { const [ok, no] = wait.get(d.id); wait.delete(d.id); d.error ? no(new Error(d.error)) : ok(d); };
     }
     /** A picture, ready for the graphics card: in Firefox its bare points, made by a worker. */
@@ -155,7 +149,7 @@ export class Keys {
     size(w, h) {
         const { gl } = this; if (this.w === w && this.h === h) return; Object.assign(this, { w, h }); (this.all || []).forEach(q => { gl.deleteTexture(q.t); gl.deleteTexture(q.m); gl.deleteFramebuffer(q.f); if (q.g) gl.deleteFramebuffer(q.g); }); (this.zs || []).forEach(z => gl.deleteRenderbuffer(z)); if (this.veil) gl.deleteTexture(this.veil); this.all = []; this.zs = [];
         const set = (w, h) => { const z = gl.createRenderbuffer(); gl.bindRenderbuffer(gl.RENDERBUFFER, z); gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h); this.zs.push(z); const T = [this.pair(w, h, z), this.pair(w, h, z)]; this.all.push(...T); return Object.assign(T, { w, h }); };
-        this.T = set(w, h); this.M = set(w + 1 >> 1, h + 1 >> 1); this.mir = this.pair(this.M.w, this.M.h); this.all.push(this.mir); this.mir.g = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.mir.g); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.mir.t, 0); this.xr = this.pair(w, h); this.all.push(this.xr); this.veil = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
+        this.T = set(w, h); this.M = set(w + 1 >> 1, h + 1 >> 1); this.mir = this.pair(this.M.w, this.M.h); this.all.push(this.mir); this.mir.g = gl.createFramebuffer(); gl.bindFramebuffer(gl.FRAMEBUFFER, this.mir.g); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.mir.t, 0); this.veil = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RGBA8, w, h);
     }
     /** Both pictures, drawn from their tiles into the pair T: as they are, or mirrored in the road. */
     lay(T, use, flip, A = this.p[0], level = 0) {
@@ -166,19 +160,16 @@ export class Keys {
         gl.disable(gl.DEPTH_TEST); gl.bindVertexArray(this.plain); T.forEach((q, n) => { gl.activeTexture(gl.TEXTURE0 + n); gl.bindTexture(gl.TEXTURE_2D, q.t); gl.generateMipmap(gl.TEXTURE_2D); gl.activeTexture(gl.TEXTURE2 + n); gl.bindTexture(gl.TEXTURE_2D, q.m); });
     }
     /** Draw into framebuffer `to` (linear light) as seen by `cam`. gain: the city's light, then each of SIGNS. water: { t, rain, rip, guest }; guest(framebuffer, w, h, nearness, level) adds to what the puddles show. */
-    draw(to, w, h, cam, gain, water, xray = 0) {
-        const { gl } = this, [A, M, N, X] = this.p, here = [...cam.loc, ...cam.F]; this.size(w, h); this.gain = gain; this.cam = cam; const now = performance.now(), L = this.pool.filter(p => p.ok).map(p => [far(p.i, here, this.slack) + 5 * Math.max(0, 1 - (now - p.since) / 450), p.i]).sort((a, b) => a[0] - b[0]), [a, b, c] = L;      // a picture that has only just come in fades in
+    draw(to, w, h, cam, gain, water) {
+        const { gl } = this, [A, M, N] = this.p, here = [...cam.loc, ...cam.F]; this.size(w, h); this.gain = gain; this.cam = cam; const now = performance.now(), L = this.pool.filter(p => p.ok).map(p => [far(p.i, here, this.slack) + 5 * Math.max(0, 1 - (now - p.since) / 450), p.i]).sort((a, b) => a[0] - b[0]), [a, b, c] = L;      // a picture that has only just come in fades in
         if (!a) return; this.level = Math.abs(cam.loc[0]) > 11.04 ? .15 : 0;
         // the second picture fades out before a third takes its place
         const e = 1e-4, D = c ? c[0] : (b || a)[0] * 1.6 + e, x = (1 - a[0] / (D + e)) / (a[0] + e), y = b ? Math.max(0, 1 - b[0] / (D + e)) / (b[0] + e) : 0, W = y / (x + y + 1e-9), use = [a[1], (b || a)[1]], level = this.level; this.use = use; this.below = this.under(here, L, cam) || (c && c[0] < 4 && this.deep && here[1] < this.deep[0] && here[1] > this.deep[1] ? c[1] : null);
         gl.useProgram(A.p); gl.uniformMatrix4fv(A.u.vp, false, cam.vp); gl.uniform1fv(A.u.gain, gain); gl.uniform1f(A.u.edge, .04); gl.uniform1f(A.u.level, level); ALL.forEach((n, i) => { if (n in A.u) gl.uniform1i(A.u[n], i); }); const mix = q => { gl.useProgram(q.p); ['A', 'B', 'C', 'D', 'mir'].forEach((n, i) => gl.uniform1i(q.u[n], i)); gl.uniform1f(q.u.w, W); };
-        this.seen = xray; if (xray > 0) { gl.useProgram(X.p); gl.uniformMatrix4fv(X.u.vp, false, cam.vp); gl.uniform1f(X.u.edge, .04); gl.uniform1f(X.u.xray, xray); this.lay(this.T, use, 1, X); gl.viewport(0, 0, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, this.xr.f); mix(M); gl.drawArrays(gl.TRIANGLES, 0, 3); if (xray > .985) return; gl.useProgram(A.p); }      // nothing of the lit street is left to see
         const wet = water && use.some(q => q.wet); if (wet) { this.lay(this.M, use, -1, A, level); gl.bindFramebuffer(gl.FRAMEBUFFER, this.mir.f); mix(M); gl.drawArrays(gl.TRIANGLES, 0, 3); if (water.guest) { water.guest(this.mir.g, this.M.w, this.M.h, this.mir.m, level); gl.bindVertexArray(this.plain); } }
         gl.useProgram(A.p); this.lay(this.T, use, 1); const q = wet ? N : M; mix(q); if (wet) { gl.activeTexture(gl.TEXTURE4); gl.bindTexture(gl.TEXTURE_2D, this.mir.t); for (const v of ['F', 'R', 'U']) gl.uniform3fv(q.u[v], cam[v]); gl.uniform3fv(q.u.cam, cam.loc); gl.uniform2fv(q.u.tanv, cam.tan); gl.uniform4fv(q.u.map, cam.map); gl.uniform1f(q.u.t, water.t % 1000); gl.uniform1f(q.u.rain, water.rain); gl.uniform1f(q.u.level, level); gl.uniform4fv(q.u.rip, water.rip); }
         gl.viewport(0, 0, w, h); gl.bindFramebuffer(gl.FRAMEBUFFER, to); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, this.veil, 0); gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1]); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, null, 0); gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
     }
-    /** Lay the bare model over the finished picture. */
-    show() { const { gl } = this, q = this.p[4]; if (!this.seen) return; gl.useProgram(q.p); gl.uniform1f(q.u.all, this.seen > .985 ? 1 : 0); [[this.xr.t, 'C'], [this.xr.m, 'W']].forEach(([t, n], i) => { gl.activeTexture(gl.TEXTURE0 + i); gl.bindTexture(gl.TEXTURE_2D, t); gl.uniform1i(q.u[n], i); }); gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.drawArrays(gl.TRIANGLES, 0, 3); gl.disable(gl.BLEND); }
     free() {
         this.dead = true; this.unzip.terminate(); this.opener?.terminate(); const { gl } = this; this.k.forEach(k => { if (k.mesh) this.drop(k); }); gl.deleteTexture(this.none); [...this.pool, ...this.bigs].forEach(p => PICS.forEach(n => p[n] && gl.deleteTexture(p[n]))); (this.all || []).forEach(q => { gl.deleteTexture(q.t); gl.deleteTexture(q.m); gl.deleteFramebuffer(q.f); }); (this.zs || []).forEach(z => gl.deleteRenderbuffer(z)); if (this.veil) gl.deleteTexture(this.veil); this.p.forEach(p => gl.deleteProgram(p.p));
     }

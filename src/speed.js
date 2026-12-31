@@ -59,9 +59,9 @@ const PARTS = [
         };
         await until(() => len && far > len - 2, 28); const m = f.stop(); return { ...m, ready, len: round(len), far: round(far), wait: Math.round(wait), slow: Math.round(slow), koi: win.street?.koi?.took, ...bytes() };
     }],
-    ['xray', 'Back up, with X-ray', 18, 'Walking backwards. X-ray shows the shapes that carry the pictures.', async () => {
-        const way = win.way; if (!way?.ready || !body('strolling')) return { none: true }; const f = new Frames(), t0 = performance.now(); let wait = 0, s = way.s; f.each = ms => { const d = Math.abs(way.s - s), t = performance.now() - t0; s = way.s; if (t > 1200 && d < ms * .0015) wait += ms; way.want = Math.max(4, s - 1.5); way.held = t % 6500 > 2500; };
-        await until(() => way.s < 5.5, 26); const m = f.stop(); way.held = false; way.want = way.s; await rest(500); return { ...m, wait: Math.round(wait) };
+    ['back', 'And back again', 18, 'Walking backwards, up the same street.', async () => {
+        const way = win.way; if (!way?.ready || !body('strolling')) return { none: true }; const f = new Frames(), t0 = performance.now(); let wait = 0, s = way.s; f.each = ms => { const d = Math.abs(way.s - s), t = performance.now() - t0; s = way.s; if (t > 1200 && d < ms * .0015) wait += ms; way.want = Math.max(4, s - 1.5); };
+        await until(() => way.s < 5.5, 26); const m = f.stop(); way.want = way.s; await rest(500); return { ...m, wait: Math.round(wait) };
     }],
     ['post', 'Post office', 22, 'A letter is written, sealed and sent. The sorter only ever sees it locked.', () => shop('post', async () => { const a = win.document.querySelector('.post-text'); if (!a) return { failed: 'nothing to write on' }; let slow = 0; a.value = ''; for (const c of 'Rain again tonight. Bring the umbrella.') { a.value += c; const t = performance.now(); a.dispatchEvent(new win.Event('input', { bubbles: true })); slow = Math.max(slow, performance.now() - t); await rest(70); } await rest(2600); press('Enter', true); return { key: round(slow) }; }, 12)],
     ['arcade', 'Arcade', 41, 'The cabinet hunts for a hidden five-letter word: CRANE.', () => shop('arcade', async () => { for (const c of [...'crane', 'Enter']) { press(c); await rest(220); } await until(() => /Caught|got away/.test(win.document.querySelector('#said').textContent), 32); await rest(2500); }, 14)],

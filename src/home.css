@@ -21,28 +21,22 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #caption b { font-weight: 600; margin-right: .6em; }
 #said, #under { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 #hands { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
-#out, #skip, #goin, #xray { display: none; }
-.strolling.led #skip, .strolling.near:not(.led) #goin, .strolling #xray { display: block; }
+#out, #skip, #goin { display: none; }
+.strolling.led #skip, .strolling.near:not(.led) #goin { display: block; }
 #hint { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(88vw, 38em); text-wrap: balance; bottom: calc(66px + env(safe-area-inset-bottom)); margin: 0; padding: 5px 14px 9px; background: #050404b3; text-align: center; font-size: 15px; color: #f6e9d6; text-shadow: 0 0 2px #000, 0 1px 10px #000, 0 0 22px #000; opacity: 0; transition: opacity .8s; pointer-events: none; }
 #hint.on { opacity: .9; }
 .door #hint { left: var(--at, 50%); bottom: calc(122px + env(safe-area-inset-bottom)); white-space: pre-line; line-height: 1.5; padding-bottom: 6px; transition-duration: .3s; } .door #hint::after, #hint.say::after { display: none; }
 .door:not(.led) #bar #goin { position: fixed; left: var(--at, 50%); transform: translateX(-50%); bottom: calc(68px + env(safe-area-inset-bottom)); padding: 9px 26px; border: 1px solid #f6e9d6; background: #050404b3; opacity: 1; font-size: 17px; }
 #hint::after { content: ''; display: block; width: 8px; height: 8px; margin: 2px auto 0; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 @media (pointer: coarse) { #hint::after { margin-top: 7px; margin-bottom: -4px; transform: rotate(-135deg); } }
-#bar #xray { touch-action: none; }
 #sound { display: inline-flex; align-items: center; gap: .45em; } #sound[aria-pressed=false] .waves, #sound[aria-pressed=true] .mute { display: none; }
 @media (max-width: 640px) { #sound span { display: none; } }
 .strolling #full { display: none; }
 .inside:not(.strolling) #out { margin-right: auto; } .inside:not(.strolling) #sound span { display: none; }
-/* the bare model is bright: dark words on it */
-.strolling:has(#xray[aria-pressed=true]) #bar :is(a, button) { color: #06080f !important; text-shadow: 0 0 6px rgb(255 255 255 / .35); transition: color .3s .15s; }
-#bar #xray[aria-pressed=true] { opacity: 1; color: #7fe3ee; }
-@media (pointer: coarse) { #xray span { display: none; } }
 #bar #full { padding: 12px 10px; margin-right: -10px; }
 #full svg { display: block; }
 #full[aria-pressed=true] svg { transform: scale(.8); }
 /* the film's credits, on the dark road under the koi */
-.strolling:has(#xray[aria-pressed=true]) #credits { opacity: 0; transition: opacity .3s; }
 #credits { position: absolute; left: 50%; bottom: calc(74px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(92vw, 40em); font-size: clamp(14px, 1.9vh, 21px); line-height: 1.4; text-align: center; color: #f6e9d6; text-shadow: 0 0 2px #000, 0 1px 10px #000, 0 0 30px #000, 0 0 60px #000; opacity: 0; visibility: hidden; transition: opacity 1.2s, visibility 0s 1.2s; -webkit-user-select: text; user-select: text; }
 .ending #credits { opacity: 1; visibility: visible; transition: opacity 1.2s; }
 #credits > * { opacity: 0; transition: opacity 1.4s; }
