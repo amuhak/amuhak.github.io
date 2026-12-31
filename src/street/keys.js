@@ -96,7 +96,7 @@ export class Keys {
     }
     async refine(k) {
         try { const [zip, ...f] = cut(await this.fetched(`${k.name}-sharp`)), m = await this.mesh(`${k.name}-sharp`, zip); if (m) k.fine = { ...m, pics: Object.fromEntries(k.sharp.map((t, i) => [t, blob(f[i])])) }; } catch (e) { k.lost = true; throw e; }
-        const held = this.k.filter(q => q.fine && !q.big && !this.next.includes(q)); if (held.length > 3) for (const [, q] of this.nearest([...k.loc, ...k.F], 99, held).slice(3)) this.blunt(q);
+        const held = this.k.filter(q => q.fine && !q.big && q !== this.opening && !this.next.includes(q)); if (held.length > 3) for (const [, q] of this.nearest([...k.loc, ...k.F], 99, held).slice(3)) this.blunt(q);
     }
     blunt(k) { this.unmesh(k.fine); k.fine = null; if (k.big) { k.big.i = null; k.big = null; } }
     drop(k) { this.blunt(k); this.unmesh(k.mesh); k.mesh = k.pics = null; k.loaded = false; }
@@ -104,16 +104,16 @@ export class Keys {
     async clear(places) {
         if (this.grinding || this.dead) return; const want = []; places.forEach((p, i) => this.nearest(p, i ? 1 : 2).forEach(([, k]) => want.includes(k) || want.push(k))); const k = want.slice(0, this.bigs.length).find(k => k.fine && !k.big && k.slot?.ok), free = k && (this.bigs.find(b => !b.i) || this.bigs.find(b => !want.includes(b.i))); if (!free) return; this.grinding = true;
         try {
-            if (free.i) free.i.big = null; Object.assign(free, { i: k, ok: false }); const { gl } = this;
+            if (free.i) free.i.big = null; Object.assign(free, { i: k, ok: false }); this.opening = k; const { gl } = this;
             for (const t of k.sharp) {
-                const [w, h] = this.meta.big[t], m = await this.open(k.fine.pics[t]), n = Math.max(1, Math.round(w * h / 1e6));
+                if (!k.fine) break; /* let go meanwhile: it comes again when it is wanted again */ const [w, h] = this.meta.big[t], m = await this.open(k.fine.pics[t]), n = Math.max(1, Math.round(w * h / 1e6));
                 for (let i = 0; i < n; i++) {
                     const y = Math.round(h * i / n); await frame(); if (this.dead || free.i !== k) { m.close(); return; } gl.activeTexture(gl.TEXTURE0);
                     if (!free[t]) { free[t] = texture(gl); gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(w, h))) + 1, gl.RGBA8, w, h); this.crisp(); } else gl.bindTexture(gl.TEXTURE_2D, free[t]); strip(gl, m, w, y, Math.round(h * (i + 1) / n));
                 } m.close(); await frame(); if (this.dead) return; gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, free[t]); gl.generateMipmap(gl.TEXTURE_2D);
             }
             if (k.fine && free.i === k) { k.big = free; free.ok = true; free.since = performance.now(); } else free.i = null;
-        } catch (e) { free.i = null; k.lost = true; this.blunt(k); console.warn('A sharp picture of the walk would not open.', e); } finally { this.grinding = false; }
+        } catch (e) { free.i = null; k.lost = true; this.blunt(k); console.warn('A sharp picture of the walk would not open.', e); } finally { this.grinding = false; this.opening = null; }
     }
     crisp() { const { gl } = this; gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); const a = gl.getExtension('EXT_texture_filter_anisotropic'); if (a) gl.texParameteri(gl.TEXTURE_2D, a.TEXTURE_MAX_ANISOTROPY_EXT, 4); }
     /** Is this picture on the screen? */

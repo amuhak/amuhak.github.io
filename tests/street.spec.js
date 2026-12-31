@@ -300,6 +300,15 @@ test('the sound is let in by the click itself, not after its download', async ({
     await live(page); await page.waitForTimeout(3000); await page.evaluate(() => { const A = window.AudioContext; window.made = 0; window.AudioContext = class extends A { constructor(...a) { super(...a); window.made++; } }; }); let go; const wait = new Promise(q => { go = q; }); await page.route(/\.bundle\.js/, async r => { await wait; await r.continue(); });
     await page.locator('#sound').click(); await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true'); expect(await page.evaluate(() => [window.made, !!window.voice])).toEqual([1, false]); go(); await expect.poll(() => page.evaluate(() => window.voice?.c.state), { timeout: 15_000 }).toBe('running'); expect(await page.evaluate(() => window.made)).toBe(1);
 });
+test('a sharp picture survives the tidying while it is being opened, and one let go meanwhile comes again', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(150_000); await onFoot(page);
+    const got = await page.evaluate(async () => {
+        const w = window.way, K = w.keys, L = K.k.filter(k => k.way === 'arcade'), k = L[2], at = [...k.loc, ...k.F], rest = ms => new Promise(q => setTimeout(q, ms)), open = K.open; w.ahead = () => {}; K.plan = () => {}; K.queue = []; K.next = []; while (K.grinding || K.busy) await rest(50);
+        const ready = async () => { K.next = [k]; if (!k.fine) await K.refine(k); while (!k.slot?.ok) { await K.near([at]); await rest(50); } }, during = f => { let n = 0; K.open = async b => { const m = await open.call(K, b); if (!n++) await f(); return m; }; };
+        await ready(); during(async () => { K.next = []; for (const q of L.slice(-5)) if (!q.fine) await K.refine(q); }); await K.clear([at]); const kept = [!!k.fine, !!k.big, !!k.lost];
+        K.blunt(k); await ready(); during(() => K.blunt(k)); await K.clear([at]); const gone = [!!k.fine, !!k.big, !!k.lost]; K.open = open; await ready(); await K.clear([at]); return { kept, gone, again: [!!k.fine, !!k.big, !!k.lost] };
+    }); expect(got).toEqual({ kept: [true, true, false], gone: [false, false, false], again: [true, true, false] });
+});
 // Where neither picture of the walk shows something, a blur is painted. Counted as the walk draws it, at the places where it used to happen: how much of each edge, and of the middle, is covered by no picture.
 for (const [name, width, height] of [['a phone with its bars', 412, 780], ['a phone, full screen', 390, 844], ['a tablet', 820, 1106], ['an open foldable', 690, 829], ['a tablet on its side', 1080, 736], ['a wider tablet on its side', 1366, 950]]) test(`the pictures of the walk reach every edge on ${name}`, async ({ browser, browserName }) => {
     test.skip(browserName !== 'chromium'); test.setTimeout(180_000); const c = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: true, isMobile: true }), page = await c.newPage(); await onFoot(page);
