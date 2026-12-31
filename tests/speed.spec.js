@@ -32,3 +32,14 @@ test('walks for someone who asked for less motion too, and says so first; the si
     await page.goto('/'); await page.waitForFunction(() => window.marks?.all, null, { timeout: 60_000 }); await page.waitForTimeout(1500); expect(await page.evaluate(() => !!window.way)).toBe(false);
     await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.goto('/speed.html'); await expect(page.locator('#moves')).toBeHidden();
 });
+const drawnBy = (page, name) => page.addInitScript(name => { const g = WebGL2RenderingContext.prototype.getParameter; WebGL2RenderingContext.prototype.getParameter = function (k) { return k === 0x9246 || k === 0x1F01 ? name : g.call(this, k); }; }, name);
+test('drawn by the processor: the street and the speed test say so, and the street only until it is read', async ({ page }) => {
+    await drawnBy(page, 'ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)'); await page.goto('/'); const box = page.locator('#slow'); await expect(box).toBeVisible({ timeout: 60_000 }); await expect(box).toContainText('hardware acceleration'); await box.locator('button').click(); await expect(box).toBeHidden(); await page.reload(); await page.waitForFunction(() => window.marks?.live, null, { timeout: 60_000 }); await page.waitForTimeout(500); await expect(box).toBeHidden();
+    await page.goto('/speed.html'); await expect(page.locator('#soft')).toBeVisible();
+});
+test('drawn by a graphics chip: nothing is said', async ({ page }) => {
+    await drawnBy(page, 'ANGLE (NVIDIA, NVIDIA GeForce RTX 3070 Laptop GPU (0x0000249D) Direct3D11 vs_5_0 ps_5_0, D3D11)'); await page.goto('/'); await page.waitForFunction(() => window.marks?.live, null, { timeout: 60_000 }); await page.waitForTimeout(500); await expect(page.locator('#slow')).toBeHidden(); await page.goto('/speed.html'); await expect(page.locator('#soft')).toBeHidden(); await expect(page.locator('#small')).toBeHidden();
+});
+test('whoever closes the page in the middle says so on the way out', async ({ page, browserName }) => {
+    test.skip(browserName !== 'chromium'); await box(page); await page.addInitScript(() => { navigator.sendBeacon = (u, d) => { sessionStorage.last = d; return true; }; }); await page.goto('/speed.html?only=load,street'); await page.click('#go'); await expect(page.locator('#now b')).toContainText('2 of 2', { timeout: 60_000 }); await page.goto('/about.html'); const run = JSON.parse(await page.evaluate(() => sessionStorage.last)); expect(run.left).toBe(true); expect(run.parts.map(p => p.k)).toEqual(['load']);
+});

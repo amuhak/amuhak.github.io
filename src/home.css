@@ -66,6 +66,8 @@ body:not(.keys) :is(#bar, #signs) :focus-visible { outline: none; text-decoratio
 
 #lost { visibility: hidden; position: fixed; z-index: 6; left: 50%; bottom: calc(64px + env(safe-area-inset-bottom)); transform: translateX(-50%); width: max-content; max-width: calc(100vw - 32px); margin: 0; padding: 8px 14px; background: #050404d9; color: #ffe4bf; text-align: center; }
 .offline #lost { visibility: visible; }
+#slow { position: fixed; z-index: 6; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translateX(-50%); width: max-content; max-width: min(calc(100vw - 32px), 46em); display: flex; align-items: center; gap: 14px; padding: 8px 14px; background: #050404e6; color: #ffe4bf; pointer-events: none; } #slow[hidden] { display: none; } #slow p { margin: 0; text-wrap: balance; }
+#slow button { pointer-events: auto; flex: none; font: inherit; color: inherit; background: none; border: 1px solid currentColor; padding: 5px 16px; cursor: pointer; }
 
 /* the word as a form, for keyboards and screen readers: seen only while a keyboard is in it */
 .arcade-controls, .station-panel, .jobs-controls, .school-controls, .post-controls, .raytracing-controls, .onebrc-controls { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
