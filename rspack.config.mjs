@@ -63,7 +63,7 @@ export default {
         ],
     },
     plugins: [
-        new rspack.DefinePlugin({ __BUILD__: JSON.stringify(version()) }),
+        new rspack.DefinePlugin({ __BUILD__: JSON.stringify(version()), __STREET__: JSON.stringify(process.env.STREET || '') /* another place for the street's files, to try them from this computer */ }),
         new rspack.CopyRspackPlugin({ patterns: ['robots.txt', '_headers', 'src/app', 'src/404.html'].map(from => ({ from, to: '.' })).concat({ from: 'src/fonts/licenses.txt', to: '.', transform: fonts => `${fonts}${licences()}` }) }),      // without 404.html Cloudflare answers every missing file with the home page
         new Pages(),
         new rspack.NormalModuleReplacementPlugin(/[/]webnnUNet[.]js$/, `${ROOT}/src/live/no-webnn.js`),      // the noise remover's other engine, a third of its code

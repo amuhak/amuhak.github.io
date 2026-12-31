@@ -1,7 +1,7 @@
 // Photo mode through WebGPU: the page's paths, started from a lens that can stand anywhere near the standpoint. photo-gl.js says the same in WebGL.
-import { FEW, HIGH, LIGHT, MIX, QUAD, SHOW, WIDE, bound } from './gpu.js';
+import { FEW, GLOW, HIGH, LIGHT, MIX, QUAD, SHOW, WIDE, bound } from './gpu.js';
 import { camera } from './cam.js';
-const START = `
+export const SHOT = `
 struct Shot { stand: vec3f, lens: f32, focus: f32, dark: f32, wide: u32, what: u32, part: vec2u }
 @group(0) @binding(15) var<uniform> S: Shot;
 fn bytes(v: u32) -> vec3f { return vec3f((vec3u(v) >> vec3u(16u, 8u, 0u)) & vec3u(255u)) / 255.; }
@@ -11,10 +11,11 @@ fn cubed(p: vec3f) -> i32 { let g = clamp(vec3i(floor((p - V.corner) / V.cube)),
 fn mist(p: vec3f, d: vec3f, len: f32) -> vec3f {
     let n = max(1., ceil(len / 4.)); let hg = V.hg; var whole = 0.; var best = 0.; var far = 0.; var f = vec3f(0.); var L = f; var P = f;
     for (var j = 0; j < 4; j++) { let z = min(n - 1., floor((f32(j) + rnd()) / 4. * n)); let a0 = z * len / n; let b0 = a0 + len / n; let w = draw(cubed(p + d * (a0 + b0) * .5)); let i = i32(w.x); let A = lamps[i]; var q = A.p; if (A.kind == 3.) { q += (A.x + A.y) / 3.; } let y = q - p; let k = dot(y, d); let h = max(length(y - k * d), .15); let a = atan2(a0 - k, h); let b = atan2(b0 - k, h); var t = h * tan(mix(a, b, rnd())); let pdf = h / (max(b - a, 1e-6) * (h * h + t * t)) / n; t = clamp(t + k, a0, b0);
-    let x = p + d * t; let o = lamp(i, x); if (lum(o.e) <= 0.) { continue; } let c = dot(o.l, d); let e = o.e * V.sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * c, 1.5)) * exp(-V.sigma * (t + o.d)); let u = lum(e); let v = u / (pdf * w.y); whole += v; if (rnd() * whole < v) { best = u; f = e; L = o.l; far = o.d; P = x; } }
-    if (best <= 0. || ray(P, L, .02, far * .985 - .03, V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
+    let x = p + d * t; let o = lamp(i, x); if (A.dry > 0. || lum(o.e) <= 0.) { continue; } let c = dot(o.l, d); let e = o.e * V.sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * c, 1.5)) * exp(-V.sigma * (t + o.d)); let u = lum(e); let v = u / (pdf * w.y); whole += v; if (rnd() * whole < v) { best = u; f = e; L = o.l; far = o.d; P = x; } }
+    if (best <= 0. || ray(P, L, .02, short(far), V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
 }
-@group(0) @binding(16) var mask: texture_2d<f32>;
+`;
+const START = `${SHOT}@group(0) @binding(16) var mask: texture_2d<f32>;
 fn nigh(t: vec2i) -> f32 { let z = textureLoad(dist, t, 0).r; return select(0., 1. / z, z > 0.); }
 /** The second recording, of what stands behind the first thing: kept below the first one in squares of 32 points, as far as the camera can ever see it. tiles: which square is where, counted from 1. x < 0: not recorded. */
 @group(0) @binding(17) var tiles: texture_2d<u32>; var<private> spot: vec2i;      // the point of the picture that find() came upon, wherever it is kept
@@ -76,7 +77,9 @@ const PATH = `fn path(q: vec2u) -> vec3f {
     }
     return sum;
 }
-@compute @workgroup_size(${WIDE}, ${HIGH}) fn shoot(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) at_: u32) {
+`;
+/** One more path for every point. */
+export const SHOOT = `@compute @workgroup_size(${WIDE}, ${HIGH}) fn shoot(@builtin(global_invocation_id) g: vec3u, @builtin(local_invocation_index) at_: u32) {
     me = at_; if (g.x >= S.wide || g.y >= job.rows) { return; } let q = vec2u(g.x, g.y + job.row); rays = 0.; var o = path(q + S.part); if (any((bitcast<vec3u>(o) & vec3u(0x7f800000u)) == vec3u(0x7f800000u)) || lum(o) > 1e4) { o = vec3f(0.); } let i = q.y * S.wide + q.x; sum[i] = sum[i] + vec4f(o, rays);
 }`;
 // What the denoiser is told about each point, without grain: the colour of what is there (what == 0), or which way it faces.
@@ -106,12 +109,13 @@ fn unpack(u: u32) -> vec3f { return vec3f(vec3u(u, u >> 9u, u >> 18u) & vec3u(51
 @compute @workgroup_size(8, 8) fn develop(@builtin(global_invocation_id) g: vec3u) {
     if (any(g.xy >= P.size)) { return; } let q = (vec2f(g.xy) + P.at + .5) / P.full; var c = unpack(tile[g.y * P.size.x + g.x]) + textureSampleLevel(near, soft, q, 0.).rgb * .045 + textureSampleLevel(wide, soft, q, 0.).rgb * .010; let e = q - .5; c *= P.gain * (1. - dot(e, e) * .8); var x: vec3f; ${TONE} file[(P.size.y - 1u - g.y) * P.size.x + g.x] = pack4x8unorm(vec4f(x + (dice(g.xy + vec2u(P.at)) - .5) / 255., 1.));
 }`;
-export async function photo(T, mask) {
+/** W: a street of its own instead of the page's pictures and mesh (street-gpu.js). */
+export async function photo(T, mask, W) {
     const { d, q } = T, B = GPUBufferUsage, S = GPUShaderStage, shot = T.buf(48, B.UNIFORM | B.COPY_DST), put = a => { const b = T.buf(a.byteLength, B.STORAGE | B.COPY_DST); q.writeBuffer(b, 0, a); return b; }, C = S.COMPUTE, read = { visibility: C, buffer: { type: 'read-only-storage' } }, tex = { visibility: C, texture: {} }, whole = { visibility: C, texture: { sampleType: 'uint' } };
     const X = GPUTextureUsage, flat = (format, ...all) => { const size = [all[0].size[0], all.reduce((h, a) => h + a.size[1], 0)], t = d.createTexture({ size, format, usage: X.TEXTURE_BINDING | X.COPY_DST }); let y = 0; for (const { size: s, px } of all) { q.writeTexture({ texture: t, origin: [0, y] }, px, { bytesPerRow: s[0] * px.BYTES_PER_ELEMENT }, s); y += s[1]; } return t; };      // one or more tables, each below the one before
-    let veil = flat('r8unorm', mask), where = flat('r16uint', { size: [1, 1], px: new Uint16Array(1) }), base = T.parts, fine = [];
-    const layout = d.createBindGroupLayout({ entries: [{ visibility: C, buffer: { hasDynamicOffset: true } }, whole, whole, read, read, ...Array(8).fill(tex), { visibility: C, texture: { sampleType: 'unfilterable-float' } }, { visibility: C, sampler: {} }, { visibility: C, buffer: {} }, tex, whole].map((e, binding) => ({ binding, ...e })) }), group = parts => d.createBindGroup({ layout, entries: bound([...parts, shot, veil.createView(), where.createView()]) });
-    const make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, targets: [{ format }] } }); };
+    let veil = W ? null : flat('r8unorm', mask), where = W ? null : flat('r16uint', { size: [1, 1], px: new Uint16Array(1) }), base = T.parts, fine = [];
+    const layout = W ? W.layout : d.createBindGroupLayout({ entries: [{ visibility: C, buffer: { hasDynamicOffset: true } }, whole, whole, read, read, ...Array(8).fill(tex), { visibility: C, texture: { sampleType: 'unfilterable-float' } }, { visibility: C, sampler: {} }, { visibility: C, buffer: {} }, tex, whole].map((e, binding) => ({ binding, ...e })) }), group = parts => W ? W.group(shot) : d.createBindGroup({ layout, entries: bound([...parts, shot, veil.createView(), where.createView()]) });
+    const make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format, constants) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, constants, targets: [{ format }] } }); };
     const P = camera(T, {
         plain: null, sum: null, T: null, strong: T.strongest(), scene: group(T.parts),
         tell(slot, bounces) { T.tell.call(this, slot, bounces); const b = new ArrayBuffer(48), f = new Float32Array(b), u = new Uint32Array(b); f.set([...this.stand, this.lens, this.focus, this.dark ? 1 : 0]); u.set([this.w, this.what ?? 0, ...this.at], 6); q.writeBuffer(shot, 0, b); },
@@ -146,13 +150,13 @@ export async function photo(T, mask) {
         },
         /** For the denoiser: [colours, directions] of the points from x, y on in a picture of full[0] by full[1], four numbers each; some rows at a time, so that a slow chip still answers. */
         async guide(full, x, y, w, h) {
-            const n = w * h * 16, a = []; this.p.guide ??= await T.safe(() => d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(T.head + LIGHT + FEW + START + GUIDE), entryPoint: 'guide' } }));
+            const n = w * h * 16, a = []; this.p.guide ??= await T.safe(() => d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(W ? W.guide : T.head + LIGHT + FEW + START + GUIDE), entryPoint: 'guide' } }));
             const [sum, back] = await T.safe(() => [T.buf(n, B.STORAGE | B.COPY_SRC), T.buf(n, B.COPY_DST | B.MAP_READ)]), to = d.createBindGroup({ layout: T.sums, entries: [{ binding: 0, resource: { buffer: T.jobs, size: 16 } }, { binding: 1, resource: { buffer: sum } }] }), O = Object.assign(Object.create(this), { full, w, h, at: [x, y] });
             try { for (const what of [0, 1]) { O.what = what; O.tell(0, 0); for (let r = 0; r < h; r += 128) { O.run(this.p.guide, 0, to, [[r, Math.min(128, h - r), 0]]); await q.onSubmittedWorkDone(); } const e = d.createCommandEncoder(); e.copyBufferToBuffer(sum, 0, back, 0, n); q.submit([e.finish()]); await back.mapAsync(GPUMapMode.READ); a.push(new Float32Array(back.getMappedRange().slice(0))); back.unmap(); } return a; } finally { sum.destroy(); back.destroy(); }
         },
         /** Everything of its own goes; the page's tracer makes its pictures anew. */
-        leave() { [this.plain, this.sum, ...this.T ?? [], veil, where, ...fine, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; },
+        leave() { W?.free(); [this.plain, this.sum, ...this.T ?? [], veil, where, ...fine, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; }, ...W?.own,
     });
     [T.plain, T.sum, ...T.T ?? []].forEach(x => x?.destroy());
-    P.p = { ...T.p, ...await T.safe(async () => { const [trace, mix, show] = await Promise.all([d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(T.head + LIGHT + FEW + START + PATH), entryPoint: 'shoot' } }), draw(MIX(true), 'mixed', T.light), draw(SHOW(true), 'show', T.face)]); return { trace, mix, show }; }) }; return P;
+    P.p = { ...T.p, ...await T.safe(async () => { const [trace, mix, show, first] = await Promise.all([d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(W ? W.path : T.head + LIGHT + FEW + START + PATH + SHOOT), entryPoint: 'shoot' } }), draw(MIX(true), 'mixed', T.light), draw(SHOW(true), 'show', T.face), W ? draw(GLOW, 'down', T.light, { first: 1, over: 1 }) : T.p.first /* in the film only what is brighter than this glows */]); return { trace, mix, show, first }; }) }; return P;
 }
