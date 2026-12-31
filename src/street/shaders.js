@@ -10,7 +10,7 @@ void main() {
 }`;
 export const DOWN = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D tex; uniform vec2 px; uniform float first;
-vec3 s(float x, float y) { vec3 c = texture(tex, v + px * vec2(x, y)).rgb; return first > 0. ? c / (1. + .25 * max(c.r, max(c.g, c.b))) : c; }
+vec3 s(float x, float y) { vec3 c = texture(tex, v + px * vec2(x, y)).rgb; if (first > 0.) { if (any(isnan(c)) || any(isinf(c))) return vec3(0.); /* one broken point, and the glow would black out half the screen */ return c / (1. + .25 * max(c.r, max(c.g, c.b))); } return c; }
 void main() { o = vec4(s(0., 0.) * .25 + (s(-1., -1.) + s(1., -1.) + s(-1., 1.) + s(1., 1.)) * .125 + (s(-2., 0.) + s(2., 0.) + s(0., -2.) + s(0., 2.)) * .0625, 1.); }`;
 export const UP = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D tex; uniform vec2 px; uniform float gain;

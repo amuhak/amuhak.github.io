@@ -18,7 +18,7 @@ vec3 dec(vec3 x) { vec3 l = (exp(x * 6.867974) - 1.) / 80.; /* the renders let n
 void main() {
     if (flip < 0. && w.z < level + .02) discard; vec2 uv = uvz.xy / uvz.z, e = smoothstep(vec2(0.), vec2(edge), min(uv, 1. - uv)); float a = max(e.x * e.y, .004);
     // a tile that spans a letter and the wall far behind it is pulled out like rubber from anywhere but its own camera: gone, and what lies behind it or in the other picture shows
-    vec2 gx = dFdx(uv) * size, gy = dFdy(uv) * size; float r = abs(gx.x * gy.y - gx.y * gy.x) / max(length(gx) + length(gy), 1e-6) * fine; if (r < (low < 1. ? .06 : .28)) discard; a = low < 1. ? low : a * mix(.004, 1., smoothstep(.28, .5, r));
+    vec2 gx = dFdx(uv) * size, gy = dFdy(uv) * size; float r = abs(gx.x * gy.y - gx.y * gy.x) / max(length(gx) + length(gy), 1e-6) * fine; if (!(uvz.z > 0.) || isnan(r) || r < (low < 1. ? .06 : .28)) discard; /* seen from its very edge it has no place in the picture at all */ a = low < 1. ? low : a * mix(.004, 1., smoothstep(.28, .5, r));
     // each sign's part of the light goes with its switch, the rest with the city's
     float c0 = gain[0], g = c0 + dot(texture(share0, uv).rgb, vec3(gain[1], gain[2], gain[3]) - c0) + dot(texture(share1, uv).rgb, vec3(gain[4], gain[5], gain[6]) - c0) + dot(texture(share2, uv).rgb, vec3(gain[7], gain[8], gain[9]) - c0) + dot(texture(share3, uv).rg, vec2(gain[10], gain[11]) - c0);
     c = vec4((g * dec(two(rest, rest2, uv)) + mine * dec(two(own, own2, uv))) * a, a);
@@ -27,7 +27,7 @@ void main() {
 // Seen through: the bare model, coloured by which way it faces. A wave of it runs down the street.
 const N = `#version 300 es
 precision highp float; in vec3 uvz, w; flat in vec3 face; layout(location = 0) out vec4 c; layout(location = 1) out vec4 far; uniform float edge, xray, low;
-void main() { vec2 uv = uvz.xy / uvz.z, e = smoothstep(vec2(0.), vec2(edge), min(uv, 1. - uv)); float a = low < 1. ? low : max(e.x * e.y, .004), z = 1. / gl_FragCoord.w; c = vec4((z > 900. ? vec3(.035, .035, .06) : normalize(face * face * face / pow(dot(face, face), 1.5) /* a wall's tiles agree better this way: small tilts shrink */).xzy * .5 + .5) * a, a); far = vec4(0., min(1., 2. / z), 0., smoothstep(0., .1, xray * 1.12 - 1. + exp(-z / 45.))); }`;
+void main() { vec2 uv = uvz.xy / uvz.z, e = smoothstep(vec2(0.), vec2(edge), min(uv, 1. - uv)); float a = low < 1. ? low : max(e.x * e.y, .004), z = 1. / gl_FragCoord.w; c = vec4((z > 900. ? vec3(.035, .035, .06) : normalize(face * face * face / pow(max(dot(face, face), 1e-12), 1.5) + 1e-9 /* a wall's tiles agree better this way: small tilts shrink */).xzy * .5 + .5) * a, a); far = vec4(0., min(1., 2. / z), 0., smoothstep(0., .1, xray * 1.12 - 1. + exp(-z / 45.))); }`;
 const SHOW = `#version 300 es
 precision highp float; in vec2 v; out vec4 o; uniform sampler2D C, W; uniform float all; void main() { float k = max(texture(W, v).a, all); o = vec4(texture(C, v).rgb * .85 + vec3(.35, .75, .9) * k * (1. - k) * 2.5, k); }`;
 const MIX = (wet) => `#version 300 es
