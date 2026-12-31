@@ -4,6 +4,7 @@ import { SHOPS, LINKS } from './shops/list.js';
 import { Street, topOf } from './street/street.js';
 import { Room } from './street/room.js';
 import { reduced, saver } from './wants.js';
+import { named, soft } from './chip.js';
 import arcade from './art/rooms/arcade.json';
 import workshop from './art/rooms/workshop.json';
 import station from './art/rooms/station.json';
@@ -234,13 +235,17 @@ function lose(e) {
 function relight() { try { if (sessionStorage.relit) return; sessionStorage.relit = 1; } catch { return; } location.reload(); }
 /** There will be no live street here: a shop's address leads to the projects page instead. */
 function none() { gone = true; const k = location.hash.slice(1); if (ROOMS[k]) location.replace(`projects.html#${k}`); }
+/** Drawn by the processor, or no 3D at all: said once, and not again to whoever has read it. */
+function slow() {
+    const box = $('#slow'); if (self !== top) return; try { if (localStorage.slow) return; } catch { /* then it is said every time */ } box.hidden = false; box.querySelector('button').onclick = () => { box.hidden = true; try { localStorage.slow = 1; } catch { /* as above */ } };
+}
 async function start() {
     view = wanted(); meta = FRAMES[view]; place(); if (!still.complete) await new Promise(r => { still.addEventListener('load', r, { once: true }); still.addEventListener('error', r, { once: true }); });
     if (saver && !/[?&]full/.test(location.search)) return none();
     type = /\.webp(\?|$)/.test(still.currentSrc) ? 'webp' : /\.avif/.test(still.currentSrc) ? 'avif' : null; if (!type) return none();
     const tier = fit(meta), load = n => picture(files(`./${view}-${tier[0]}/${n}.${type}`));
     const tone = await again(async i => { const r = await fetch(toneUrl, i ? { cache: 'reload' } : {}); if (!r.ok || /html/.test(r.headers.get('content-type'))) throw new Error(`${r.status} tone`); return new Uint8Array(await r.arrayBuffer()); }); let s;
-    s = new Street(canvas, meta, tier, load, tone, { reduced }); canvas.addEventListener('webglcontextlost', lose); canvas.addEventListener('webglcontextrestored', relight); await Promise.all(['depth', 'signs', 'name', 'city', ...SMALL].map(n => s.add(n))); if (gone) return; mark('live'); street = s; window.street = s; s.set('name', 1, true); for (const k of ['city', ...SMALL]) s.set(k, city(), true); place();
+    s = new Street(canvas, meta, tier, load, tone, { reduced }); canvas.addEventListener('webglcontextlost', lose); canvas.addEventListener('webglcontextrestored', relight); await Promise.all(['depth', 'signs', 'name', 'city', ...SMALL].map(n => s.add(n))); if (gone) return; mark('live'); street = s; window.street = s; if (soft(named(s.gl))) slow(); s.set('name', 1, true); for (const k of ['city', ...SMALL]) s.set(k, city(), true); place();
     let last = performance.now(), shown = false; const loop = n => { if (street !== s) return; requestAnimationFrame(loop); if (document.hidden) { last = n; return; } const dt = Math.min(.1, (n - last) / 1000); last = n; if (!room) ending(n / 1000); listen(); if (stroll) { const q = stroll, end = q.way.frame(n / 1000, dt, q.room, q.old ?? q.room); if (q.old && q.way.time > .6) { shut(q.old); q.old = null; } if (!q.opening && !q.way.leg) q.room = null; if (end === 'room') { stroll = null; feet(); q.done?.(); } else if (end) home(); else feet(); } else if (room) { if (room.pace(n)) room.frame(n / 1000, dt); } else { walk?.(s.t ?? n / 1000); s.frame(n / 1000, dt); beats.push(dt * 1000); if (beats.length > 60) beats.shift(); } if (!shown) { shown = true; canvas.classList.add('on'); } }; requestAnimationFrame(loop);
     let px = 0, py = 0; addEventListener('pointermove', e => { const x = e.clientX / innerWidth, y = e.clientY / innerHeight; if (e.pointerType === 'mouse') s.mouse = [x * 2 - 1, 1 - y * 2]; if (!room && Math.hypot(e.clientX - px, e.clientY - py) > 34 && (stroll?.way || s).ripple(x, y, .28)) { px = e.clientX; py = e.clientY; } }, { passive: true });
     addEventListener('pointerdown', e => room || (stroll?.way || s).ripple(e.clientX / innerWidth, e.clientY / innerHeight, .8), { passive: true });
@@ -248,4 +253,4 @@ async function start() {
     mark('all'); ready = true; await turn(); if (!document.body.classList.contains('inside')) go();
 }
 document.fonts.ready.then(place);
-start().catch(e => { console.warn('Live street unavailable, showing the picture.', e); canvas.classList.remove('on'); if (type && meta) { plain = true; litUp(); } none(); });
+start().catch(e => { console.warn('Live street unavailable, showing the picture.', e); canvas.classList.remove('on'); if (type && meta) { plain = true; litUp(); } if (!document.createElement('canvas').getContext('webgl2')) slow(); none(); });
