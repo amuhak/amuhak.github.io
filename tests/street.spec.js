@@ -281,6 +281,15 @@ test('the koi keeps its pictures through the blend into the walk, and gives back
 test('a window made narrower gets the walk', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox'); test.setTimeout(150_000); await page.setViewportSize({ width: 760, height: 800 }); await live(page); await page.waitForTimeout(1500); expect(await page.evaluate(() => !!window.way)).toBe(false); await page.setViewportSize({ width: 560, height: 800 }); await page.waitForFunction(() => window.way?.ready, null, { timeout: 60_000 });
 });
+// A tablet on its side: 4:3 with the browser's bars, and a little wider. It walks like a computer, a phone on its side does not.
+for (const [name, width, height, walks] of [['a tablet on its side', 1080, 736, true], ['a wider tablet on its side', 1180, 746, true], ['a phone on its side', 863, 313, false]]) test(`${name} ${walks ? 'walks, goes into a shop, and may be turned' : 'has no walk'}`, async ({ browser, browserName, baseURL }) => {
+    test.skip(browserName === 'firefox', 'no touch screens here'); test.setTimeout(180_000); const c = await browser.newContext({ baseURL, viewport: { width, height }, screen: { width, height }, hasTouch: true, isMobile: true }), page = await c.newPage(); await live(page);
+    if (!walks) { await page.waitForTimeout(3000); expect(await page.evaluate(() => !!window.way)).toBe(false); await c.close(); return; }
+    await page.waitForFunction(() => window.way?.ready, null, { timeout: 90_000 }); expect(await page.evaluate(() => window.way.v)).toBe('land'); await expect(page.locator('#hint')).toHaveText('Swipe up to walk');
+    await page.evaluate(() => dispatchEvent(new WheelEvent('wheel', { deltaY: 400, bubbles: true }))); await expect(page.locator('body')).toHaveClass(/strolling/); await expect.poll(() => page.evaluate(() => window.way.s), { timeout: 60_000 }).toBeGreaterThan(1);
+    await page.evaluate(() => { location.hash = 'arcade'; }); await inside(page); expect(await faults(page)).toEqual([]);
+    await page.setViewportSize({ width: height, height: width - 74 }); await page.waitForFunction(() => window.room?.v === 'port' && window.way?.v === 'port' && window.way.ready, null, { timeout: 90_000 }); await c.close();
+});
 test('a second finger does not take the pen from the first', async ({ browser, browserName, baseURL }) => {
     test.skip(browserName !== 'chromium', 'fingers are sent through Chrome\'s own protocol'); const c = await browser.newContext({ baseURL, hasTouch: true, viewport: { width: 1280, height: 720 } }), page = await c.newPage(); await live(page, '/#workshop'); await inside(page); await page.waitForTimeout(1500);
     const at = await page.evaluate(() => { const r = window.room, L = window.pen = []; let q; for (let y = .1; y < .9 && !q; y += .02) for (let x = .1; x < .9 && !q; x += .02) { const a = r.at(x, y), b = r.at(x + .06, y); if (a && b && a[0] === b[0]) q = [a, x, y]; } const f = r.shop.pointer; r.shop.pointer = (k, type, u, v) => { L.push(type); return f.call(r.shop, k, type, u, v); }; return [q[1] * innerWidth, q[2] * innerHeight]; });
@@ -292,7 +301,7 @@ test('the sound is let in by the click itself, not after its download', async ({
     await page.locator('#sound').click(); await expect(page.locator('#sound')).toHaveAttribute('aria-pressed', 'true'); expect(await page.evaluate(() => [window.made, !!window.voice])).toEqual([1, false]); go(); await expect.poll(() => page.evaluate(() => window.voice?.c.state), { timeout: 15_000 }).toBe('running'); expect(await page.evaluate(() => window.made)).toBe(1);
 });
 // Where neither picture of the walk shows something, a blur is painted. Counted as the walk draws it, at the places where it used to happen: how much of each edge, and of the middle, is covered by no picture.
-for (const [name, width, height] of [['a phone with its bars', 412, 780], ['a phone, full screen', 390, 844], ['a tablet', 820, 1106], ['an open foldable', 690, 829]]) test(`the pictures of the walk reach every edge on ${name}`, async ({ browser, browserName }) => {
+for (const [name, width, height] of [['a phone with its bars', 412, 780], ['a phone, full screen', 390, 844], ['a tablet', 820, 1106], ['an open foldable', 690, 829], ['a tablet on its side', 1080, 736], ['a wider tablet on its side', 1366, 950]]) test(`the pictures of the walk reach every edge on ${name}`, async ({ browser, browserName }) => {
     test.skip(browserName !== 'chromium'); test.setTimeout(180_000); const c = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: 1, hasTouch: true, isMobile: true }), page = await c.newPage(); await onFoot(page);
     const bad = await page.evaluate(async () => {
         const w = window.way, K = w.keys, { gl } = K, frame = () => new Promise(requestAnimationFrame), bad = []; dispatchEvent(new WheelEvent('wheel', { deltaY: 100, bubbles: true })); while (w.time < 1) await frame(); const f = gl.createFramebuffer();
