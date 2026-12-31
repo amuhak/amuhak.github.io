@@ -17,7 +17,7 @@ fn lum(c: vec3f) -> f32 { return dot(c, vec3f(.2126, .7152, .0722)); } fn dec(x:
 fn frame(n: vec3f) -> mat2x3f { let g = select(-1., 1., n.z >= 0.); let p = -1. / (g + n.z); let q = n.x * n.y * p; return mat2x3f(vec3f(1. + g * n.x * n.x * p, g * q, -g * n.x), vec3f(q, g + n.y * n.y * p, -n.y)); }
 /** Single bytes, and the lower halves, of whole numbers; the lowest bit that is set. */
 fn four(u: u32) -> vec4f { return vec4f((vec4u(u) >> vec4u(0u, 8u, 16u, 24u)) & vec4u(255u)); } fn two(u: u32) -> vec2f { return vec2f((vec2u(u) >> vec2u(0u, 8u)) & vec2u(255u)); } fn low(u: vec3u) -> vec3f { return vec3f(u & vec3u(65535u)); } fn first(u: u32) -> u32 { return (bitcast<u32>(f32(u & (~u + 1u))) >> 23u) - 127u; }
-fn node(q: vec2u, i: u32) -> vec4u { return textureLoad(nodes, q + vec2u(i, 0u), 0); } fn tri(k: u32, i: u32) -> vec4u { return textureLoad(tris, vec2u(((k & 1023u) << 1u) + i, k >> 10u), 0); }
+fn node(q: vec2u, i: u32) -> vec4u { return textureLoad(nodes, q + vec2u(i, 0u), 0); } fn tri(k: u32, i: u32) -> vec4u { return textureLoad(tris, vec2u(((k & ${street ? 2047 : 1023}u) << 1u) + i, k >> ${street ? 11 : 10}u), 0); }
 /** The nearest triangle between a and b along a ray, or any at all. The ray is brought onto the street's grid, where everything is a whole number (worker.js says how it is laid out); how far along something lies is the same there. list: brothers still to be searched, the first of them and a bit for each; in the group's own memory, which is on the chip. */
 fn ray(p_: vec3f, d_: vec3f, a: f32, b: f32, root: i32, just: bool) -> bool {
     rays += 1.; T = b; hit = -1; ${street ? street.first : 'let p = (p_ - LO) * FINE; let d = d_ * FINE;'} let up = d >= vec3f(0.); let v = 1. / (select(vec3f(-1.), vec3f(1.), up) * max(abs(d), vec3f(1e-6))); var sp = 0u; var base = u32(${street ? street.root : 'root'}); var left = 1u; var pick = 0u;
@@ -201,14 +201,21 @@ export class Tracer extends Eye {
             this.q.writeBuffer(this.size2, 0, new Float32Array([w, h])); this.counting = this.group(p.count, this.size2, this.sum, this.counts);
         }).catch(e => { this.gone ||= e.message; }); this.reset();
     }
-    reset() { this.n = this.g = this.row = 0; if (!this.sum) return; const e = this.d.createCommandEncoder(); e.clearBuffer(this.plain); e.clearBuffer(this.sum); this.q.submit([e.finish()]); }
+    reset() { this.n = this.g = this.row = this.salt = 0; if (!this.sum) return; const e = this.d.createCommandEncoder(); e.clearBuffer(this.plain); e.clearBuffer(this.sum); this.q.submit([e.finish()]); }
+    /** What is there has become sharper: what was traced before counts for no more than `most` passes from now on, so the picture turns into the new one without starting again. */
+    renew(most) {
+        const { n, row, w, h, d } = this, m = Math.min(n, most); if (m === n || !this.sum) return; this.fade ??= d.createComputePipeline({ layout: 'auto', compute: { entryPoint: 'fade', module: d.createShaderModule({ code: `struct Z { a: f32, b: f32, w: u32, row: u32 } @group(0) @binding(0) var<uniform> z: Z; @group(0) @binding(1) var<storage, read_write> sum: array<vec4f>;
+@compute @workgroup_size(8, 8) fn fade(@builtin(global_invocation_id) g: vec3u) { let i = g.y * z.w + g.x; if (g.x < z.w && i < arrayLength(&sum)) { sum[i] *= select(z.b, z.a, g.y < z.row); } }` }) } });
+        const u = this.buf(16, GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST), a = new ArrayBuffer(16), e = d.createCommandEncoder(), p = e.beginComputePass(); new Float32Array(a, 0, 2).set([(m + 1) / (n + 1), m / n]); new Uint32Array(a, 8).set([w, row]); this.q.writeBuffer(u, 0, a);
+        p.setPipeline(this.fade); p.setBindGroup(0, this.group(this.fade, u, this.sum)); p.dispatchWorkgroups(Math.ceil(w / 8), Math.ceil(h / 8)); p.end(); this.q.submit([e.finish()]); u.destroy(); this.salt += n - m; this.n = m;
+    }
     /** Where the eye looks, for the shader; slot 0 for the paths, 1 for the ordinary picture. */
     tell(slot, bounces) { const u = this.all(bounces), b = new ArrayBuffer(SLOT * 2), f = new Float32Array(b), n = new Int32Array(b); ['eye', 'F', 'R', 'U', 'vF', 'vR', 'vU', 'sigma', 'glow', 'from'].forEach((k, i) => f.set(u[k], i * 4)); [u.far, u.hg, u.cube].forEach((v, i) => { f[i * 4 + 3] = v; }); [u.root, u.glass, u.own, u.bounces].forEach((v, i) => { n[i * 4 + 19] = v[0]; }); ['tanv', 'vtan', 'size', 'tile'].forEach((k, i) => f.set(u[k], 40 + i * 2)); n.set(u.cells, 48); n[51] = u.many[0]; n.set(this.strong ??= this.strongest(), 52); this.q.writeBuffer(this.eyes, slot * SLOT * 2, b); }
     /** jobs: [first row, how many, which pass] */
     run(pipe, slot, to, jobs, timestampWrites) { const { q } = this, u = new Uint32Array(SLOT / 4 * jobs.length), e = this.d.createCommandEncoder(), p = e.beginComputePass({ timestampWrites }); p.setPipeline(pipe); p.setBindGroup(0, this.scene, [slot * SLOT * 2]); jobs.forEach((j, i) => { u.set(j, i * SLOT / 4); p.setBindGroup(1, to, [i * SLOT]); p.dispatchWorkgroups(Math.ceil(this.w / WIDE), Math.ceil(j[1] / HIGH)); }); p.end(); q.writeBuffer(this.jobs, 0, u); q.submit([e.finish()]); }
     /** Trace this many rows more (a picture's worth of them is one sample for every pixel). */
     add(rows, bounces = 3) {
-        if (!this.n && !this.row) this.tell(0, bounces); for (let left = rows; left > 0;) { const jobs = []; while (left > 0 && jobs.length < JOBS) { const k = Math.min(left, this.h - this.row); jobs.push([this.row, k, this.n]); this.row += k; left -= k; if (this.row >= this.h) { this.row = 0; this.n++; } } this.run(this.p.trace, 0, this.to.sum, jobs, this.timing && this.clock ? { querySet: this.clock, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } : undefined); }
+        if (!this.n && !this.row) this.tell(0, bounces); for (let left = rows; left > 0;) { const jobs = []; while (left > 0 && jobs.length < JOBS) { const k = Math.min(left, this.h - this.row); jobs.push([this.row, k, this.n + this.salt]); this.row += k; left -= k; if (this.row >= this.h) { this.row = 0; this.n++; } } this.run(this.p.trace, 0, this.to.sum, jobs, this.timing && this.clock ? { querySet: this.clock, beginningOfPassWriteIndex: 0, endOfPassWriteIndex: 1 } : undefined); }
     }
     /** One more smoothing pass of the ordinary picture. */
     game() { if (this.g >= 16) return; this.tell(1, 0); this.run(this.p.game, 1, this.to.plain, [[0, this.h, this.g]]); this.g++; }
