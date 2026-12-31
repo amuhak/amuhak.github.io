@@ -1,5 +1,5 @@
 // Photo mode through WebGPU: the page's paths, started from a lens that can stand anywhere near the standpoint. photo-gl.js says the same in WebGL.
-import { FEW, HIGH, LIGHT, MIX, QUAD, SHOW, WIDE, bound } from './gpu.js';
+import { FEW, GLOW, HIGH, LIGHT, MIX, QUAD, SHOW, WIDE, bound } from './gpu.js';
 import { camera } from './cam.js';
 export const SHOT = `
 struct Shot { stand: vec3f, lens: f32, focus: f32, dark: f32, wide: u32, what: u32, part: vec2u }
@@ -11,7 +11,7 @@ fn cubed(p: vec3f) -> i32 { let g = clamp(vec3i(floor((p - V.corner) / V.cube)),
 fn mist(p: vec3f, d: vec3f, len: f32) -> vec3f {
     let n = max(1., ceil(len / 4.)); let hg = V.hg; var whole = 0.; var best = 0.; var far = 0.; var f = vec3f(0.); var L = f; var P = f;
     for (var j = 0; j < 4; j++) { let z = min(n - 1., floor((f32(j) + rnd()) / 4. * n)); let a0 = z * len / n; let b0 = a0 + len / n; let w = draw(cubed(p + d * (a0 + b0) * .5)); let i = i32(w.x); let A = lamps[i]; var q = A.p; if (A.kind == 3.) { q += (A.x + A.y) / 3.; } let y = q - p; let k = dot(y, d); let h = max(length(y - k * d), .15); let a = atan2(a0 - k, h); let b = atan2(b0 - k, h); var t = h * tan(mix(a, b, rnd())); let pdf = h / (max(b - a, 1e-6) * (h * h + t * t)) / n; t = clamp(t + k, a0, b0);
-    let x = p + d * t; let o = lamp(i, x); if (lum(o.e) <= 0.) { continue; } let c = dot(o.l, d); let e = o.e * V.sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * c, 1.5)) * exp(-V.sigma * (t + o.d)); let u = lum(e); let v = u / (pdf * w.y); whole += v; if (rnd() * whole < v) { best = u; f = e; L = o.l; far = o.d; P = x; } }
+    let x = p + d * t; let o = lamp(i, x); if (A.dry > 0. || lum(o.e) <= 0.) { continue; } let c = dot(o.l, d); let e = o.e * V.sigma * (1. - hg * hg) / (4. * PI * pow(1. + hg * hg - 2. * hg * c, 1.5)) * exp(-V.sigma * (t + o.d)); let u = lum(e); let v = u / (pdf * w.y); whole += v; if (rnd() * whole < v) { best = u; f = e; L = o.l; far = o.d; P = x; } }
     if (best <= 0. || ray(P, L, .02, short(far), V.root, true)) { return vec3f(0.); } return f * (whole / (4. * best));
 }
 `;
@@ -115,7 +115,7 @@ export async function photo(T, mask, W) {
     const X = GPUTextureUsage, flat = (format, ...all) => { const size = [all[0].size[0], all.reduce((h, a) => h + a.size[1], 0)], t = d.createTexture({ size, format, usage: X.TEXTURE_BINDING | X.COPY_DST }); let y = 0; for (const { size: s, px } of all) { q.writeTexture({ texture: t, origin: [0, y] }, px, { bytesPerRow: s[0] * px.BYTES_PER_ELEMENT }, s); y += s[1]; } return t; };      // one or more tables, each below the one before
     let veil = W ? null : flat('r8unorm', mask), where = W ? null : flat('r16uint', { size: [1, 1], px: new Uint16Array(1) }), base = T.parts, fine = [];
     const layout = W ? W.layout : d.createBindGroupLayout({ entries: [{ visibility: C, buffer: { hasDynamicOffset: true } }, whole, whole, read, read, ...Array(8).fill(tex), { visibility: C, texture: { sampleType: 'unfilterable-float' } }, { visibility: C, sampler: {} }, { visibility: C, buffer: {} }, tex, whole].map((e, binding) => ({ binding, ...e })) }), group = parts => W ? W.group(shot) : d.createBindGroup({ layout, entries: bound([...parts, shot, veil.createView(), where.createView()]) });
-    const make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, targets: [{ format }] } }); };
+    const make = code => d.createShaderModule({ code }), draw = (code, entryPoint, format, constants) => { const module = make(code); return d.createRenderPipelineAsync({ layout: 'auto', vertex: { module, entryPoint: 'quad' }, fragment: { module, entryPoint, constants, targets: [{ format }] } }); };
     const P = camera(T, {
         plain: null, sum: null, T: null, strong: T.strongest(), scene: group(T.parts),
         tell(slot, bounces) { T.tell.call(this, slot, bounces); const b = new ArrayBuffer(48), f = new Float32Array(b), u = new Uint32Array(b); f.set([...this.stand, this.lens, this.focus, this.dark ? 1 : 0]); u.set([this.w, this.what ?? 0, ...this.at], 6); q.writeBuffer(shot, 0, b); },
@@ -158,5 +158,5 @@ export async function photo(T, mask, W) {
         leave() { W?.free(); [this.plain, this.sum, ...this.T ?? [], veil, where, ...fine, shot, this.own3, this.own4].forEach(x => x?.destroy()); T.w = 0; }, ...W?.own,
     });
     [T.plain, T.sum, ...T.T ?? []].forEach(x => x?.destroy());
-    P.p = { ...T.p, ...await T.safe(async () => { const [trace, mix, show] = await Promise.all([d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(W ? W.path : T.head + LIGHT + FEW + START + PATH + SHOOT), entryPoint: 'shoot' } }), draw(MIX(true), 'mixed', T.light), draw(SHOW(true), 'show', T.face)]); return { trace, mix, show }; }) }; return P;
+    P.p = { ...T.p, ...await T.safe(async () => { const [trace, mix, show, first] = await Promise.all([d.createComputePipelineAsync({ layout: d.createPipelineLayout({ bindGroupLayouts: [layout, T.sums] }), compute: { module: make(W ? W.path : T.head + LIGHT + FEW + START + PATH + SHOOT), entryPoint: 'shoot' } }), draw(MIX(true), 'mixed', T.light), draw(SHOW(true), 'show', T.face), W ? draw(GLOW, 'down', T.light, { first: 1, over: 1 }) : T.p.first /* in the film only what is brighter than this glows */]); return { trace, mix, show, first }; }) }; return P;
 }

@@ -12,10 +12,13 @@ const both = ({ far, near, box: [lo, hi] }) => ({
 const GLASS = `
 /** How much clear stuff mirrors at an angle; what is left of a lamp's light behind the panes in between. */
 fn mirror(c: f32, n: f32) -> f32 { let g = sqrt(max(0., n * n - 1. + c * c)); let a = (g - c) / (g + c); let b = (c * (g + c) - 1.) / (c * (g - c) + 1.); return .5 * a * a * (1. + b * b); }
+/** What of the light a clear sheet keeps: glass mirrors it, the film of an umbrella (the one with a third number of 1) is milky with drops. */
+fn kept(q: vec3f, c: f32) -> f32 { if (q.z > .99) { let a = 1. - sqrt(c); return .14 + .5 * a * a; } return min(1., q.x * .25 + q.y * mirror(c, 1. + q.z)); }
 fn three(v: u32) -> vec3f { return vec3f((vec3u(v) >> vec3u(16u, 8u, 0u)) & vec3u(255u)) / 255.; }
-fn panes(p: vec3f, l: vec3f, a: f32, b: f32) -> vec3f { var w = vec3f(1.); var near = a; for (var j = 0; j < 4; j++) { if (!ray(p, l, near, b, V.glass, false)) { break; } let G = tri(u32(hit), 1u); let q = three(G.z); let t = three(G.y); w *= t * t * (1. - min(1., q.x * .25 + q.y * mirror(abs(dot(normalize(cross(E1, E2)), l)), 1. + q.z))); near = T + .0015; } return w; }
+fn panes(p: vec3f, l: vec3f, a: f32, b: f32) -> vec3f { var w = vec3f(1.); var near = a; for (var j = 0; j < 4; j++) { if (!ray(p, l, near, b, V.glass, false)) { break; } let G = tri(u32(hit), 1u); let q = three(G.z); let t = three(G.y); w *= t * t * (1. - kept(q, abs(dot(normalize(cross(E1, E2)), l)))); near = T + .0015; } return w; }
 `;
 const SKIN = bc => `
+const RELIEF = .1;
 fn fuzz(c: f32) -> f32 { return .7 * pow(1. - clamp(c, 0., 1.), 2.35) + .02; }      // cloth at an angle: Blender's microfibres, measured on a ball in even light
 /** What a triangle is made of there: from the pictures of its block, or its one colour. */
 fn skin(R: vec4u, N: vec3f, x: vec3f) -> Skin {
@@ -23,25 +26,27 @@ fn skin(R: vec4u, N: vec3f, x: vec3f) -> Skin {
     let A_ = tri(R.w, 0u); if ((A_.x | A_.y | A_.z) == 0u) { let a = bytes(R.y); return Skin(a * a, vec3f(0.), N, vec3f(1., 0., 1.), dec(bytes(R.z))); } let A = bitcast<vec4f>(A_); let B = bitcast<vec4f>(tri(R.w, 1u)); var t = vec2i(floor(vec2f(dot(A.xyz, x) + A.w, dot(B.xyz, x) + B.w) + vec2f(rnd(), rnd()) - .5)); let l_ = t.x >> 13u; t.x &= 8191;      // one of the four texels around it, by chance: the mean of many paths is a smooth picture
     let a = textureLoad(col, t, l_, 0).rgb; let b = textureLoad(gls, t, l_, 0); let c = textureLoad(nrm, t, l_, 0); var l = (c.rg * 255. - 128.) / 127.; l *= abs(l); var n = normalize(normalize(A.xyz) * l.x + normalize(B.xyz) * l.y + normalize(cross(A.xyz, B.xyz)) * sqrt(max(0., 1. - dot(l, l)))); if (dot(n, N) < 0.) { n = -n; }
     var g = vec3f(0.); let z = textureLoad(tiles, t >> vec2u(6u), l_, 0).r; if (z > 0u) { let q = vec2i(i32((z - 1u) % 64u), i32(((z - 1u) & 4095u) / 64u)) * 64 + (t & vec2i(63)); g = dec4(textureLoad(emit, q, i32((z - 1u) >> 12u), 0)); }
-    let metal = ${bc ? 'b.a' : 'c.b'} > .5; return Skin(select(a * a, vec3f(0.), metal), select(vec3f(b.r * b.r), a * a, metal), n, vec3f(b.g, b.b, f32((R.x >> 24u) & 127u) / 127.), g);
+    let v = ${bc ? 'b.a' : 'c.b'}; let metal = v > .5; let own = (R.x >> 24u) & 63u; var varnish = select(v / .9, f32(own) / 63., metal);
+    if (own == 63u && !metal) { let w = smoothstep(.015, .06, varnish) * RELIEF * mix(1., .3, smoothstep(8., 25., distance(x, S.stand))); varnish = pow(pow(varnish, 4.) + w * w, .25); }      // the road: stones stand out of the film of rain and scatter what it mirrors, puddles lie still
+    return Skin(select(a * a, vec3f(0.), metal), select(vec3f(b.r * b.r), a * a, metal), n, vec3f(b.g, b.b, varnish), g);
 }
 `;
 const PATH = `fn path(q: vec2u) -> vec3f {
     s = (q.x * 1973u + q.y * 9277u + job.n * 26699u) | 1u; rnd(); s ^= q.y * 2654435769u + q.x * 3812015801u + job.n * 1597334677u; rnd(); var sum = vec3f(0.); var k = vec3f(1.); let sigma = V.sigma;
     let v = (vec2f(q) + vec2f(rnd(), rnd())) / V.size * 2. - 1.; var d = V.vF + V.vR * v.x * V.vtan.x + V.vU * v.y * V.vtan.y; var o = S.stand;
     if (S.lens > 0.) { let r = S.lens * sqrt(rnd()); let a = 2. * PI * rnd(); let l = V.vR * r * cos(a) + V.vU * r * sin(a); o += l; d = d * S.focus - l; } d = normalize(d);      // a thin lens: whatever lies in the plane of focus stays where it is
-    let met = ray(o, d, .02, 400., V.root, false); var N = vec3f(0., 0., 1.); var R = vec4u(0u); var len = V.far; if (met) { N = normalize(cross(E1, E2)); R = tri(u32(hit), 1u); len = T; } let end = o + d * select(300., len, met) - V.eye; let gone = !met || distance(o + d * len, V.eye) > V.far; if (gone) { len = V.far; }
+    let met = ray(o, d, .02, 400., V.root, false); var N = vec3f(0., 0., 1.); var R = vec4u(0u); var len = V.far; if (met) { N = normalize(cross(E1, E2)); R = tri(u32(hit), 1u); len = T; } let end = o + d * select(300., len, met) - V.eye; let gone = !met || (R.w == 0u && distance(o + d * len, V.eye) > V.far); if (gone) { len = V.far; }
     // shop windows: a pane in front of what is behind it
-    var pane = false; var p = o;
+    var pane = false; var film = false; var p = o;
     if (V.glass >= 0) { var near = .02; for (var j = 0; j < 5; j++) {
-        if (!ray(o, d, near, len - .003, V.glass, false)) { break; } let g = normalize(cross(E1, E2)); let G = tri(u32(hit), 1u); let q = bytes(G.z); let tint = bytes(G.y); let f = min(1., q.x * .25 + q.y * mirror(abs(dot(g, d)), 1. + q.z)); let pick = clamp(f * 3., select(.04, .2, j == 0), .9);
-        if (rnd() < pick) { pane = true; k *= f / pick; len = T; p = o + d * T; d = reflect(d, g); p += d * .01; break; } k *= (1. - f) / (1. - pick) * tint * tint; near = T + .0015;
+        if (!ray(o, d, near, len - .003, V.glass, false)) { break; } var g = normalize(cross(E1, E2)); if (dot(g, d) > 0.) { g = -g; } let G = tri(u32(hit), 1u); let q = bytes(G.z); let tint = bytes(G.y); let f = kept(q, abs(dot(g, d))); let pick = clamp(f * 3., select(.04, .2, j == 0), .9);
+        if (rnd() < pick) { pane = true; k *= f / pick; len = T; p = o + d * T; film = q.z > .99; if (film) { p += g * .004; sum += k * few(direct(p, g, -d, vec3f(.78), vec3f(0.), 1., 3, .004), 12.); k *= .78; d = around(g); } else { let l = reflect(d, facet(-d, g, .07)); d = select(reflect(d, g), l, dot(l, g) > 0.); p += d * .01; } break; } k *= (1. - f) / (1. - pick) * tint * tint; near = T + .0015;
     } }
-    var d0 = d; if (pane) { d0 = normalize(p - o); } sum += k * few(mist(o, d0, len), 6.); if (!pane) { sum += k * V.glow / sigma * (1. - exp(-sigma * len)); } k *= exp(-sigma * len); var sharp = pane; var e = .01;
+    var d0 = d; if (pane) { d0 = normalize(p - o); } sum += k * few(mist(o, d0, len), 6.); if (!pane) { sum += k * V.glow / sigma * (1. - exp(-sigma * len)); } k *= exp(-sigma * len); var sharp = pane && !film; var e = .01;
     if (!pane) {
         if (gone) { return sum + k * sky(normalize(end)); } var kd: vec3f; var ks = vec3f(0.); var M = vec3f(1., 0., 1.);
-        if (dot(N, d) > 0.) { N = -N; } let q = skin(R, N, o + d * len); kd = q.kd; ks = q.ks; N = q.N; M = q.M; sheen = f32(R.y >> 24u) / 255.; if (R.w == 0u) { sheen = 0.; } if (dot(N, d) > 0.) { N = normalize(N - 1.02 * dot(N, d) * d); } sum += k * q.e;
-        p = o + d * len; e = .004 + .0015 * len; p += N * e; sheen *= fuzz(abs(dot(N, d))); let r = clamp(M.r, .02, 1.); let cr = clamp(M.b, .02, 1.); let graze = pow(1. - max(-dot(N, d), 0.), 5.); let kc = vec3f(M.g * (.04 + .96 * graze)); let k0_ = max(ks - M.g * .04, vec3f(0.)); let kb = (k0_ + (max(vec3f(1. - r), k0_) - k0_) * graze) * (1. - kc); kd *= (1. - kc) * (1. - max(kb - k0_, vec3f(0.))); wet = true;
+        if (dot(N, d) > 0.) { N = -N; } let q = skin(R, N, o + d * len); kd = q.kd; ks = q.ks; N = q.N; M = q.M; sheen = f32(R.y >> 24u) / 255.; if (R.w == 0u) { sheen = 0.; } if (dot(N, d) > 0.) { N = normalize(N - 1.02 * dot(N, d) * d); } let thin = (R.x >> 24u) & 63u; if (R.w > 0u && (thin == 61u || thin == 62u) && rnd() < select(.22, .35, thin == 62u)) { N = -N; ks = vec3f(0.); M = vec3f(1., 0., 1.); sheen = 0.; }      /* umbrellas, leaves, curtains: part of the light comes through from behind */ sum += k * q.e;
+        p = o + d * len; e = .004 + .0015 * len; p += N * e; sheen *= fuzz(abs(dot(N, d))); let r = clamp(M.r, .02, 1.); let cr = clamp(M.b, .01, 1.); let graze = pow(1. - max(-dot(N, d), 0.), 5.); let kc = vec3f(M.g * (.04 + .96 * graze)); let k0_ = max(ks - M.g * .04, vec3f(0.)); let kb = (k0_ + (max(vec3f(1. - r), k0_) - k0_) * graze) * (1. - kc); kd *= (1. - kc) * (1. - max(kb - k0_, vec3f(0.))); wet = true;
         sum += k * few(direct(p, N, -d, kd, kb, r, 6, e), 30.); wet = false;
         let a = lum(kd) + sheen + .01; let b = lum(kb) * 1.5; let c = lum(kc) * 1.5; let u = rnd() * (a + b + c);
         if (u < a) { d = around(N); k *= (kd * (1. - sheen) + sheen * fuzz(dot(d, N)) / .116) * (a + b + c) / a; } else { let top = u < a + c; let h = facet(-d, N, select(r, cr, top)); let l = reflect(d, h); if (top) { k *= kc * (a + b + c) / c; } else { k *= kb * (a + b + c) / b; } if (dot(l, N) <= 0.) { return sum; } d = l; sharp = true; } sheen = 0.;
@@ -50,6 +55,7 @@ const PATH = `fn path(q: vec2u) -> vec3f {
         if (!ray(p, d, e, 400., V.root, false)) { sum += k * few(sky(d), 20.); break; }
         let l = T; var N = normalize(cross(E1, E2)); if (dot(N, d) > 0.) { N = -N; } let x = p + d * l; let R = tri(u32(hit), 1u); let a_ = bytes(R.y); var kd = a_ * a_; var g = dec(bytes(R.z)); let listed = (R.x >> 31u) == 1u;
         if (R.w > 0u && (i == 0 || sharp)) { let q = skin(R, N, x); kd = min(q.kd + q.ks * .8, vec3f(.92)); g = q.e; }
+        if (sharp && i == 0 && ((R.x >> 30u) & 1u) == 1u) { g *= 2.2; }      // the film lets its neon count for more in a mirror
         let k0 = k; k *= exp(-sigma * l); sum += k0 * V.glow / sigma * (1. - exp(-sigma * l)); if (sharp && i == 0) { sum += k0 * few(mist(p, d, l), 4.); }
         if (sharp || !listed) { sum += few(k * g, select(6., 60., sharp)); } p = x + N * (.004 + .0004 * l); e = .004; sum += few(k * direct(p, N, -d, kd, vec3f(0.), 1., 3, e), 12.); k *= kd; sharp = false; let a = min(.95, max(k.r, max(k.g, k.b)) * 2.); if (i > 0) { if (rnd() > a) { break; } k /= a; } d = around(N);
     }
@@ -105,7 +111,7 @@ class Room {
 }
 export async function pool(T, W, layers) {
     const { d, q } = T, X = GPUTextureUsage, B = GPUBufferUsage, C = GPUShaderStage.COMPUTE, bc = d.features.has('texture-compression-bc'), D = W.data, mine = [], tex = (format, size, more = 0) => { const t = d.createTexture({ format, size, usage: X.TEXTURE_BINDING | X.COPY_DST | more }); mine.push(t); return t; }, buf = (s, u) => { const b = T.buf(s, u); mine.push(b); return b; }, put = (...a) => { const b = buf(a.reduce((n, x) => n + x.byteLength, 0), B.STORAGE | B.COPY_DST); let o = 0; for (const x of a) { q.writeBuffer(b, o, x); o += x.byteLength; } return b; }, F = bc ? 'bc7-rgba-unorm' : 'rgba8unorm', wide = d => ({ texture: { viewDimension: '2d-array', ...d } });
-    const spots = Math.max(1, Math.min(8, layers)), S = {}, first = Math.ceil(D.tris.length / 8192) * 1024, n = W.charts, rows = first / 1024 + Math.ceil(n / 1024), charts = new Uint32Array(Math.ceil(n / 1024) * 8192), floats = new Float32Array(charts.buffer), free = Array.from({ length: spots * GLOWS }, (_, i) => spots * GLOWS - i); if (rows > d.limits.maxTextureDimension2D || SIDE > d.limits.maxTextureDimension2D) throw new Error('The street does not fit.');
+    const spots = 8, S = {}, first = Math.ceil(D.tris.length / 8192) * 1024, n = W.charts, rows = first / 1024 + Math.ceil(n / 1024), charts = new Uint32Array(Math.ceil(n / 1024) * 8192), floats = new Float32Array(charts.buffer), free = Array.from({ length: spots * GLOWS }, (_, i) => spots * GLOWS - i); if (rows > d.limits.maxTextureDimension2D || SIDE > d.limits.maxTextureDimension2D) throw new Error('The street does not fit.');
     let P, uni, list, bufs, at, group; const layout = d.createBindGroupLayout({ entries: [[0, { buffer: { hasDynamicOffset: true } }], [1, { texture: { sampleType: 'uint' } }], [2, { texture: { sampleType: 'uint' } }], [3, { buffer: { type: 'read-only-storage' } }], [4, { buffer: { type: 'read-only-storage' } }], [5, wide()], [6, wide()], [7, wide()], [10, wide()], [11, { texture: {} }], [14, { sampler: {} }], [15, { buffer: {} }], [17, wide({ sampleType: 'uint' })]].map(([binding, e]) => ({ binding, visibility: C, ...e })) });
     try {
         await T.safe(async () => {
@@ -128,7 +134,7 @@ export async function pool(T, W, layers) {
             const { width: w, height: h } = pics.base, spot = room.take(w, h); if (!spot) return null; const nx = w / TILE, ny = h / TILE, c = new OffscreenCanvas(w, ROW), g = c.getContext('2d', { willReadFrequently: true }), where = new Uint16Array(nx * ny), names = ['base', 'mat', 'nrm']; spot.glows = [];
             for (let y = 0; y < h; y += ROW) {
                 const r = Math.min(ROW, h - y), hot = []; g.clearRect(0, 0, w, ROW); g.drawImage(pics.emit, 0, y, w, r, 0, 0, w, r); const D = new Uint32Array(g.getImageData(0, 0, w, r).data.buffer);      // which tiles glow
-                for (let j = 0; j < r / TILE; j++) for (let i = 0; i < nx; i++) { let any = false; for (let b = 0; b < TILE && !any; b++) { const o = (j * TILE + b) * w + i * TILE; for (let a = 0; a < TILE; a++) if (D[o + a] & 0xf8f8f8) { any = true; break; } } if (any && free.length) { const k = free.pop(); hot.push([i * TILE, j * TILE, k - 1]); spot.glows.push(k); where[(y / TILE + j) * nx + i] = k; } }
+                for (let j = 0; j < r / TILE; j++) for (let i = 0; i < nx; i++) { let any = false; for (let b = 0; b < TILE && !any; b++) { const o = (j * TILE + b) * w + i * TILE; for (let a = 0; a < TILE; a++) if (D[o + a] & 0xf8f8f8) { any = true; break; } } if (any) { const k = free.pop(); if (!k) { this.give(spot); return null; } hot.push([i * TILE, j * TILE, k - 1]); spot.glows.push(k); where[(y / TILE + j) * nx + i] = k; } }
                 for (const k in pics) q.copyExternalImageToTexture({ source: pics[k], origin: [0, y] }, { texture: at[k] }, [w, r]); const e = d.createCommandEncoder(), place = k => ({ texture: S.emit, origin: [(k & 63) * TILE, (k >> 6 & 63) * TILE, k >> 12] });
                 if (bc) {
                     uni.slice(0, 3).forEach((u, i) => q.writeBuffer(u, 0, new Uint32Array([i, 0, 0, w / 4]))); q.writeBuffer(uni[3], 0, new Uint32Array([3, TILE, hot.length, 0])); if (hot.length) q.writeBuffer(list, 0, new Uint32Array(hot.flatMap(v => v.slice(0, 2)))); const p = e.beginComputePass(); p.setPipeline(P); for (let i = 0; i < 3; i++) { p.setBindGroup(0, group[i]); p.dispatchWorkgroups(w / 32, r / 32); } if (hot.length) { p.setBindGroup(0, group[3]); p.dispatchWorkgroups(2, 2, hot.length); } p.end();
