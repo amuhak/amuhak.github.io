@@ -68,3 +68,8 @@ for (const engine of ['webgl', 'webgpu']) test(`${engine}: the finer street come
     const errors = hear(page); await enter(page, engine); await page.waitForFunction(() => window.live.photo.fine() === true, null, { timeout: 90_000 }); expect(await page.evaluate(() => localStorage.getItem('fine'))).toBeNull(); const fine = await light(page, {}); expect(errors).toEqual([]);
     await page.click('#done'); await expect(page.locator('#cam')).toHaveCount(0); await page.evaluate(() => localStorage.setItem('fine', Date.now())); await page.click('#photo'); await page.waitForFunction(() => window.live.photo?.fine() === false && window.live.born, null, { timeout: 30_000 }); const own = await light(page, {}); expect(Math.abs(mean(fine) / mean(own) - 1)).toBeLessThan(.03); expect(off(own, fine)).toBeLessThan(.08); expect(own).not.toEqual(fine); expect(errors.filter(e => !/finer street stays away/.test(e))).toEqual([]);
 });
+
+test('what is still loading says so, and how much is left', async ({ page }) => {
+    test.setTimeout(120_000); const held = []; let free = true; await page.route(/\.avif/, r => free ? r.continue() : held.push(r)); await page.goto('/traced.html?engine=webgl'); await page.waitForFunction(() => window.live?.born, null, { timeout: 60_000 }); free = false; await page.click('#photo');
+    await expect.poll(() => held.length, { timeout: 30_000 }).toBeGreaterThan(3); free = true; for (const r of held) await r.continue(); await expect(page.locator('#load')).toContainText(/MB|in place/, { timeout: 30_000 }); await page.waitForFunction(() => typeof window.live.photo.fine() === 'boolean', null, { timeout: 60_000 }); await expect(page.locator('#load')).toBeHidden();
+});
