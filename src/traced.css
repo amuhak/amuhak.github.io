@@ -16,6 +16,7 @@ h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: i
 .side b { display: block; font-size: 1.35em; font-weight: 400; letter-spacing: .04em; }
 .split .side { opacity: 1; } .side.gone { opacity: 0 !important; }
 #plain { left: 26px; } #rays { right: 26px; text-align: right; }
+#here { position: fixed; inset: 0; width: 100%; height: 100%; object-fit: cover; pointer-events: none; transition: opacity 1.2s; } #here[hidden] { display: none; } #here.gone { opacity: 0; } .shot #wait:not(:empty) { left: 50%; right: auto; transform: translateX(-50%); width: max-content; max-width: calc(100vw - 48px); padding: 9px 16px; background: #0b0807; border-radius: 6px; }
 #wait { position: fixed; left: 0; right: 0; top: 46%; margin: 0; padding: 0 24px; text-align: center; font-size: 17px; }
 #tip { position: fixed; left: 0; right: 0; bottom: calc(26px + env(safe-area-inset-bottom)); margin: 0; text-align: center; opacity: 0; transition: opacity .8s; pointer-events: none; }
 .split:not(.knows) #tip { opacity: 1; }

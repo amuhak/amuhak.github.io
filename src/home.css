@@ -21,8 +21,8 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #caption b { font-weight: 600; margin-right: .6em; }
 #said, #under { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
 #hands { position: absolute; left: 0; right: 0; bottom: calc(66px + env(safe-area-inset-bottom)); display: flex; justify-content: center; }
-#out, #skip, #goin { display: none; }
-.strolling.led #skip, .strolling.near:not(.led) #goin { display: block; }
+#out, #skip, #goin, #shoot { display: none; }
+.strolling.led #skip, .strolling.near:not(.led) #goin, .strolling:not(.led) #shoot:not([hidden]) { display: block; }
 #hint { position: absolute; left: 50%; transform: translateX(-50%); width: max-content; max-width: min(88vw, 38em); text-wrap: balance; bottom: calc(66px + env(safe-area-inset-bottom)); margin: 0; padding: 5px 14px 9px; background: #050404b3; text-align: center; font-size: 15px; color: #f6e9d6; text-shadow: 0 0 2px #000, 0 1px 10px #000, 0 0 22px #000; opacity: 0; transition: opacity .8s; pointer-events: none; }
 #hint.on { opacity: .9; }
 .door #hint { left: var(--at, 50%); bottom: calc(122px + env(safe-area-inset-bottom)); white-space: pre-line; line-height: 1.5; padding-bottom: 6px; transition-duration: .3s; } .door #hint::after, #hint.say::after { display: none; }
@@ -50,7 +50,7 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #credits::before { content: ''; position: absolute; z-index: -1; inset: -2.5em -4em -5em; background: radial-gradient(closest-side, #050404b8 35%, #05040400); opacity: 1 !important; }
 @media (max-width: 640px) { #credits dl div { display: block; margin: 0 0 .5em; } #credits dt, #credits dd { text-align: center; } #credits dt { font-size: .88em; } }
 #credits a { color: inherit; margin: 0 .9em; text-underline-offset: 5px; }
-.inside:not(.strolling) #signs, .led #signs, .inside #bar a:not(#out, #further), .strolling #further { display: none; }
+.inside:not(.strolling) #signs, .led #signs, .inside #bar a:not(#out, #further, #shoot), .strolling #further { display: none; }
 .inside #out { display: block; }
 .inside #bar { justify-content: flex-start; pointer-events: none; background: none; }
 .inside #bar a, .inside #bar button { pointer-events: auto; text-shadow: 0 0 2px #000, 0 1px 10px #000; }
