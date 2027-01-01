@@ -15,11 +15,11 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #signs a { position: absolute; display: block; border-radius: 2px; }
 #signs a:focus-visible { outline: 2px solid var(--warm); outline-offset: 4px; }
 #signs span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-/* where a tapped sign leads, and the name under a shop, lettered as on a sign, on a shade without edges */
+/* where a tapped sign leads, and how to set off, on a shade without edges */
 #caption, #hint { position: absolute; transform: translateX(-50%); width: max-content; max-width: min(88vw, 30em); margin: 0; text-align: center; font: 400 clamp(17px, 1.35vw, 28px)/1.4 'Oboro Sign', 'Oboro', system-ui, sans-serif; letter-spacing: .015em; text-wrap: balance; color: #f6e9d6; text-shadow: 0 0 2px #000, 0 1px 8px #000c; opacity: 0; pointer-events: none; }
 #caption { transition: opacity .25s; }
 :is(#caption, #hint)::before { content: ''; position: absolute; z-index: -1; inset: 2px -4px; border-radius: 40px; background: #050404a6; box-shadow: 0 0 22px 20px #050404a6; }
-#caption b, #hint.say { font-size: clamp(20px, 1.65vw, 34px); font-weight: 600; line-height: 1.25; letter-spacing: .07em; text-transform: uppercase; }
+#caption b { font-size: clamp(20px, 1.65vw, 34px); font-weight: 600; line-height: 1.25; letter-spacing: .07em; text-transform: uppercase; }
 #caption.on { opacity: 1; }
 #caption small { display: block; margin-top: .15em; font-size: 1em; }
 #said, #under { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); }
@@ -28,13 +28,12 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 .strolling.led #skip, .strolling.near:not(.led) #goin, .strolling:not(.led) #shoot:not([hidden]) { display: block; }
 #hint { z-index: 1; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transition: opacity .8s; }
 #hint.on { opacity: 1; }
-/* a shop's name keeps its place while it fades: it hangs on the words, not on standing at the door */
-#hint.say { left: var(--at, 50%); bottom: calc(112px + 1.4 * var(--go) + env(safe-area-inset-bottom)); transition-duration: .3s; } #hint.say::after { display: none; }
 .door:not(.led) #bar #goin { position: fixed; left: var(--at, 50%); transform: translateX(-50%); bottom: calc(68px + env(safe-area-inset-bottom)); }
 /* the way in and the way out look alike */
 .door:not(.led) #bar #goin, .inside:not(.strolling) #bar #out { padding: 10px 1.5em; white-space: nowrap; border: 1px solid #f6e9d6c0; border-radius: 3px; background: #050404c7; color: #f6e9d6; font: 500 var(--go)/1.2 'Oboro Sign', 'Oboro', system-ui, sans-serif; letter-spacing: .03em; }
 :is(.door, .inside:not(.strolling)) #bar :is(#goin, #out):hover { background: #f6e9d6; color: #120c07; text-decoration: none; text-shadow: none; }
 .inside:not(.strolling) #bar #out::before { content: '←'; content: '←' / ''; margin-right: .55em; }
+#hint.say::after { display: none !important; }
 #hint::after { content: ''; display: block; width: 8px; height: 8px; margin: 2px auto 0; border: solid; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 @media (pointer: coarse) { #hint::after { margin-top: 7px; margin-bottom: -4px; transform: rotate(-135deg); } }
 #sound { display: inline-flex; align-items: center; gap: .45em; } #sound[aria-pressed=false] .waves, #sound[aria-pressed=true] .mute { display: none; }
@@ -70,7 +69,7 @@ h1 { position: absolute; left: 50%; top: 43.5%; margin: 0; transform: translate(
 #bar a, #bar button { color: #f6e9d6; text-decoration: none; padding: 8px 2px; text-shadow: inherit; background: none; border: 0; font: inherit; cursor: pointer; }
 #bar a:hover, #bar button:hover, #bar :focus-visible { text-decoration: underline; text-underline-offset: 6px; }
 body:not(.keys) :is(#bar, #signs) :focus-visible { outline: none; text-decoration: none; }
-@media (max-height: 480px) { #hint.say { bottom: calc(76px + 1.4 * var(--go) + env(safe-area-inset-bottom)); } .door:not(.led) #bar #goin { bottom: calc(44px + env(safe-area-inset-bottom)); padding: 5px 22px; } #bar { padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); } }
+@media (max-height: 480px) { .door:not(.led) #bar #goin { bottom: calc(44px + env(safe-area-inset-bottom)); padding: 5px 22px; } #bar { padding-top: 6px; padding-bottom: calc(6px + env(safe-area-inset-bottom)); } }
 @media (max-width: 480px) { .inside:not(.strolling) #bar #out { padding: 11px .7em; font-size: 16px; letter-spacing: .01em; } .strolling #bar { justify-content: space-between !important; } .inside:not(.strolling) #bar { gap: 9px; } #bar { gap: 0; justify-content: space-between; padding-left: 20px; padding-right: 20px; } #bar a, #bar button { padding: 12px 2px; } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
 
