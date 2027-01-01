@@ -227,6 +227,10 @@ test('the way out of a shop is a button on one line that fits beside the rest, o
     const q = await page.evaluate(() => [...document.querySelectorAll('#bar > *')].filter(e => e.offsetWidth && getComputedStyle(e).display !== 'none').map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; }).sort((a, b) => a[0] - b[0]));
     expect(q[0][2]).toBeLessThan(52); expect(q[0][2]).toBeGreaterThanOrEqual(40); expect(q.at(-1)[1]).toBeLessThanOrEqual(360); for (let i = 1; i < q.length; i++) expect(q[i][0]).toBeGreaterThanOrEqual(q[i - 1][1]);
 });
+test('the name of a shop fades where it stands when the walker moves on', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); test.setTimeout(120_000); await onFoot(page); await page.mouse.move(640, 300); await page.mouse.wheel(0, 120); await expect(page.locator('body')).toHaveClass(/strolling/); await walkTo(page, 'workshop'); const hint = page.locator('#hint'); await expect(hint).toHaveText('Back Propagation'); await page.waitForTimeout(1000);
+    const at = () => hint.evaluate(e => { const r = e.getBoundingClientRect(); return [(r.left + r.right) / 2, r.bottom]; }), a = await at(); expect(Math.abs(a[0] - 640)).toBeGreaterThan(150); await page.mouse.wheel(0, 600); await expect(hint).not.toHaveClass(/\bon\b/); const b = await at(); expect(Math.abs(a[0] - b[0])).toBeLessThan(90); expect(Math.abs(a[1] - b[1])).toBeLessThan(2);
+});
 test('a sign under the mouse lights up and says nothing', async ({ page }) => {
     await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect.poll(() => page.evaluate(() => window.street.goal.arcade)).toBeGreaterThan(.3); await expect(page.locator('#caption')).not.toHaveClass(/on/); await expect(page.locator('#caption')).toBeEmpty();
 });
