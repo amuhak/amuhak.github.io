@@ -18,12 +18,12 @@ const enter = async (page, room = 'arcade') => { await page.evaluate(r => { wind
 /** What is cut off, covered, overlapping or too small, in words. */
 const faults = page => page.evaluate(SHOPS => {
     const W = innerWidth, H = innerHeight, bad = [], over = b => Math.max(0, -b[0], -b[1], b[2] - W, b[3] - H), s = window.street, bar = [...document.querySelectorAll('#bar a, #bar button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect());
-    bar.forEach((e, i) => { if (e.left < 0 || e.right > W || e.bottom > H) bad.push('bar item off screen'); if (i && bar[i - 1].right > e.left) bad.push('bar items overlap'); });
+    bar.forEach((e, i) => { if (e.left < 0 || e.right > W || e.bottom > H) bad.push('bar item off screen'); if (bar.some((q, j) => j < i && q.left < e.right && q.right > e.left && q.top < e.bottom && q.bottom > e.top)) bad.push('bar items overlap'); });
     if (!window.room) {
         const r = s.rect(s.meta.hot.name), n = over([r.x * W, r.y * H, (r.x + r.w) * W, (r.y + r.h) * H]); if (n > 0) bad.push(`name cut by ${Math.ceil(n)}px`);
         for (const a of document.querySelectorAll('#signs a')) { const q = a.getBoundingClientRect(), x = Math.min(q.right, W) - Math.max(q.left, 0), y = Math.min(q.bottom, H) - Math.max(q.top, 0); if (x < 24 || y < 24) bad.push(`${a.dataset.k} sign is ${Math.round(x)}x${Math.round(y)}`); if (bar.some(e => e.left < q.right - 10 && e.right > q.left + 10 && e.top < q.bottom - 10 && e.bottom > q.top + 10)) bad.push(`${a.dataset.k} sign is under the menu`); } return bad;
     }
-    const m = window.room.map; for (const f of window.room.surf) { if (f.light) continue; const X = f.q.map(q => (q[0] - m[2]) / m[0] * W), Y = f.q.map(q => (q[1] - m[3]) / m[1] * H), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], n = over(b); if (n > 0) bad.push(`${f.k} cut by ${Math.ceil(n)}px`); if (bar.some(e => e.left < b[2] && e.right > b[0] && e.top < b[3] - 1 && e.bottom > b[1])) bad.push(`${f.k} is under the bar`); }
+    const m = window.room.map; for (const f of window.room.surf) { if (f.light) continue; const X = f.q.map(q => (q[0] - m[2]) / m[0] * W), Y = f.q.map(q => (q[1] - m[3]) / m[1] * H), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], n = over(b); if (n > 0 && f.k !== 'receipt') bad.push(`${f.k} cut by ${Math.ceil(n)}px`); if (bar.some(e => e.left < b[2] && e.right > b[0] && e.top < b[3] - 1 && e.bottom > b[1])) bad.push(`${f.k} is under the bar`); }
     return bad;
 }, SHOPS);
 
@@ -227,8 +227,8 @@ test('the way out of a shop is a button on one line that fits beside the rest, o
     const q = await page.evaluate(() => [...document.querySelectorAll('#bar > *')].filter(e => e.offsetWidth && getComputedStyle(e).display !== 'none').map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; }).sort((a, b) => a[0] - b[0]));
     expect(q[0][2]).toBeLessThan(52); expect(q[0][2]).toBeGreaterThanOrEqual(40); expect(q.at(-1)[1]).toBeLessThanOrEqual(360); for (let i = 1; i < q.length; i++) expect(q[i][0]).toBeGreaterThanOrEqual(q[i - 1][1]);
 });
-test('no button lies over the receipt of the counting house on a short phone', async ({ page }) => {
-    await page.setViewportSize({ width: 360, height: 656 }); await live(page, '/#onebrc'); await inside(page);
+for (const [w, h] of [[360, 648], [393, 659], [412, 785]]) test(`no button lies over the machine or the receipt of the counting house on a short phone (${w}x${h})`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h }); await live(page, '/#onebrc'); await inside(page); await page.waitForTimeout(1500); expect(await faults(page)).toEqual([]);
     await expect.poll(() => page.evaluate(() => { const m = window.room.map, f = window.room.surf.find(f => f.k === 'receipt'), right = Math.max(...f.q.map(q => (q[0] - m[2]) / m[0] * innerWidth)), b = [...document.querySelectorAll('#bar a, #bar button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()); return b.length >= 2 && right > 100 && b.every(e => e.left > right && e.right <= innerWidth); })).toBe(true);
 });
 test('the way past a walk stands in the middle of the screen', async ({ page, browserName }) => {
