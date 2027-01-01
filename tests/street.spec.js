@@ -227,6 +227,13 @@ test('the way out of a shop is a button on one line that fits beside the rest, o
     const q = await page.evaluate(() => [...document.querySelectorAll('#bar > *')].filter(e => e.offsetWidth && getComputedStyle(e).display !== 'none').map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; }).sort((a, b) => a[0] - b[0]));
     expect(q[0][2]).toBeLessThan(52); expect(q[0][2]).toBeGreaterThanOrEqual(40); expect(q.at(-1)[1]).toBeLessThanOrEqual(360); for (let i = 1; i < q.length; i++) expect(q[i][0]).toBeGreaterThanOrEqual(q[i - 1][1]);
 });
+test('no button lies over the receipt of the counting house on a short phone', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 656 }); await live(page, '/#onebrc'); await inside(page);
+    await expect.poll(() => page.evaluate(() => { const m = window.room.map, f = window.room.surf.find(f => f.k === 'receipt'), right = Math.max(...f.q.map(q => (q[0] - m[2]) / m[0] * innerWidth)), b = [...document.querySelectorAll('#bar a, #bar button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()); return b.length >= 2 && right > 100 && b.every(e => e.left > right && e.right <= innerWidth); })).toBe(true);
+});
+test('the way past a walk stands in the middle of the screen', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); await onFoot(page); await page.locator('#signs a[data-k=arcade]').click(); const skip = page.locator('#skip'); await expect(skip).toBeVisible(); const b = await skip.boundingBox(); expect(Math.abs(b.x + b.width / 2 - 640)).toBeLessThan(2); await skip.click(); await inside(page);
+});
 test('a sign under the mouse lights up and says nothing', async ({ page }) => {
     await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect.poll(() => page.evaluate(() => window.street.goal.arcade)).toBeGreaterThan(.3); await expect(page.locator('#caption')).not.toHaveClass(/on/); await expect(page.locator('#caption')).toBeEmpty();
 });
