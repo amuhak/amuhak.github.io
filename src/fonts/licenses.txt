@@ -1,9 +1,10 @@
 The fonts this site ships, cut down to the characters it uses, and their licences.
 
 oboro.woff2: Inter. Copyright 2016 The Inter Project Authors (https://github.com/rsms/inter)
+oboro-sign.woff2: Cabin. Copyright 2018 The Cabin Project Authors (https://github.com/impallari/Cabin.git)
 oboro-jp.woff2: Noto Sans CJK. Copyright 2014-2021 Adobe (http://www.adobe.com/).
 The pen strokes of the letter in the post office: EMS Bird by Sheldon B. Michaels and Windell H. Oskay, after Bilbo. Copyright 2011 The Bilbo Project Authors (https://github.com/googlefonts/bilbo)
-These three are licensed under the SIL Open Font License, Version 1.1, below.
+These four are licensed under the SIL Open Font License, Version 1.1, below.
 
 oboro-mono.woff2: DejaVu Sans Mono, under the Bitstream Vera licence at the end.
 
