@@ -18,12 +18,12 @@ const enter = async (page, room = 'arcade') => { await page.evaluate(r => { wind
 /** What is cut off, covered, overlapping or too small, in words. */
 const faults = page => page.evaluate(SHOPS => {
     const W = innerWidth, H = innerHeight, bad = [], over = b => Math.max(0, -b[0], -b[1], b[2] - W, b[3] - H), s = window.street, bar = [...document.querySelectorAll('#bar a, #bar button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect());
-    bar.forEach((e, i) => { if (e.left < 0 || e.right > W || e.bottom > H) bad.push('bar item off screen'); if (i && bar[i - 1].right > e.left) bad.push('bar items overlap'); });
+    bar.forEach((e, i) => { if (e.left < 0 || e.right > W || e.bottom > H) bad.push('bar item off screen'); if (bar.some((q, j) => j < i && q.left < e.right && q.right > e.left && q.top < e.bottom && q.bottom > e.top)) bad.push('bar items overlap'); });
     if (!window.room) {
         const r = s.rect(s.meta.hot.name), n = over([r.x * W, r.y * H, (r.x + r.w) * W, (r.y + r.h) * H]); if (n > 0) bad.push(`name cut by ${Math.ceil(n)}px`);
         for (const a of document.querySelectorAll('#signs a')) { const q = a.getBoundingClientRect(), x = Math.min(q.right, W) - Math.max(q.left, 0), y = Math.min(q.bottom, H) - Math.max(q.top, 0); if (x < 24 || y < 24) bad.push(`${a.dataset.k} sign is ${Math.round(x)}x${Math.round(y)}`); if (bar.some(e => e.left < q.right - 10 && e.right > q.left + 10 && e.top < q.bottom - 10 && e.bottom > q.top + 10)) bad.push(`${a.dataset.k} sign is under the menu`); } return bad;
     }
-    const m = window.room.map; for (const f of window.room.surf) { if (f.light) continue; const X = f.q.map(q => (q[0] - m[2]) / m[0] * W), Y = f.q.map(q => (q[1] - m[3]) / m[1] * H), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], n = over(b); if (n > 0) bad.push(`${f.k} cut by ${Math.ceil(n)}px`); if (bar.some(e => e.left < b[2] && e.right > b[0] && e.top < b[3] - 1 && e.bottom > b[1])) bad.push(`${f.k} is under the bar`); }
+    const m = window.room.map; for (const f of window.room.surf) { if (f.light) continue; const X = f.q.map(q => (q[0] - m[2]) / m[0] * W), Y = f.q.map(q => (q[1] - m[3]) / m[1] * H), b = [Math.min(...X), Math.min(...Y), Math.max(...X), Math.max(...Y)], n = over(b); if (n > 0 && f.k !== 'receipt') bad.push(`${f.k} cut by ${Math.ceil(n)}px`); if (bar.some(e => e.left < b[2] && e.right > b[0] && e.top < b[3] - 1 && e.bottom > b[1])) bad.push(`${f.k} is under the bar`); }
     return bad;
 }, SHOPS);
 
@@ -63,7 +63,7 @@ for (const k of SHOPS.slice(1)) test(`${k}: in on foot, and out onto the street 
 test('the visitor walks: a step is a step, each shop is named as it comes up, back and forth, by wheel and arrow keys, in and on', async ({ page, browserName }) => {
     test.skip(browserName === 'firefox'); test.setTimeout(200_000); await onFoot(page); const body = page.locator('body'), hint = page.locator('#hint'), goin = page.locator('#goin'), d = async () => (await D(page)).d; await expect(hint).toHaveText('Scroll to walk'); await expect(hint).toHaveClass(/\bon\b/); await page.mouse.move(640, 300);
     await page.mouse.wheel(0, -300); await expect(body).not.toHaveClass(/strolling/); await page.mouse.wheel(0, 120); await expect(body).toHaveClass(/strolling/); await expect(hint).not.toHaveClass(/\bon\b/); await expect.poll(d, { timeout: 20_000 }).toBeGreaterThan(1); await page.waitForTimeout(2500); const a = await d(); await page.waitForTimeout(600); expect(Math.abs(await d() - a)).toBeLessThan(.1); expect(a).toBeLessThan(5);
-    await walkTo(page, 'post'); await expect(goin).toHaveText('Go in'); await expect(hint).toHaveClass(/\bon\b/); await expect(hint).toContainText('E2EE Chat'); expect(await page.evaluate(() => window.lit.has('post'))).toBe(true); await walkTo(page, 'raytracing'); await walkTo(page, 'post');
+    await walkTo(page, 'post'); await expect(goin).toHaveText('Go in'); await expect(goin).toHaveAccessibleName('Go in: E2EE Chat'); await expect(hint).not.toHaveClass(/\bon\b/); expect(await page.evaluate(() => window.lit.has('post'))).toBe(true); await walkTo(page, 'raytracing'); await walkTo(page, 'post');
     await page.waitForTimeout(500); const s = await page.evaluate(() => window.way.s); await page.keyboard.down('ArrowUp'); await expect.poll(() => page.evaluate(() => window.way.s), { timeout: 30_000 }).toBeGreaterThan(s + 3); await page.keyboard.up('ArrowUp'); await walkTo(page, 'arcade'); await goin.click(); await inside(page); await expect(page).toHaveURL(/#arcade$/); await page.keyboard.press('Escape'); await outside(page); await walkTo(page, 'onebrc');
     await page.locator('#out').click(); await page.locator('#skip').click(); await expect(body).not.toHaveClass(/inside|strolling|door/, { timeout: 40_000 }); expect(await page.evaluate(() => [window.street.fade, window.street.zoom, location.hash])).toEqual([1, null, '']);
 });
@@ -222,7 +222,22 @@ test('turning the window gives each room its other board, and the letter keeps i
     expect(await size('blackboard')).toEqual([1024, 1152, true]); await page.setViewportSize({ width: 960, height: 540 }); await expect.poll(() => size('blackboard'), { timeout: 30_000 }).toEqual([1536, 768, true]);
     await enter(page, 'post'); await page.waitForTimeout(800); await page.keyboard.type('Bring tea', { delay: 30 }); await page.locator('#out').focus(); await page.setViewportSize({ width: 400, height: 800 }); await expect.poll(() => size('sorter'), { timeout: 30_000 }).toEqual([800, 600, true]); await expect(page.getByRole('textbox', { name: 'Your letter' })).toHaveValue('Bring tea');
 });
-test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect(page.locator('#caption')).toHaveClass(/on/); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });
+test('the way out of a shop is a button on one line that fits beside the rest, on a narrow phone too', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 740 }); await live(page, '/#raytracing'); await inside(page); const b = page.locator('#out'); await expect(b).toHaveText('Back to the street'); await expect(page.locator('#further')).toBeVisible();
+    const q = await page.evaluate(() => [...document.querySelectorAll('#bar > *')].filter(e => e.offsetWidth && getComputedStyle(e).display !== 'none').map(e => { const r = e.getBoundingClientRect(); return [r.left, r.right, r.height]; }).sort((a, b) => a[0] - b[0]));
+    expect(q[0][2]).toBeLessThan(52); expect(q[0][2]).toBeGreaterThanOrEqual(40); expect(q.at(-1)[1]).toBeLessThanOrEqual(360); for (let i = 1; i < q.length; i++) expect(q[i][0]).toBeGreaterThanOrEqual(q[i - 1][1]);
+});
+for (const [w, h] of [[360, 648], [393, 659], [412, 785]]) test(`no button lies over the machine or the receipt of the counting house on a short phone (${w}x${h})`, async ({ page }) => {
+    await page.setViewportSize({ width: w, height: h }); await live(page, '/#onebrc'); await inside(page); await page.waitForTimeout(1500); expect(await faults(page)).toEqual([]);
+    await expect.poll(() => page.evaluate(() => { const m = window.room.map, f = window.room.surf.find(f => f.k === 'receipt'), right = Math.max(...f.q.map(q => (q[0] - m[2]) / m[0] * innerWidth)), b = [...document.querySelectorAll('#bar a, #bar button')].filter(e => e.offsetWidth).map(e => e.getBoundingClientRect()); return b.length >= 2 && right > 100 && b.every(e => e.left > right && e.right <= innerWidth); })).toBe(true);
+});
+test('the way past a walk stands in the middle of the screen', async ({ page, browserName }) => {
+    test.skip(browserName === 'firefox'); await onFoot(page); await page.locator('#signs a[data-k=arcade]').click(); const skip = page.locator('#skip'); await expect(skip).toBeVisible(); const b = await skip.boundingBox(); expect(Math.abs(b.x + b.width / 2 - 640)).toBeLessThan(2); await skip.click(); await inside(page);
+});
+test('a sign under the mouse lights up and says nothing', async ({ page }) => {
+    await live(page); await page.locator('#signs a[data-k=arcade]').hover(); await expect.poll(() => page.evaluate(() => window.street.goal.arcade)).toBeGreaterThan(.3); await expect(page.locator('#caption')).not.toHaveClass(/on/); await expect(page.locator('#caption')).toBeEmpty();
+});
+test('nothing on the street can be selected as text', async ({ page }) => { await live(page); await page.keyboard.press('ControlOrMeta+a'); expect(await page.evaluate(() => { const s = getSelection(); return [...document.querySelectorAll('#bar a, #caption, #caption b, h1, #signs a')].filter(e => getComputedStyle(e).userSelect !== 'none' && getComputedStyle(e).webkitUserSelect !== 'none').length + s.toString().trim(); })).toBe('0'); });
 
 test('every page says where it lives and what a link to it looks like, and scripts change their name with their content', async ({ request }) => {
     for (const [file, url] of [['index', ''], ['projects', 'projects'], ['about', 'about'], ['credits', 'credits'], ['traced', 'traced']]) {

@@ -1,4 +1,4 @@
-// What every sign leads to. `line` is the subtitle shown while a sign is under the pointer or focused.
+// What every sign leads to. `line` is for screen readers, which cannot see the shop.
 export const SHOPS = {
     arcade: { name: 'WordleSolver', line: 'A cabinet that plays Wordle by itself' },
     workshop: { name: 'Back Propagation', line: 'Draw a digit, a network written from scratch reads it' },
